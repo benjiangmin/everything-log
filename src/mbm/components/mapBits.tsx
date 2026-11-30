@@ -51,6 +51,8 @@ const FAR = [...QUIET, { featureType: "road.arterial", elementType: "labels", st
 //   poster  Pedromap for Posters (Snazzy Maps): black, roads darker than the ground, no names until
 //           you're in close (street names only); by day the same idea in milk and oat
 //   pedromap  Pedromap's own colors (light grey, near-black roads), whatever the time of day
+//   outlined  Outlined Buildings: white, grey streets, buildings drawn in black
+//   lightblue  Light Blue Water: grey land, white streets, bright blue water
 //   google  Google's own colors (night: the site's warm greys), just less text
 
 // The map's own color before its pictures load (and the cover over it until they have), so
@@ -61,6 +63,8 @@ const GROUNDS: Record<MapLook, { day: string; night: string }> = {
   // (Pedromap hides the land itself, so what's behind the map shows through: on Snazzy Maps,
   // Google's own light grey. Dark here, the whole map was dark.)
   pedromap: { day: "#e5e3df", night: "#e5e3df" },
+  outlined: { day: "#fbfbfb", night: "#fbfbfb" },
+  lightblue: { day: "#ececec", night: "#ececec" },
   google: { day: "#f3efe8", night: "#24211f" },
 };
 export const groundFor = (look: MapLook, dark: boolean) => GROUNDS[look][dark ? "night" : "day"];
@@ -145,7 +149,54 @@ const NAMES_BIG: google.maps.MapTypeStyle[] = [
 const NAMES_ALL: google.maps.MapTypeStyle[] = [...NAMES_BIG, { featureType: "road.local", elementType: "labels.text", stylers: [{ visibility: "on" }] }];
 // Pedromap for Posters, exactly as Snazzy Maps has it (the same day and night), plus the same street
 // names coming back in close, in its own label colors.
-const PEDROMAP: google.maps.MapTypeStyle[] = [{"featureType": "all", "elementType": "labels", "stylers": [{"visibility": "off"}]}, {"featureType": "all", "elementType": "labels.text.fill", "stylers": [{"saturation": 36}, {"color": "#000000"}, {"lightness": 40}]}, {"featureType": "all", "elementType": "labels.text.stroke", "stylers": [{"visibility": "on"}, {"color": "#000000"}, {"lightness": 16}]}, {"featureType": "all", "elementType": "labels.icon", "stylers": [{"visibility": "off"}]}, {"featureType": "administrative", "elementType": "all", "stylers": [{"visibility": "off"}]}, {"featureType": "administrative", "elementType": "geometry.fill", "stylers": [{"color": "#000000"}, {"lightness": 20}]}, {"featureType": "administrative", "elementType": "geometry.stroke", "stylers": [{"color": "#000000"}, {"lightness": 17}, {"weight": 1.2}]}, {"featureType": "administrative", "elementType": "labels", "stylers": [{"visibility": "off"}]}, {"featureType": "landscape", "elementType": "all", "stylers": [{"visibility": "off"}]}, {"featureType": "landscape", "elementType": "geometry", "stylers": [{"color": "#000000"}, {"lightness": 20}]}, {"featureType": "landscape", "elementType": "labels", "stylers": [{"visibility": "off"}]}, {"featureType": "landscape.natural", "elementType": "labels", "stylers": [{"visibility": "off"}]}, {"featureType": "poi", "elementType": "all", "stylers": [{"visibility": "off"}]}, {"featureType": "poi", "elementType": "geometry", "stylers": [{"color": "#000000"}, {"lightness": 21}]}, {"featureType": "poi", "elementType": "labels", "stylers": [{"visibility": "off"}]}, {"featureType": "road", "elementType": "all", "stylers": [{"visibility": "off"}]}, {"featureType": "road", "elementType": "geometry", "stylers": [{"visibility": "on"}, {"saturation": "42"}, {"lightness": "37"}, {"color": "#d21616"}]}, {"featureType": "road", "elementType": "geometry.fill", "stylers": [{"visibility": "on"}, {"color": "#891111"}]}, {"featureType": "road", "elementType": "geometry.stroke", "stylers": [{"visibility": "on"}, {"color": "#a82d2d"}]}, {"featureType": "road", "elementType": "labels", "stylers": [{"visibility": "off"}]}, {"featureType": "road", "elementType": "labels.text", "stylers": [{"visibility": "off"}]}, {"featureType": "road.highway", "elementType": "geometry.fill", "stylers": [{"color": "#000000"}, {"lightness": 17}]}, {"featureType": "road.highway", "elementType": "geometry.stroke", "stylers": [{"color": "#000000"}, {"lightness": 29}, {"weight": 0.2}]}, {"featureType": "road.highway", "elementType": "labels", "stylers": [{"visibility": "off"}]}, {"featureType": "road.highway", "elementType": "labels.text", "stylers": [{"visibility": "off"}]}, {"featureType": "road.arterial", "elementType": "geometry", "stylers": [{"color": "#000000"}, {"lightness": 18}]}, {"featureType": "road.arterial", "elementType": "labels.text", "stylers": [{"visibility": "off"}]}, {"featureType": "road.local", "elementType": "all", "stylers": [{"visibility": "on"}]}, {"featureType": "road.local", "elementType": "geometry", "stylers": [{"color": "#000000"}, {"lightness": 16}]}, {"featureType": "road.local", "elementType": "labels.text", "stylers": [{"visibility": "off"}]}, {"featureType": "transit", "elementType": "all", "stylers": [{"visibility": "off"}]}, {"featureType": "transit", "elementType": "geometry", "stylers": [{"color": "#000000"}, {"lightness": 19}]}, {"featureType": "transit", "elementType": "labels", "stylers": [{"visibility": "off"}]}, {"featureType": "transit.station", "elementType": "all", "stylers": [{"visibility": "off"}]}, {"featureType": "transit.station", "elementType": "labels", "stylers": [{"visibility": "off"}]}, {"featureType": "water", "elementType": "geometry", "stylers": [{"color": "#0f252e"}, {"lightness": 17}]}, {"featureType": "water", "elementType": "labels.text", "stylers": [{"visibility": "off"}]}];
+// (Its own rules, folded down to what they do: Google drops a style that long when you zoom right
+// in, and the map turned plain Google.)
+const PEDROMAP: google.maps.MapTypeStyle[] = [
+  { elementType: "labels", stylers: [{ visibility: "off" }] },
+  { featureType: "administrative", stylers: [{ visibility: "off" }] },
+  { featureType: "landscape", stylers: [{ visibility: "off" }] },
+  { featureType: "poi", stylers: [{ visibility: "off" }] },
+  { featureType: "transit", stylers: [{ visibility: "off" }] },
+  { featureType: "road.local", elementType: "geometry", stylers: black(16) },
+  { featureType: "road.arterial", elementType: "geometry", stylers: black(18) },
+  { featureType: "road.highway", elementType: "geometry.fill", stylers: black(17) },
+  { featureType: "road.highway", elementType: "geometry.stroke", stylers: [...black(29), { weight: 0.2 }] },
+  { featureType: "water", elementType: "geometry", stylers: [{ color: "#0f252e" }, { lightness: 17 }] },
+];
+// Outlined Buildings (Snazzy Maps): white, grey streets, every building drawn in black. Folded down
+// like Pedromap's. Its names: towns and water only; streets come back in close (below).
+const OUTLINED: google.maps.MapTypeStyle[] = [
+  { featureType: "administrative", stylers: [{ saturation: -100 }] },
+  { featureType: "administrative.province", stylers: [{ visibility: "off" }] },
+  { featureType: "landscape", stylers: [{ color: "#fbfbfb" }] },
+  { featureType: "landscape.man_made", elementType: "geometry.fill", stylers: [{ color: "#f6f6f6" }] },
+  { featureType: "landscape.man_made", elementType: "geometry.stroke", stylers: [{ visibility: "on" }, { color: "#000000" }] },
+  { featureType: "landscape.man_made", elementType: "labels", stylers: [{ visibility: "off" }] },
+  { featureType: "poi", stylers: [{ saturation: -100 }, { lightness: 50 }, { visibility: "simplified" }] },
+  { featureType: "poi", elementType: "labels", stylers: [{ visibility: "off" }] },
+  { featureType: "road", stylers: [{ saturation: -100 }] },
+  { featureType: "road", elementType: "geometry.fill", stylers: [{ color: "#c3c3c3" }] },
+  { featureType: "road", elementType: "labels", stylers: [{ visibility: "off" }] },
+  { featureType: "road.highway", stylers: [{ visibility: "off" }] },
+  { featureType: "road.arterial", stylers: [{ lightness: 30 }] },
+  { featureType: "road.local", stylers: [{ lightness: 40 }, { visibility: "simplified" }] },
+  { featureType: "transit", stylers: [{ saturation: -100 }, { visibility: "simplified" }] },
+  { featureType: "transit", elementType: "labels.icon", stylers: [{ visibility: "off" }] },
+  { featureType: "transit.line", elementType: "geometry.fill", stylers: [{ visibility: "off" }] },
+  { featureType: "water", elementType: "geometry.fill", stylers: [{ color: "#e2e2e2" }] },
+  { featureType: "water", elementType: "labels", stylers: [{ lightness: -25 }, { saturation: -100 }] },
+];
+// Light Blue Water (Snazzy Maps), as it has it: grey land, white streets, bright blue water.
+const LIGHT_BLUE: google.maps.MapTypeStyle[] = [
+  { featureType: "water", stylers: [{ hue: "#71d6ff" }, { saturation: 100 }, { lightness: -5 }, { visibility: "on" }] },
+  { featureType: "poi", stylers: [{ visibility: "off" }] },
+  { featureType: "transit", stylers: [{ visibility: "off" }] },
+  { featureType: "road.highway", elementType: "geometry", stylers: [{ hue: "#deecec" }, { saturation: -73 }, { lightness: 72 }, { visibility: "on" }] },
+  { featureType: "road.highway", elementType: "labels", stylers: [{ hue: "#bababa" }, { saturation: -100 }, { lightness: 25 }, { visibility: "on" }] },
+  { featureType: "landscape", elementType: "geometry", stylers: [{ hue: "#e3e3e3" }, { saturation: -100 }, { lightness: 0 }, { visibility: "on" }] },
+  { featureType: "road", elementType: "geometry", stylers: [{ hue: "#ffffff" }, { saturation: -100 }, { lightness: 100 }, { visibility: "simplified" }] },
+  { featureType: "administrative", elementType: "labels", stylers: [{ hue: "#59cfff" }, { saturation: 100 }, { lightness: 34 }, { visibility: "on" }] },
+];
 const PEDRO_NAMES = (names: google.maps.MapTypeStyle[]): google.maps.MapTypeStyle[] => [
   ...PEDROMAP,
   ...names,
@@ -164,6 +215,14 @@ const BY_ZOOM: Record<MapLook, { day: google.maps.MapTypeStyle[][]; night: googl
   },
   pedromap: (() => {
     const z = [PEDROMAP, PEDRO_NAMES(NAMES_BIG), PEDRO_NAMES(NAMES_ALL)];
+    return { day: z, night: z };
+  })(),
+  outlined: (() => {
+    const z = [OUTLINED, [...OUTLINED, ...NAMES_BIG], [...OUTLINED, ...NAMES_ALL]];
+    return { day: z, night: z };
+  })(),
+  lightblue: (() => {
+    const z = [FAR, MID, NEAR].map((s) => [...LIGHT_BLUE, ...s]);
     return { day: z, night: z };
   })(),
 };

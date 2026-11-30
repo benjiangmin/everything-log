@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import type { MapLook } from "./mapBits";
+import type { RouteColor } from "@/mbm/mapLooks";
 import { useMemo, useState } from "react";
 import { withArrival } from "@/mbm/arrival";
 import type { Day, RoutePoint, Visit } from "@/mbm/data";
@@ -15,7 +16,7 @@ const Inner = dynamic(() => import("./DayMapInner"), { ssr: false, loading: () =
 // hover bubbles), with where you are now pulsing in the color of what's running.
 // top: where the phone's clock and battery end (points), from the app.
 // bottom: the phone's home-bar space (points), from the app.
-export default function PhoneMap({ day, top, bottom, look = null }: { day: Day; top: number; bottom: number; look?: MapLook | null }) {
+export default function PhoneMap({ day, top, bottom, look = null, route = null }: { day: Day; top: number; bottom: number; look?: MapLook | null; route?: RouteColor | null }) {
   const shown = useMemo(() => withArrival(day, day.loadedAt), [day]);
   const running = day.running[0]?.activity_id ? day.activities.find((a) => a.id === day.running[0].activity_id) : undefined;
   const now = useNow(day.loadedAt);
@@ -33,6 +34,7 @@ export default function PhoneMap({ day, top, bottom, look = null }: { day: Day; 
     <div className="absolute inset-0">
       <Inner
         look={look}
+        route={route}
         visits={shown.visits}
         points={shown.points}
         blocks={shown.blocks}

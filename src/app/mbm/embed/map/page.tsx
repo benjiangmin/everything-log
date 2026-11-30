@@ -4,7 +4,7 @@ import { getDay, mbmTz } from "@/mbm/data";
 import { mbm, mbmReady, mbmUser } from "@/mbm/supabase";
 import { dayKeyOf } from "@/mbm/time";
 import PhoneMap from "@/mbm/components/PhoneMap";
-import { isMapLook } from "@/mbm/mapLooks";
+import { isMapLook, isRouteColor } from "@/mbm/mapLooks";
 
 export const metadata = { title: "Map" };
 // (Inside the app: the page itself never zooms; pinching zooms the map. viewport-fit cover: the page
@@ -32,9 +32,10 @@ async function Inner({ searchParams }: { searchParams: PageProps<"/mbm/embed/map
   const day = await getDay(dayKeyOf(new Date(), mbmTz()));
   const b = Number((await searchParams).bottom);
   const bottom = (await searchParams).bottom !== undefined && Number.isFinite(b) && b >= 0 && b < 100 ? b : 34;
-  // (The look you picked on the website: profile menu → Map. 091; before it, the default.)
+  // (The look and route color you picked on the website: Settings → Display. 093; before it, the
+  // defaults.)
   const user = await mbmUser();
-  const { data: prof } = await (await mbm()).from("profiles").select("map_look").eq("user_id", user!.id).maybeSingle();
-  const look = (prof as { map_look?: unknown } | null)?.map_look;
-  return <PhoneMap day={day} top={top} bottom={bottom} look={isMapLook(look) ? look : null} />;
+  const { data: prof } = await (await mbm()).from("profiles").select("map_look, map_route").eq("user_id", user!.id).maybeSingle();
+  const { map_look: look, map_route: route } = (prof as { map_look?: unknown; map_route?: unknown } | null) ?? {};
+  return <PhoneMap day={day} top={top} bottom={bottom} look={isMapLook(look) ? look : null} route={isRouteColor(route) ? route : null} />;
 }

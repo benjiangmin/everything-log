@@ -1,5 +1,6 @@
 "use server";
 
+import { isMapLook, isRouteColor } from "@/mbm/mapLooks";
 import { googleStatus, syncCalendar } from "@/mbm/google";
 import { keepGoing, rightNow, smartGuesses, smartOver, type Nudge, type Over, type Pick } from "@/mbm/smart";
 import { buildingAt, buildingsNear, contains, nothingBetween } from "@/mbm/buildings";
@@ -969,13 +970,21 @@ export async function setUntrackedAfter(minutes: number | null): Promise<Result>
   return { ok: true };
 }
 
-// The map's look (profile menu → Map), for the phone app's map too (091).
-export async function saveMapLook(look: string): Promise<Result> {
+// The map's look and your routes' color (Settings → Display), for the phone app's map too (093).
+export async function saveMapPrefs(p: { look?: string; route?: string }): Promise<Result> {
   const user = await mbmUser();
   if (!user) return fail("Sign in first.");
-  if (!["clean", "poster", "pedromap", "google"].includes(look)) return fail("Pick a look.");
-  const { error } = await (await mbm()).from("profiles").upsert({ user_id: user.id, map_look: look }, { onConflict: "user_id" });
-  if (error) return fail(/map_look/.test(error.message) ? "Run supabase/minute-by-minute/092_map_look_pedromap.sql in Supabase first." : error.message);
+  const row: { user_id: string; map_look?: string; map_route?: string } = { user_id: user.id };
+  if (p.look !== undefined) {
+    if (!isMapLook(p.look)) return fail("Pick a look.");
+    row.map_look = p.look;
+  }
+  if (p.route !== undefined) {
+    if (!isRouteColor(p.route)) return fail("Pick a color.");
+    row.map_route = p.route;
+  }
+  const { error } = await (await mbm()).from("profiles").upsert(row, { onConflict: "user_id" });
+  if (error) return fail(/map_(look|route)/.test(error.message) ? "Run supabase/minute-by-minute/093_map_prefs.sql in Supabase first." : error.message);
   return { ok: true };
 }
 

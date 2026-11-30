@@ -14,7 +14,8 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import type { Activity, Block, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";
 import { groundFor, HtmlMarker, KEY, stylesFor, type MapLook } from "./mapBits";
-import { useMapLook } from "@/mbm/mapLook";
+import { useMapLook, useRouteColor } from "@/mbm/mapLook";
+import { paintOf, type Paint, type RouteColor } from "@/mbm/mapLooks";
 import { fitToEntries, buildTrips, decodePolyline, joinSameBuilding, metres, type Piece, type Spot, type Trip } from "@/mbm/trips";
 import { encodePolyline, snapLeg } from "@/mbm/snap";
 import { splitLegs, waitSpot, type Dot } from "@/mbm/legs";
@@ -42,14 +43,21 @@ const ViewOnly = createContext(false);
 const Others = createContext(false);
 // (The phone app's map: the look saved to your profile, not this browser's.)
 const LookFrom = createContext<MapLook | null>(null);
+// Your routes' and buildings' colors (Settings → Display).
+const PaintOf = createContext<Paint>(paintOf("mocha"));
 
-export default function DayMapInner(props: Parameters<typeof DayMapAll>[0] & { viewOnly?: boolean; still?: boolean; look?: MapLook | null }) {
-  const { viewOnly = false, still = false, look = null, ...rest } = props;
+export default function DayMapInner(
+  props: Parameters<typeof DayMapAll>[0] & { viewOnly?: boolean; still?: boolean; look?: MapLook | null; route?: RouteColor | null },
+) {
+  const { viewOnly = false, still = false, look = null, route = null, ...rest } = props;
+  const mine = useRouteColor();
   return (
     <ViewOnly.Provider value={viewOnly || still}>
       <Others.Provider value={viewOnly}>
         <LookFrom.Provider value={look}>
-          <DayMapAll {...rest} />
+          <PaintOf.Provider value={paintOf(route ?? mine)}>
+            <DayMapAll {...rest} />
+          </PaintOf.Provider>
         </LookFrom.Provider>
       </Others.Provider>
     </ViewOnly.Provider>
@@ -1357,9 +1365,10 @@ function plainly(path: Spot[]): boolean {
 function Route({ path, dashed, lit, faded }: { path: Spot[]; dashed: boolean; lit: boolean; faded: boolean }) {
   const map = useMap();
   const maps = useMapsLibrary("maps");
+  const paint = useContext(PaintOf);
   useEffect(() => {
     if (!map || !maps) return;
-    const color = lit ? "#d4a373" : "#7f5539";
+    const color = lit ? paint.lit : paint.route;
     const opacity = lit ? 1 : faded ? 0.3 : 0.85;
     const weight = lit ? 7 : 4;
     const line = new maps.Polyline({
@@ -1376,7 +1385,7 @@ function Route({ path, dashed, lit, faded }: { path: Spot[]; dashed: boolean; li
         : undefined,
     });
     return () => line.setMap(null);
-  }, [map, maps, path, dashed, lit, faded]);
+  }, [map, maps, path, dashed, lit, faded, paint]);
   return null;
 }
 
@@ -1384,21 +1393,22 @@ function Route({ path, dashed, lit, faded }: { path: Spot[]; dashed: boolean; li
 function Building({ outline }: { outline: [number, number][] }) {
   const map = useMap();
   const maps = useMapsLibrary("maps");
+  const paint = useContext(PaintOf);
   useEffect(() => {
     if (!map || !maps) return;
     const shape = new maps.Polygon({
       map,
       paths: outline.map(([lat, lng]) => ({ lat, lng })),
-      strokeColor: "#3e281b",
+      strokeColor: paint.edge,
       strokeOpacity: 0.9,
       strokeWeight: 2,
-      fillColor: "#d4a373",
+      fillColor: paint.fill,
       fillOpacity: 0.45,
       clickable: false,
       zIndex: 0,
     });
     return () => shape.setMap(null);
-  }, [map, maps, outline]);
+  }, [map, maps, outline, paint]);
   return null;
 }
 

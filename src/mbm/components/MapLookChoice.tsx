@@ -8,7 +8,7 @@ import { setMapLook, useMapLook } from "@/mbm/mapLook";
 export default function MapLookChoice({ detailed = false }: { detailed?: boolean }) {
   const look = useMapLook();
   return (
-    <div role="radiogroup" aria-label="Map look" className={detailed ? "grid gap-2 sm:grid-cols-2" : "flex gap-1 rounded-control bg-surface p-1 ring-1 ring-line"}>
+    <div role="radiogroup" aria-label="Map look" className={detailed ? "grid gap-2 sm:grid-cols-3" : "flex gap-1 rounded-control bg-surface p-1 ring-1 ring-line"}>
       {MAP_LOOKS.map((c) => {
         const on = look === c.look;
         return (
