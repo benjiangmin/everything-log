@@ -11,6 +11,7 @@ import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { mbm, mbmReady, mbmUser } from "@/mbm/supabase";
 import { getDay, getNowInfo, mbmTz, type Day, type LockedTrip, type NowInfo } from "@/mbm/data";
+import { goalsDue } from "@/mbm/stats";
 import { isHex, OWN_COLORS, ownThemes, PALETTE, themeById, type Theme } from "@/mbm/colors";
 import { dayKeyOf, dayRange } from "@/mbm/time";
 
@@ -701,6 +702,25 @@ export async function setPinned(name: string, pinned: boolean, scope: "day" | "w
   if (error) return { ok: false, message: /scope|constraint matching/.test(error.message) ? "Run supabase/minute-by-minute/078_pins_per_view.sql first." : /stat_pins/.test(error.message) ? "Run supabase/minute-by-minute/023_pins.sql first." : error.message };
   revalidatePath("/mbm/stats");
   return { ok: true };
+}
+
+// Your pinned jobs on one view of Stats, in the order you dragged them into (096).
+export async function orderPins(names: string[], scope: "day" | "week" | "month" | "year"): Promise<Result> {
+  if (!["day", "week", "month", "year"].includes(scope)) return { ok: false, message: "Which view?" };
+  const client = await mbm();
+  const list = names.slice(0, 100).map((n) => n.trim().replace(/\s+/g, " ").slice(0, 80));
+  for (const [i, name] of list.entries()) {
+    const { error } = await client.from("stat_pins").update({ position: i }).eq("scope", scope).ilike("name", name.replace(/[\\%_]/g, (c) => "\\" + c));
+    if (error) return { ok: false, message: /position/.test(error.message) ? "Run supabase/minute-by-minute/096_pin_order.sql first." : error.message };
+  }
+  return { ok: true };
+}
+
+// Goals running short (stats.ts goalsDue): for the blue dots on Stats.
+export async function goalNudges(): Promise<{ day: string[]; week: string[] }> {
+  const user = await mbmUser();
+  if (!user) return { day: [], week: [] };
+  return goalsDue(mbmTz()).catch(() => ({ day: [], week: [] }));
 }
 
 // Your trails near a day's route, from your walks before it (028_trails.sql): how the map learns

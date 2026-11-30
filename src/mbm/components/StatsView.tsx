@@ -4,7 +4,9 @@ import { useState, useTransition, type ReactNode } from "react";
 import { preload } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { setPinned } from "@/app/mbm/actions";
+import { orderPins, setPinned } from "@/app/mbm/actions";
+import { goalNote as goalOf, type GoalNote } from "@/mbm/goals";
+import { NEWS_DOT } from "@/mbm/useSocialNews";
 import type { JobMeta, Range, Stats } from "@/mbm/stats";
 
 // The numbers for a day / week / month / year: totals up top, then time per activity (with a
@@ -37,7 +39,9 @@ export default function StatsView({
   dayKey,
   meta = { jobs: {}, categories: {} },
   icons,
+  due = false,
 }: {
+  due?: boolean; // (today after 5 PM, this week from Thursday: unmet goals get the blue dot)
   icons?: Record<string, string | null>; // each app's icon, looked up with the page
   meta?: JobMeta; // categories, goals, hidden jobs (043)
   pins?: string[] | null; // pinned activities (null: 023_pins.sql not run yet)
@@ -58,7 +62,8 @@ export default function StatsView({
     <div className="mt-6 flex flex-col gap-8">
       {/* ---------- Totals ---------- */}
       <section aria-label="Totals" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile label={`Tracked${sofar}`} value={hm(stats.tracked_seconds)} note={`${pct(stats.tracked_seconds)}% of the time`} />
+        {/* (A day's Tracked: click for that day.) */}
+        <Tile label={`Tracked${sofar}`} value={hm(stats.tracked_seconds)} note={`${pct(stats.tracked_seconds)}% of the time`} href={range === "day" ? `/day?day=${dayKey}` : undefined} />
         {/* A day's Unmarked / Distance: click for that day, zoomed to them and lit up a moment. */}
         <Tile
           label="Unmarked"
@@ -71,7 +76,7 @@ export default function StatsView({
       </section>
 
       <div className="flex flex-col gap-8">
-        <TimeSpent activities={stats.activities} tracked={stats.tracked_seconds} elapsed={elapsed} initial={query} savedPins={pins} meta={meta} range={range} />
+        <TimeSpent activities={stats.activities} tracked={stats.tracked_seconds} elapsed={elapsed} initial={query} savedPins={pins} meta={meta} range={range} due={due} />
         <Apps apps={stats.apps} icons={icons} />
       </div>
 
@@ -144,7 +149,7 @@ function Row({
   label: string;
   seconds: number;
   max: number;
-  note?: string;
+  note?: string | GoalNote;
   onPick?: () => void;
   pin?: { pinned: boolean; onToggle: () => void };
 }) {
@@ -154,7 +159,7 @@ function Row({
         {icon}
         {color && <span aria-hidden="true" className="size-2.5 shrink-0 translate-y-[-1px] rounded-full" style={{ background: color }} />}
         <span className="min-w-0 flex-1 truncate">{label}</span>
-        {note && <span className="text-xs text-muted">{note}</span>}
+        {note && <NoteText note={note} />}
         <span className="num font-semibold">{hm(seconds)}</span>
       </div>
       <div className="mt-1.5 h-3 overflow-hidden rounded-[4.5px] bg-surface">
@@ -185,6 +190,21 @@ function Row({
         <PinIcon filled={pin.pinned} />
       </button>
     </li>
+  );
+}
+
+// A row's note: plain, or a goal. A goal reached is pastel green; not yet, pastel red, with the
+// blue dot when time's running short (goals.ts).
+function NoteText({ note, className = "" }: { note: string | GoalNote; className?: string }) {
+  if (typeof note === "string") return <span className={`text-xs text-muted ${className}`}>{note}</span>;
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${className}`}
+      style={note.met ? { background: "#d7eedb", color: "#2f6b3e" } : { background: "#f7dcd9", color: "#a2443b" }}
+    >
+      {note.due && <span aria-label="Not reached yet" className={NEWS_DOT} />}
+      {note.text}
+    </span>
   );
 }
 
@@ -248,7 +268,9 @@ function TimeSpent({
   savedPins,
   meta,
   range,
+  due,
 }: {
+  due: boolean;
   activities: Stats["activities"];
   tracked: number; // all tracked time (pinned ones too)
   elapsed: number;
@@ -263,13 +285,8 @@ function TimeSpent({
   const activities = everything.filter((a) => !metaOf(a.name)?.hidden);
   const [openCats, setOpenCats] = useState<Set<string>>(new Set());
   // A goal shows only for its own span: a per-day goal on a day, a per-week goal on a week.
-  const goalNote = (seconds: number, goal: number | null | undefined, per: "day" | "week" = "week") => {
-    if (!goal) return undefined;
-    const target = (range === "day" && per === "day") || (range === "week" && per === "week") ? goal : null;
-    if (!target) return undefined;
-    const t = target < 60 ? `${target}m` : target % 60 ? `${(target / 60).toFixed(1)}h` : `${target / 60}h`;
-    return `${Math.round((seconds / 60 / target) * 100)}% of ${t} goal`;
-  };
+  const goalNote = (seconds: number, goal: number | null | undefined, per: "day" | "week" = "week") => goalOf(seconds, goal, per, range, due);
+
   const [q, setQ] = useState(initial);
   const [sort, setSort] = useState<Sort>("most");
   const [pins, setPins] = useState<string[]>(savedPins ?? []);
@@ -300,7 +317,87 @@ function TimeSpent({
     sort === "az" ? a.name.localeCompare(b.name) : sort === "least" ? a.seconds - b.seconds : b.seconds - a.seconds;
 
   // Pinned: the activity if there is one (its time, its color), else just the name at 0m.
-  const pinned = pins.map((p) => byKey.get(key(p)) ?? { name: p, color: "#cdbca9" as string | undefined, seconds: 0 }).filter((a) => matches(a.name)).sort(sorter);
+  // (In the order you arranged them: drag by the handle.)
+  const pinned = pins.map((p) => byKey.get(key(p)) ?? { name: p, color: "#cdbca9" as string | undefined, seconds: 0 }).filter((a) => matches(a.name));
+  const [dragging, setDragging] = useState<number | null>(null);
+  const movePinLocal = (from: number, to: number) =>
+    setPins((list) => {
+      const next = [...list];
+      const [it] = next.splice(from, 1);
+      next.splice(to, 0, it);
+      return next;
+    });
+  const savePinOrder = () =>
+    start(async () => {
+      const r = await orderPins(pins, range);
+      if (!r.ok) setProblem(r.message);
+    });
+  const movePin = (from: number, to: number) => {
+    if (from === to || to < 0 || to >= pins.length) return;
+    const next = [...pins];
+    const [it] = next.splice(from, 1);
+    next.splice(to, 0, it);
+    setPins(next);
+    setProblem(null);
+    start(async () => {
+      const r = await orderPins(next, range);
+      if (!r.ok) setProblem(r.message);
+    });
+  };
+  const pinnedRows = (
+    <ul className="mb-5">
+      {pinned.map((a, i) => (
+        <li
+          key={`pin-${a.name}`}
+          draggable={!query}
+          onDragStart={(e) => {
+            setDragging(i);
+            e.dataTransfer.effectAllowed = "move";
+          }}
+          onDragOver={(e) => {
+            if (dragging === null) return;
+            e.preventDefault();
+            if (dragging !== i) {
+              movePinLocal(dragging, i);
+              setDragging(i);
+            }
+          }}
+          onDragEnd={() => {
+            setDragging(null);
+            savePinOrder();
+          }}
+          className={`group/pin flex items-center gap-1 ${dragging === i ? "opacity-50" : ""}`}
+        >
+          {!query && pinned.length > 1 && (
+            <button
+              type="button"
+              aria-label={`Move ${a.name} (arrow keys)`}
+              title="Drag to reorder"
+              onKeyDown={(e) => {
+                if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                  e.preventDefault();
+                  movePin(i, e.key === "ArrowUp" ? i - 1 : i + 1);
+                }
+              }}
+              className="-ml-2 grid h-8 w-5 shrink-0 cursor-grab place-items-center rounded text-muted opacity-0 transition-opacity hover:text-ink focus-visible:opacity-100 group-hover/pin:opacity-100 active:cursor-grabbing"
+            >
+              <svg width="10" height="14" viewBox="0 0 10 14" aria-hidden="true" fill="currentColor">
+                {[2, 7, 12].map((y) => (
+                  <g key={y}>
+                    <circle cx="2.5" cy={y} r="1.4" />
+                    <circle cx="7.5" cy={y} r="1.4" />
+                  </g>
+                ))}
+              </svg>
+            </button>
+          )}
+          <ul className="min-w-0 flex-1">
+            <Row color={a.color} label={a.name} seconds={a.seconds} max={max} pin={pinFor(a.name)} note={goalNote(a.seconds, metaOf(a.name)?.goal, metaOf(a.name)?.per)} />
+          </ul>
+        </li>
+      ))}
+    </ul>
+  );
   // Searching: your jobs with no time here too (0m), so you can find and pin them.
   const idle = query
     ? Object.values(meta.jobs)
@@ -462,13 +559,7 @@ function TimeSpent({
       )}
       {!query && (pinned.length > 0 || slices.length > 0) ? (
         <>
-          {pinned.length > 0 && (
-            <ul className="mb-5">
-              {pinned.map((a) => (
-                <Row key={`pin-${a.name}`} color={a.color} label={a.name} seconds={a.seconds} max={max} pin={pinFor(a.name)} note={goalNote(a.seconds, metaOf(a.name)?.goal, metaOf(a.name)?.per)} />
-              ))}
-            </ul>
-          )}
+          {pinned.length > 0 && pinnedRows}
           {slices.length > 0 ? (
             <Pie slices={slices} total={pieTotal} sort={sort} pinFor={pinFor} tracked={tracked} elapsed={elapsed} range={range} />
           ) : (
@@ -582,7 +673,7 @@ type Slice = {
   color: string;
   seconds: number;
   kind: "job" | "cat" | "other";
-  note?: string;
+  note?: GoalNote;
   jobs?: { name: string; color: string; seconds: number; from?: string }[]; // (a category's, or what's in Other)
   goal?: number | null;
   per?: "day" | "week";
@@ -713,7 +804,7 @@ function Pie({
                     </span>
                   )}
                 </span>
-                {sl.note && <span className="hidden text-xs text-muted sm:inline">{sl.note}</span>}
+                {sl.note && <NoteText note={sl.note} className="hidden sm:inline-flex" />}
                 <span className="num w-10 text-right text-xs text-muted">{pctOf(sl.seconds, total)}</span>
                 <span className="num w-[4.75rem] whitespace-nowrap text-right font-semibold">{hm(sl.seconds)}</span>
               </span>

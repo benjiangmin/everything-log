@@ -1,0 +1,163 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import type { Range } from "@/mbm/stats";
+import { NEWS_DOT } from "@/mbm/useSocialNews";
+import { useGoalNudges } from "@/mbm/useGoalNudges";
+import { Glyph, RANGE_COLOR } from "./RangeRail";
+
+// Stats' side menu: Day / Week / Month / Year, then (under a line) Jobs and Places. On wide
+// screens it sits down the left and folds down to a slim strip of pictures (remembered on this
+// browser); on phones it slides out from the left. A blue dot on Day / Week when a goal's running
+// short (goals.ts).
+export type StatsViewKind = "time" | "jobs" | "places";
+export const VIEW_COLOR = { jobs: "#8a6c4c", places: "#4b7f76" } as const;
+
+const KEY = "mbm-stats-nav-folded";
+const listeners = new Set<() => void>();
+const readFolded = () => {
+  try {
+    return localStorage.getItem(KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+const setFolded = (v: boolean) => {
+  try {
+    localStorage.setItem(KEY, v ? "1" : "0");
+  } catch {}
+  listeners.forEach((l) => l());
+};
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => listeners.delete(l);
+};
+
+type Item = { id: string; label: string; href: string; on: boolean; color: string; glyph: React.ReactNode; dot?: boolean };
+
+export default function StatsNav({ view, range, hrefFor }: { view: StatsViewKind; range: Range; hrefFor: { range: Record<Range, string>; jobs: string; places: string } }) {
+  const folded = useSyncExternalStore(subscribe, readFolded, () => false);
+  const [open, setOpen] = useState(false); // (phones: the slide-out)
+  const nudges = useGoalNudges();
+  useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [open]);
+
+  const ranges: Item[] = (["day", "week", "month", "year"] as const).map((r) => ({
+    id: r,
+    label: r,
+    href: hrefFor.range[r],
+    on: view === "time" && r === range,
+    color: RANGE_COLOR[r],
+    glyph: <Glyph range={r} color="currentColor" />,
+    dot: (r === "day" && nudges.day.length > 0) || (r === "week" && nudges.week.length > 0),
+  }));
+  const views: Item[] = [
+    { id: "jobs", label: "Jobs", href: hrefFor.jobs, on: view === "jobs", color: VIEW_COLOR.jobs, glyph: <JobsGlyph /> },
+    { id: "places", label: "Places", href: hrefFor.places, on: view === "places", color: VIEW_COLOR.places, glyph: <PlacesGlyph /> },
+  ];
+  const current = [...ranges, ...views].find((i) => i.on);
+
+  const list = (slim: boolean, onPick?: () => void) => (
+    <div className="flex flex-col gap-3">
+      {ranges.map((i) => (
+        <Tile key={i.id} item={i} slim={slim} onPick={onPick} />
+      ))}
+      <hr className="my-1 border-line" />
+      {views.map((i) => (
+        <Tile key={i.id} item={i} slim={slim} onPick={onPick} />
+      ))}
+    </div>
+  );
+
+  return (
+    <>
+      {/* Phones: a button that slides the menu out. */}
+      <div className="lg:hidden">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="flex items-center gap-2 rounded-control bg-surface px-3 py-2 text-sm font-semibold"
+          aria-expanded={open}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+          </svg>
+          <span className="capitalize" style={{ color: current?.color }}>
+            {current?.label}
+          </span>
+          {ranges.some((i) => i.dot) && <span aria-label="A goal isn't reached yet" className={NEWS_DOT} />}
+        </button>
+        {open && (
+          <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label="Stats views">
+            <button type="button" aria-label="Close" onClick={() => setOpen(false)} className="absolute inset-0 bg-black/30" />
+            <nav className="absolute inset-y-0 left-0 w-64 overflow-y-auto bg-paper p-4 shadow-2xl panel-slide-left">
+              {list(false, () => setOpen(false))}
+            </nav>
+          </div>
+        )}
+      </div>
+
+      {/* Wide screens: down the left, folds to a strip. */}
+      <nav aria-label="Stats views" className={`hidden lg:block ${folded ? "w-16" : "w-[13.5rem]"}`}>
+        <button
+          type="button"
+          onClick={() => setFolded(!folded)}
+          aria-label={folded ? "Show the side menu" : "Fold the side menu"}
+          title={folded ? "Show" : "Fold"}
+          className="mb-3 grid size-9 place-items-center rounded-control text-muted transition-colors hover:bg-surface hover:text-ink"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true" className={folded ? "rotate-180" : ""}>
+            <path d="M14 6l-6 6 6 6M20 6v12" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+        {list(folded)}
+      </nav>
+    </>
+  );
+}
+
+function Tile({ item: i, slim, onPick }: { item: Item; slim: boolean; onPick?: () => void }) {
+  return (
+    <Link
+      href={i.href}
+      onClick={onPick}
+      aria-current={i.on ? "page" : undefined}
+      aria-label={slim ? i.label : undefined}
+      title={slim ? i.label : undefined}
+      className={`relative flex overflow-hidden rounded-[20px] transition-[transform,background-color,box-shadow] duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
+        slim ? "size-16 items-center justify-center" : "min-h-[6rem] flex-col justify-between p-5"
+      } ${i.on ? "text-[#fbf6ef] shadow-lg" : "hover:-translate-y-0.5"}`}
+      style={i.on ? { background: i.color, boxShadow: `0 12px 28px -12px ${i.color}` } : { background: `${i.color}1a`, color: i.color, outlineColor: i.color }}
+    >
+      <span className={slim ? "[&>svg]:h-4" : "[&>svg]:h-[22px]"}>{i.glyph}</span>
+      {!slim && <p className="mt-4 font-display text-3xl font-semibold capitalize leading-none">{i.label}</p>}
+      {i.dot && <span aria-label="A goal isn't reached yet" title="A goal isn't reached yet" className={`${NEWS_DOT} absolute right-3 top-3 size-2.5 ring-2 ring-paper`} />}
+    </Link>
+  );
+}
+
+function JobsGlyph() {
+  return (
+    <svg width="56" height="22" viewBox="0 0 56 22" aria-hidden="true" className="w-auto self-start">
+      <rect x="0" y="1" width="30" height="5" rx="2.5" fill="currentColor" />
+      <rect x="0" y="8.5" width="44" height="5" rx="2.5" fill="currentColor" opacity="0.7" />
+      <rect x="0" y="16" width="20" height="5" rx="2.5" fill="currentColor" opacity="0.5" />
+    </svg>
+  );
+}
+
+function PlacesGlyph() {
+  return (
+    <svg width="56" height="22" viewBox="0 0 56 22" aria-hidden="true" className="w-auto self-start">
+      <path d="M9 21s-7-6.4-7-11.5a7 7 0 0 1 14 0C16 14.6 9 21 9 21z" fill="currentColor" />
+      <circle cx="9" cy="9.5" r="2.6" fill="var(--paper)" />
+      <path d="M24 17h28" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" opacity="0.5" />
+      <path d="M24 10h18" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" opacity="0.7" />
+    </svg>
+  );
+}

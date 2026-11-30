@@ -6,25 +6,29 @@ import { redirect } from "next/navigation";
 import { mbmTz } from "@/mbm/data";
 import { mbmReady, mbmUser } from "@/mbm/supabase";
 import { isDayKey } from "@/mbm/time";
-import { getPins, getStats, isRange, periodOf, todayKey, type Range, getJobMeta } from "@/mbm/stats";
+import { getPins, getPlaceStats, getStats, isRange, periodOf, todayKey, type Period, type Range, getJobMeta } from "@/mbm/stats";
 import StatsView from "@/mbm/components/StatsView";
 import ReflectButton from "@/mbm/components/ReflectButton";
 import { iconsFor } from "@/mbm/appIcons";
-import RangeRail, { RANGE_COLOR } from "@/mbm/components/RangeRail";
+import { RANGE_COLOR } from "@/mbm/components/RangeRail";
+import StatsNav, { VIEW_COLOR, type StatsViewKind } from "@/mbm/components/StatsNav";
+import PlaceStatsView from "@/mbm/components/PlaceStatsView";
+import { DAY_DUE_HOUR, WEEK_DUE_DAY } from "@/mbm/goals";
 import JumpTo from "@/mbm/components/JumpTo";
 import NoPhoneHint from "@/mbm/components/NoPhoneHint";
 
 export const metadata = { title: "Stats" };
 
 // Stats: a day, week, month or year at a time. ?range=day|week|month|year&day=YYYY-MM-DD (any
-// day in it; default: now).
+// day in it; default: now). ?view=jobs|places: those instead (Places for the same kind of span).
 export default function MbmStatsPage(props: PageProps<"/mbm/stats">) {
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pb-24 pt-6 sm:pt-8">
       <Suspense fallback={<Loading tall />}>
         {props.searchParams.then((sp) => (
           <StatsFor
-            range={isRange(sp.range) ? sp.range : "day"}
+            view={sp.view === "jobs" || sp.view === "places" ? sp.view : "time"}
+            range={isRange(sp.range) ? sp.range : sp.view === "places" ? "month" : "day"}
             day={typeof sp.day === "string" ? sp.day : undefined}
             q={typeof sp.q === "string" ? sp.q.slice(0, 60) : ""}
           />
@@ -34,53 +38,126 @@ export default function MbmStatsPage(props: PageProps<"/mbm/stats">) {
   );
 }
 
-const href = (range: Range, day?: string) => `/stats?range=${range}${day ? `&day=${day}` : ""}`;
+const href = (range: Range, day?: string, view: StatsViewKind = "time") =>
+  view === "jobs" ? "/stats?view=jobs" : `/stats?${view === "places" ? "view=places&" : ""}range=${range}${day ? `&day=${day}` : ""}`;
 
-async function StatsFor({ range, day: asked, q }: { range: Range; day?: string; q: string }) {
+async function StatsFor({ view, range, day: asked, q }: { view: StatsViewKind; range: Range; day?: string; q: string }) {
   await connection();
   if (!mbmReady()) return <p className="rounded-card bg-surface px-5 py-4 text-sm">Minute by Minute isn&apos;t connected yet.</p>;
   const user = await mbmUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent(href(range, asked))}`);
+  if (!user) redirect(`/login?next=${encodeURIComponent(href(range, asked, view))}`);
 
   const tz = mbmTz();
   const today = todayKey(tz);
   const dayKey = isDayKey(asked) && asked <= today ? asked : today;
   const period = periodOf(range, dayKey, today);
+  const isNow = period.first <= today && today < period.next;
+  const nav = (
+    <StatsNav
+      view={view}
+      range={range}
+      hrefFor={{
+        range: { day: href("day", asked), week: href("week", asked), month: href("month", asked), year: href("year", asked) },
+        jobs: href(range, asked, "jobs"),
+        places: href(range === "day" ? "month" : range, asked, "places"),
+      }}
+    />
+  );
+  const frame = (body: React.ReactNode) => (
+    <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-10">
+      <aside className="shrink-0 lg:sticky lg:top-24">{nav}</aside>
+      <div className="min-w-0 flex-1">{body}</div>
+    </div>
+  );
+
+  if (view === "jobs")
+    return frame(
+      <section className="mt-2 rounded-card border border-dashed border-line px-6 py-16 text-center">
+        <p className="font-display text-3xl font-semibold" style={{ color: VIEW_COLOR.jobs }}>
+          Jobs
+        </p>
+        <p className="mt-2 text-muted">This page is under construction.</p>
+      </section>,
+    );
+
+  if (view === "places") {
+    const places = await getPlaceStats(period, tz).catch((e: Error) => e);
+    return frame(
+      <>
+        <Header period={period} range={range} isNow={isNow} dayKey={dayKey} today={today} view="places" asked={asked} />
+        {places instanceof Error ? (
+          <p className="mt-6 rounded-card bg-surface px-5 py-4 text-sm text-danger">{places.message}</p>
+        ) : (
+          <PlaceStatsView key={`${period.first}-${range}`} places={places} range={range} isNow={isNow} />
+        )}
+      </>,
+    );
+  }
+
   const [stats, pins, meta] = await Promise.all([getStats(period, tz).catch((e: Error) => e), getPins(range).catch(() => null), getJobMeta().catch(() => ({ jobs: {}, categories: {} }))]);
   // The apps' icons come with the page (it waits for them), so they don't pop in one by one.
   const icons = stats instanceof Error ? {} : await iconsFor(stats.apps.map((a) => a.app));
-  const isNow = period.first <= today && today < period.next;
-  const arrow = "grid size-10 place-items-center rounded-control transition-colors hover:bg-surface";
+  // (Goals running short: today's from 5 PM, this week's from Thursday. goals.ts.)
+  const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", hourCycle: "h23" }).format(new Date()));
+  const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
+  const due = isNow && ((range === "day" && hour >= DAY_DUE_HOUR) || (range === "week" && weekday >= WEEK_DUE_DAY));
 
-  return (
-    <div className="grid gap-6 lg:grid-cols-[13.5rem_minmax(0,1fr)] lg:gap-10">
-      {/* Day / Week / Month / Year, down the side (keeps the day you're on). */}
-      <aside>
-        <RangeRail range={range} hrefFor={(r) => href(r, asked)} />
-      </aside>
-      <div className="min-w-0">
+  return frame(
+    <>
       <NoPhoneHint what="Places, commutes and screen time" className="mb-3" />
-      {/* Which day / week / month / year this is: stays at the top as you scroll. */}
-      <div className="sticky top-16 z-20 -mx-2 bg-paper/95 px-2 pb-3 pt-3 backdrop-blur">
+      <Header period={period} range={range} isNow={isNow} dayKey={dayKey} today={today} view="time" asked={asked} />
+      {stats instanceof Error ? (
+        <p className="mt-6 rounded-card bg-surface px-5 py-4 text-sm text-danger">{stats.message}</p>
+      ) : (
+        <StatsView key={`${period.first}-${range}-${q}`} stats={stats} range={range} tz={tz} dayKey={period.first} isNow={isNow} query={q} pins={pins} meta={meta} icons={icons} due={due} />
+      )}
+    </>,
+  );
+}
+
+// Which day / week / month / year this is, with back / forward / jump: stays at the top as you
+// scroll. On Places, a Day / Week / Month / Year switch too.
+function Header({ period, range, isNow, dayKey, today, view, asked }: { period: Period; range: Range; isNow: boolean; dayKey: string; today: string; view: StatsViewKind; asked?: string }) {
+  const arrow = "grid size-10 place-items-center rounded-control transition-colors hover:bg-surface";
+  const to = (r: Range, d?: string) => href(r, d, view);
+  return (
+    <div className="sticky top-16 z-20 -mx-2 bg-paper/95 px-2 pb-3 pt-3 backdrop-blur">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="flex items-center gap-2 text-sm font-semibold capitalize" style={{ color: RANGE_COLOR[range] }}>
-          <span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: RANGE_COLOR[range] }} />
-          {range}
-        </p>
+        {view === "places" ? (
+          <div role="radiogroup" aria-label="Span" className="flex rounded-control bg-surface p-1 text-sm">
+            {(["day", "week", "month", "year"] as const).map((r) => (
+              <Link
+                key={r}
+                href={to(r, asked)}
+                role="radio"
+                aria-checked={r === range}
+                className={`rounded-[9px] px-3 py-1.5 font-semibold capitalize transition-colors ${r === range ? "bg-paper shadow-sm" : "text-muted hover:text-ink"}`}
+                style={r === range ? { color: VIEW_COLOR.places } : undefined}
+              >
+                {r}
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <p className="flex items-center gap-2 text-sm font-semibold capitalize" style={{ color: RANGE_COLOR[range] }}>
+            <span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: RANGE_COLOR[range] }} />
+            {range}
+          </p>
+        )}
         <div className="flex items-center gap-1">
-          <JumpTo range={range} current={dayKey} today={today} color={RANGE_COLOR[range]} />
-          <Link href={href(range, period.prev)} aria-label={`The ${range} before`} className={arrow}>
+          <JumpTo range={range} current={dayKey} today={today} color={view === "places" ? VIEW_COLOR.places : RANGE_COLOR[range]} places={view === "places"} />
+          <Link href={to(range, period.prev)} aria-label={`The ${range} before`} className={arrow}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M15 5l-7 7 7 7" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </Link>
           {!isNow && (
-            <Link href={href(range)} className="rounded-control px-3 py-2 text-sm font-semibold transition-colors hover:bg-surface">
+            <Link href={to(range)} className="rounded-control px-3 py-2 text-sm font-semibold transition-colors hover:bg-surface">
               {range === "day" ? "Today" : `This ${range}`}
             </Link>
           )}
           <Link
-            href={period.after ? href(range, period.after) : "#"}
+            href={period.after ? to(range, period.after) : "#"}
             aria-label={`The ${range} after`}
             aria-disabled={!period.after}
             className={`${arrow} ${period.after ? "" : "pointer-events-none opacity-30"}`}
@@ -92,15 +169,10 @@ async function StatsFor({ range, day: asked, q }: { range: Range; day?: string; 
         </div>
       </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">{period.title}</h1>
-        {range === "day" && <ReflectButton dayKey={period.first} today={isNow} />}
-      </div>
-      </div>
-      {stats instanceof Error ? (
-        <p className="mt-6 rounded-card bg-surface px-5 py-4 text-sm text-danger">{stats.message}</p>
-      ) : (
-        <StatsView key={`${period.first}-${range}-${q}`} stats={stats} range={range} tz={tz} dayKey={period.first} isNow={isNow} query={q} pins={pins} meta={meta} icons={icons} />
-      )}
+        <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+          {period.title}
+        </h1>
+        {view === "time" && range === "day" && <ReflectButton dayKey={period.first} today={isNow} />}
       </div>
     </div>
   );

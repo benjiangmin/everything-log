@@ -1,6 +1,7 @@
 "use client";
 
 import { NEWS_DOT, useSocialNews } from "@/mbm/useSocialNews";
+import { useGoalNudges } from "@/mbm/useGoalNudges";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { signOut } from "@/app/mbm/actions";
@@ -41,6 +42,9 @@ export default function MbmTopBar({
   // (A blue dot on Social when there's a new follower, request or accepted request.)
   const news = useSocialNews(signedIn);
   const socialNew = news.followers || news.requests || news.following;
+  // (And on Stats when a goal's running short: today's from 5 PM, this week's from Thursday.)
+  const goals = useGoalNudges(signedIn);
+  const goalsShort = goals.day.length + goals.week.length > 0;
   const active = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
   if (pathname.startsWith("/embed")) return null; // (the phone app's map: just the map)
   return (
@@ -68,6 +72,7 @@ export default function MbmTopBar({
               >
                 {t.label}
                 {t.href === "/social" && socialNew && !active("/social") && <span aria-label="Something new" className={`${NEWS_DOT} -mt-2 ml-1 align-top`} />}
+                {t.href === "/stats" && goalsShort && <span aria-label="A goal isn't reached yet" title="A goal isn't reached yet" className={`${NEWS_DOT} -mt-2 ml-1 align-top`} />}
               </Link>
             ))}
             <ReflectTab active={active("/reflect")} />

@@ -34,7 +34,7 @@ export default function RangeRail({ range, hrefFor }: { range: Range; hrefFor: (
   );
 }
 
-function Glyph({ range, color }: { range: Range; color: string }) {
+export function Glyph({ range, color }: { range: Range; color: string }) {
   const common = { width: 56, height: 22, viewBox: "0 0 56 22", "aria-hidden": true, className: "h-4 w-auto self-start lg:h-[22px]" } as const;
   if (range === "day") return <svg {...common}><rect x="0" y="4" width="34" height="14" rx="4" fill={color} /></svg>;
   if (range === "week")
