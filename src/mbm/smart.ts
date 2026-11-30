@@ -5,6 +5,7 @@ import { aiReady, ask } from "./ai";
 import { dayKeyOf, dayRange } from "./time";
 import { isMoving } from "./moving";
 import { PALETTE } from "./colors";
+import { metres } from "./trips";
 
 export type Pick = { activity_id: string; name: string; color: string; new?: boolean }; // new: the AI's idea, made when used (094)
 
@@ -476,7 +477,7 @@ export async function aiAtStop(client: SupabaseClient, opts: { at: Date; tz: str
     });
 
   // Asked already for this stop, with nothing changed since: the same answer.
-  const key = hash({ ver: 3, v: v.id, run: runningRows.map((r) => r.activity_id).sort(), hour: Math.floor(minuteOfDay(at, tz) / 60), mode, newJobs, n: all.length });
+  const key = hash({ ver: 4, v: v.id, run: runningRows.map((r) => r.activity_id).sort(), hour: Math.floor(minuteOfDay(at, tz) / 60), mode, newJobs, n: all.length });
   const cache = (await readState<Record<string, { key: string; picks: AiPick[]; sure?: boolean; share?: number }>>(client, "at_stop")) ?? {};
   let picks = cache[v.id]?.key === key ? cache[v.id].picks : null;
   let sure = cache[v.id]?.key === key ? !!cache[v.id].sure : false;
@@ -487,7 +488,7 @@ export async function aiAtStop(client: SupabaseClient, opts: { at: Date; tz: str
     const box = 0.0018;
     const { data: near } = await client
       .from("visits")
-      .select("arrived_at, departed_at")
+      .select("arrived_at, departed_at, lat, lng, place_id")
       .neq("id", v.id)
       .gt("arrived_at", new Date(+at - 180 * 86400_000).toISOString())
       .gte("lat", v.lat - box)
@@ -497,8 +498,13 @@ export async function aiAtStop(client: SupabaseClient, opts: { at: Date; tz: str
       .not("departed_at", "is", null)
       .order("arrived_at", { ascending: false })
       .limit(150);
-    const visits = ((near ?? []) as { arrived_at: string; departed_at: string }[]).filter((x) => +new Date(x.departed_at) - +new Date(x.arrived_at) >= 3 * 60_000);
+    const visits = ((near ?? []) as { arrived_at: string; departed_at: string; lat: number; lng: number; place_id: string | null }[]).filter((x) => +new Date(x.departed_at) - +new Date(x.arrived_at) >= 3 * 60_000);
     const here = new Map<string, { times: number; when: string[] }>();
+    // (The same place, not just nearby: its own place, or within 40 m when it has none. Around
+    // State St, 200 m takes in home, class and five restaurants: on Nov 30 Eating at Yume was
+    // held back because most stops "here" weren't meals.)
+    const same = (x: (typeof visits)[number]) => (v.place_id ? x.place_id === v.place_id : !x.place_id && metres(x, v) <= 40);
+    const atPlace = new Map<string, number>();
     if (visits.length) {
       const from = visits.at(-1)!.arrived_at;
       const { data: bs } = await client
@@ -516,6 +522,7 @@ export async function aiAtStop(client: SupabaseClient, opts: { at: Date; tz: str
           const o = Math.min(d, b.ended_at ? +new Date(b.ended_at) : d) - Math.max(a, +new Date(b.started_at));
           if (o < Math.min(10 * 60_000, (d - a) / 3)) continue;
           seen.add(b.activity_id);
+          if (same(x)) atPlace.set(b.activity_id, (atPlace.get(b.activity_id) ?? 0) + 1);
           const h = here.get(b.activity_id) ?? { times: 0, when: [] };
           h.times++;
           if (h.when.length < 5) h.when.push(`${weekday(x.arrived_at, tz)} ${hm(x.arrived_at, tz)}`);
@@ -583,9 +590,11 @@ export async function aiAtStop(client: SupabaseClient, opts: { at: Date; tz: str
     picks.sort((a, b) => b.likelihood - a.likelihood);
     picks = picks.slice(0, 6);
     sure = !!out.start_sure;
-    // Where you've been often: the top pick has to be what you usually did here (half the visits).
-    const topHere = picks[0]?.activity_id ? (here.get(picks[0].activity_id)?.times ?? 0) : 0;
-    share = visits.length >= 3 ? topHere / visits.length : 1;
+    // Where you've been often (3+ times at this same place): the top pick has to be what you
+    // usually did there (half the visits). Somewhere new: the AI's own sureness decides.
+    const visitsHere = visits.filter(same).length;
+    const topHere = picks[0]?.activity_id ? (atPlace.get(picks[0].activity_id) ?? 0) : 0;
+    share = visitsHere >= 3 ? topHere / visitsHere : 1;
     // (Kept for the last 20 stops.)
     const keep = Object.entries({ ...cache, [v.id]: { key, picks, sure, share } }).slice(-20);
     await writeState(client, "at_stop", Object.fromEntries(keep));
