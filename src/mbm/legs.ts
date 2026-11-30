@@ -37,7 +37,10 @@ export function standIns(dots: (Spot & { speed: number | null; acc: number | nul
     while (j + 1 < dots.length && still(j + 1)) j++;
     if (j > i) {
       const accs = dots.slice(i, j + 1).map((d) => d.acc ?? 15);
-      if (metres(dots[i], dots[j]) > 2 * median(accs)) for (let k = i; k <= j; k++) out[k] = true;
+      // (Sharp ones, ±12 m or better, are real fixes with a wrong speed, not guesses: leaving Yume on
+      // Nov 30 the phone said 0 mph for your first 50 m out the door, every dot within 6-11 m. Left
+      // out, the route started down the street, joined to the stop through the buildings.)
+      if (metres(dots[i], dots[j]) > 2 * median(accs) && median(accs) > 12) for (let k = i; k <= j; k++) out[k] = true;
     }
     i = j + 1;
   }
