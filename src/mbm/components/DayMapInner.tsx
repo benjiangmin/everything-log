@@ -1176,21 +1176,20 @@ function toStops(trips: Trip[], visits: Visit[]): Trip[] {
   });
 }
 
-// A route's start joined to its stop. A stop in a building: the route starts at the building's
-// wall (where it comes out), never inside it: whatever's drawn inside (a saved line, a pin on the
-// far corner) is cut off. Otherwise: joined to the stop's pin. (Nov 30: a pin on the building's
-// corner got a line drawn across the building to the wall the route really left from.)
+// A route's start joined to its stop's pin. A stop in a building: whatever's drawn inside it (dots
+// wandering around in there, a saved line) is cut off at the wall, and from where the route meets
+// the wall it's one straight line to the pin.
 function toWall(path: Spot[], v: Visit): Spot[] {
+  const pin = { lat: v.lat, lng: v.lng };
   const o = v.outline;
-  if (!o || o.length < 3) return metres(path[0], v) > 2 ? [{ lat: v.lat, lng: v.lng }, ...path] : path;
+  const join = (p: Spot[]) => (p.length && metres(p[0], pin) > 2 ? [pin, ...p] : p);
+  if (!o || o.length < 3) return join(path);
   let i = 0;
-  // (Inside, or on the wall itself: a pin on its corner. Two points on the wall can still be joined
-  // straight across the inside.)
-  while (i < path.length && nearOutline(o, path[i].lat, path[i].lng, 2)) i++;
-  if (i >= path.length) return path; // (all of it inside: left as it is)
+  while (i < path.length && nearOutline(o, path[i].lat, path[i].lng, 0)) i++;
+  if (i >= path.length) return join(path.slice(-1)); // (all of it inside: straight to the pin)
   const rest = path.slice(i);
   const [lat, lng] = closestOnOutline(o, rest[0].lat, rest[0].lng);
-  return metres({ lat, lng }, rest[0]) > 1 ? [{ lat, lng }, ...rest] : rest;
+  return join(metres({ lat, lng }, rest[0]) > 1 ? [{ lat, lng }, ...rest] : rest);
 }
 
 // A piece as saved (061): the way routes are drawn, and its own dots (first, last, how many),
