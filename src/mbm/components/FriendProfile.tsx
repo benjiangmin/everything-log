@@ -2,7 +2,9 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type RefObject } from "react";
+import type { Focus } from "./DayMapInner";
+import { isMoving } from "@/mbm/moving";
 import { useRouter } from "next/navigation";
 import Avatar from "./Avatar";
 import { useNow } from "./useNow";
@@ -12,11 +14,13 @@ import { layOut } from "./segments";
 import type { Activity, Block } from "@/mbm/data";
 import { answerRequest, cancelRequest, follow, unfollow, type Profile } from "@/app/mbm/social/actions";
 
-const FriendMap = dynamic(() => import("./FriendMap"), { ssr: false, loading: () => <div className="h-80 animate-pulse rounded-card bg-surface" /> });
+const FriendMap = dynamic(() => import("./FriendMap"), { ssr: false, loading: () => <div className="h-[28rem] animate-pulse rounded-card bg-surface" /> });
 
-// Someone's profile: name and picture, then whatever they share with you: what they're doing,
-// their day bar, where the time went, their map (trusted friends), and days they pinned.
-export default function FriendProfile({ profile: p, tz, renderedAt }: { profile: Profile; tz: string; renderedAt: number }) {
+// Someone's profile: name and picture (staying at the top as you scroll), then whatever they share
+// with you: what they're doing, their day bar, their map, and days they pinned. Pointing at the
+// bar lights up the map, and the other way round. preview: your own, as someone else would see it
+// (Settings → What others see): nothing to click.
+export default function FriendProfile({ profile: p, tz, renderedAt, preview = false }: { profile: Profile; tz: string; renderedAt: number; preview?: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
@@ -28,15 +32,23 @@ export default function FriendProfile({ profile: p, tz, renderedAt }: { profile:
       router.refresh();
     });
   const nothing = !p.now && !p.bar && !p.stops;
+  const [focus, setFocus] = useState<Focus | null>(null); // (pointing at the bar → the map)
+  const [marks, setMarks] = useState<{ start: number; end: number }[] | null>(null); // (pointing at the map → the bar)
+  const shape = useMemo(() => asBlocks(p.bar ?? []), [p.bar]);
+  const headRef = useRef<HTMLDivElement>(null);
 
   return (
     <div>
-      <p className="text-sm font-semibold text-muted">
-        <Link href="/social" className="hover:text-ink">
-          Social
-        </Link>
-      </p>
-      <div className="mt-4 flex flex-wrap items-center gap-5">
+      {!preview && (
+        <p className="text-sm font-semibold text-muted">
+          <Link href="/social" className="hover:text-ink">
+            Social
+          </Link>
+        </p>
+      )}
+      {/* (Once the big picture and name scroll away: a small copy stays at the top.) */}
+      {!preview && <StickyWho p={p} watch={headRef} />}
+      <div ref={headRef} className="mt-4 flex flex-wrap items-center gap-5">
         <Avatar src={p.avatar} name={p.name} size={88} />
         <div className="min-w-0 flex-1">
           <h1 className="truncate font-display text-3xl font-semibold tracking-tight">{p.name ?? p.username}</h1>
@@ -54,7 +66,7 @@ export default function FriendProfile({ profile: p, tz, renderedAt }: { profile:
             </span>
           </p>
         </div>
-        {p.relation !== "self" && (
+        {p.relation !== "self" && !preview && (
           <div className="flex flex-wrap gap-2">
             {p.requested_me && (
               <>
@@ -86,7 +98,7 @@ export default function FriendProfile({ profile: p, tz, renderedAt }: { profile:
       {message && <p className="mt-3 text-sm text-danger">{message}</p>}
 
       {/* Which day: today, or one they pinned. */}
-      {(p.pinned.length > 0 || !p.today) && (
+      {!preview && (p.pinned.length > 0 || !p.today) && (
         <div className="mt-6 flex flex-wrap gap-2">
           <Chip href={`/social/${p.username}`} on={p.today}>
             Today
@@ -118,10 +130,28 @@ export default function FriendProfile({ profile: p, tz, renderedAt }: { profile:
 
       {(p.bar || p.stops) && (
         <Section title={p.today ? "Today" : dayTitle(p.day)}>
-          {p.bar && <FriendBar slices={p.bar} day={p.day} tz={tz} now={p.today ? now : dayRange(p.day, tz).end.getTime()} />}
+          {p.bar && (
+            <FriendBar
+              slices={p.bar}
+              day={p.day}
+              tz={tz}
+              now={p.today ? now : dayRange(p.day, tz).end.getTime()}
+              marks={marks}
+              onHover={
+                p.stops
+                  ? (h) => {
+                      if (!h) return setFocus(null);
+                      const name = h.block?.activity_id ? shape.activities.find((a) => a.id === h.block!.activity_id)?.name : null;
+                      const kind: Focus["kind"] = !h.block ? "any" : isMoving(name) ? "moving" : "still";
+                      setFocus((f) => (f && f.start === h.start && f.end === h.end && f.kind === kind ? f : { start: h.start, end: h.end, kind }));
+                    }
+                  : undefined
+              }
+            />
+          )}
           {p.stops && (
             <div className={p.bar ? "mt-4" : ""}>
-              <FriendMap stops={p.stops} route={p.route ?? []} tz={tz} {...asBlocks(p.bar ?? [])} />
+              <FriendMap profile={p} tz={tz} {...shape} focus={focus} onPointer={setMarks} className={preview ? "h-72" : "h-[28rem]"} />
             </div>
           )}
         </Section>
@@ -130,12 +160,44 @@ export default function FriendProfile({ profile: p, tz, renderedAt }: { profile:
       {nothing && (
         <p className="mt-8 rounded-card bg-surface px-5 py-4 text-sm text-muted">
           {p.relation === "self"
-            ? "You're not sharing anything yet. Pick what others see with the gear on Social."
+            ? preview
+              ? "They'd see just your name and picture."
+              : "You're not sharing anything yet. Pick what others see with the gear on Social."
             : p.following
               ? `${p.name ?? p.username} isn't sharing anything with you yet.`
               : `Only ${p.name ?? p.username}'s name and picture are shown. Follow them to see more, if they share it.`}
         </p>
       )}
+    </div>
+  );
+}
+
+// Their picture and name, small, along the top once the big ones have scrolled out of view.
+function StickyWho({ p, watch }: { p: Profile; watch: RefObject<HTMLDivElement | null> }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const el = watch.current;
+    if (!el) return;
+    // (Out of view under the top bar, 4rem tall.)
+    const io = new IntersectionObserver(([e]) => setShown(!e.isIntersecting), { rootMargin: "-64px 0px 0px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [watch]);
+  return (
+    <div aria-hidden={!shown} className={`sticky top-16 z-20 -mx-4 h-0 transition-opacity duration-150 ${shown ? "opacity-100" : "pointer-events-none opacity-0"}`}>
+      <div className="flex items-center gap-3 border-b border-line bg-paper/95 px-4 py-2.5 backdrop-blur">
+        <Avatar src={p.avatar} name={p.name} size={36} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-display font-semibold leading-tight">{p.name ?? p.username}</p>
+          {p.username && <p className="truncate text-xs text-muted">@{p.username}</p>}
+        </div>
+        {p.now && (
+          <span className="flex max-w-[45%] items-center gap-2 rounded-full px-3 py-1 text-sm font-semibold text-white" style={{ background: p.now.color }}>
+            <span className="size-2 shrink-0 rounded-full bg-white" />
+            <span className="truncate">{p.now.name}</span>
+          </span>
+        )}
+      </div>
     </div>
   );
 }
@@ -170,14 +232,28 @@ function asBlocks(slices: NonNullable<Profile["bar"]>): { blocks: Block[]; activ
 
 // Their day bar: the same as the Day page's (hover for what each part was, pinch or ⌘/Ctrl+scroll
 // to zoom, drag to move along), just to look at.
-function FriendBar({ slices, day, tz, now }: { slices: NonNullable<Profile["bar"]>; day: string; tz: string; now: number }) {
+function FriendBar({
+  slices,
+  day,
+  tz,
+  now,
+  marks = null,
+  onHover,
+}: {
+  slices: NonNullable<Profile["bar"]>;
+  day: string;
+  tz: string;
+  now: number;
+  marks?: { start: number; end: number }[] | null;
+  onHover?: (span: { start: number; end: number; block?: Block; at?: number } | null) => void;
+}) {
   const { start, end } = dayRange(day, tz);
   const dayStart = start.getTime();
   const dayEnd = end.getTime();
   const { blocks, activities } = asBlocks(slices);
   const { placed, gaps } = layOut(blocks, dayStart, dayEnd, now);
   const lanes = Math.max(1, ...placed.map((x) => x.lane + 1));
-  return <DayBar placed={placed} lanes={lanes} gaps={gaps} dayKey={day} dayStart={dayStart} dayEnd={dayEnd} now={now} tz={tz} byId={new Map(activities.map((a) => [a.id, a]))} />;
+  return <DayBar placed={placed} lanes={lanes} gaps={gaps} dayKey={day} dayStart={dayStart} dayEnd={dayEnd} now={now} tz={tz} byId={new Map(activities.map((a) => [a.id, a]))} marks={marks} onHover={onHover} />;
 }
 
 

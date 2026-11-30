@@ -1,7 +1,7 @@
 import Link from "next/link";
 import ShareSettings from "@/mbm/components/ShareSettings";
 import { Card, SubPage } from "@/mbm/components/AccountView";
-import { loadSocial } from "../../social/actions";
+import { loadSocial, myProfile } from "../../social/actions";
 import { mbmTz } from "@/mbm/data";
 import { dayKeyOf } from "@/mbm/time";
 import AccountShell from "../shell";
@@ -12,10 +12,11 @@ export default function SharingPage() {
   return (
     <AccountShell
       path="/account/sharing"
+      wide
       render={async () => {
-        const social = await loadSocial();
+        const [social, me] = await Promise.all([loadSocial(), myProfile().catch(() => null)]);
         const today = dayKeyOf(new Date(), mbmTz());
-        const me = social.ok ? social.social.me : null;
+        const mine = social.ok ? social.social.me : null;
         return (
           <SubPage mark="sharing"
             title="What others see"
@@ -29,16 +30,21 @@ export default function SharingPage() {
               </>
             }
           >
-            <Card>
-              {social.ok ? (
-                <ShareSettings username={me?.username ?? null} share={me?.share ?? {}} pinned={me ? social.social.pinned : []} today={today} />
-              ) : (
+            {social.ok ? (
+              <ShareSettings username={mine?.username ?? null} share={mine?.share ?? {}} pinned={mine ? social.social.pinned : []} today={today} me={me} tz={mbmTz()} renderedAt={await loadedAt()} />
+            ) : (
+              <Card>
                 <p className="text-sm text-muted">{social.message}</p>
-              )}
-            </Card>
+              </Card>
+            )}
           </SubPage>
         );
       }}
     />
   );
+}
+
+// (Outside the page: it reads the clock.)
+async function loadedAt() {
+  return Date.now();
 }

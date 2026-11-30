@@ -198,7 +198,9 @@ function DayMapAll({
 
   // Pointing at something on the map: light it up here, and tell the day bar its times.
   const point = (p: { trips: string[]; stops: string[]; guesses?: string[]; x: number; y: number; under?: number; gap?: number } | null) => {
-    if (p && viewOnly) return; // (just to look at: no bubbles)
+    // (Just to look at: no bubbles. Someone's profile still lights up what you point at, and tells
+    // their bar: onPointer.)
+    if (p && viewOnly && !onPointer) return;
     setPointed(p && { ...p, cover: coveredIn(box.current) });
     if (!onPointer) return;
     if (!p) return onPointer(null);
@@ -386,7 +388,7 @@ function DayMapAll({
           const name = v.place ?? v.auto_name;
           const on = lit?.stops.has(v.id) ?? false;
           const dim = dimming && !on;
-          const hovered = pointed?.stops.includes(v.id) ?? false; // (its name hides under the bubble's "what you were doing")
+          const hovered = !viewOnly && (pointed?.stops.includes(v.id) ?? false); // (its name hides under the bubble's "what you were doing")
           return (
             <HtmlMarker key={v.id} position={{ lat: v.lat, lng: v.lng }} zIndex={on ? 3 : 1}>
               <button
@@ -588,7 +590,7 @@ function DayMapAll({
           {adding.note && <p className="px-3 pb-1 text-xs text-danger">{adding.note}</p>}
         </div>
       )}
-      {pointed && !moving && !adding && (
+      {pointed && !moving && !adding && !viewOnly && (
         <Tip
           x={pointed.x}
           y={pointed.y}

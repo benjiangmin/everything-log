@@ -27,7 +27,7 @@ export type Person = {
   at?: string;
   now?: Now | null;
 };
-export type Share = { now: string; bar: string; stats: string; days: string; map: string };
+export type Share = { now: string; bar: string; stats: string; days: string; map: string; map_names?: "on" | "off"; map_routes?: "on" | "off" };
 export type Social = {
   me: { id?: string; username: string | null; name: string | null; avatar: string | null; share: Partial<Share>; now?: Now | null } | null;
   following: Person[];
@@ -42,13 +42,16 @@ export type Profile = Person & {
   day: string;
   today: boolean;
   pinned: string[];
-  sees: { now: boolean; bar: boolean; stats: boolean; map: boolean };
+  sees: { now: boolean; bar: boolean; stats: boolean; map: boolean; names?: boolean; routes?: boolean };
   now?: { name: string; color: string; since: string } | null;
   idle_since?: string | null; // (nothing running: since their last entry ended, 082)
   bar?: Slice[];
   stats?: { name: string; color: string; seconds: number }[];
-  stops?: { arrived: string; departed: string | null; lat: number; lng: number; name: string | null }[];
-  route?: [number, number, string][];
+  // (097: each stop's id and building, every route dot with its accuracy and speed, and a
+  // finished day's saved routes. Before it: fewer dots, no buildings.)
+  stops?: { id?: string; arrived: string; departed: string | null; lat: number; lng: number; name: string | null; outline?: [number, number][] | null }[];
+  route?: [number, number, string, (number | null)?, (number | null)?, (string | null)?][];
+  locked?: unknown[] | null;
 };
 
 type Done = { ok: true } | { ok: false; message: string };
@@ -84,6 +87,16 @@ export async function loadProfile(username: string, day?: string): Promise<Profi
   const id = person?.id ?? [...(mine?.following ?? []), ...(mine?.followers ?? [])].find(same)?.id ?? (mine?.me && same(mine.me) ? mine.me.id : undefined);
   if (!id) return null;
   const { data } = await client.rpc("social_profile", { p_user: id, p_day: day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null, p_tz: mbmTz() });
+  return (data as Profile | null) ?? null;
+}
+
+// Your own profile, everything on it (for What others see's preview, which takes away what each
+// kind of viewer wouldn't see).
+export async function myProfile(): Promise<Profile | null> {
+  const client = await mbm();
+  const { data: u } = await client.auth.getUser();
+  if (!u.user) return null;
+  const { data } = await client.rpc("social_profile", { p_user: u.user.id, p_day: null, p_tz: mbmTz() });
   return (data as Profile | null) ?? null;
 }
 
