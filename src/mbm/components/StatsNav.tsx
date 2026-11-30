@@ -120,19 +120,21 @@ export default function StatsNav({ view, range, hrefFor }: { view: StatsViewKind
         style={{ width: folded ? FOLDED : OPEN }}
         className="fixed bottom-0 left-0 top-16 z-30 hidden overflow-y-auto border-r border-line bg-paper px-4 py-4 transition-[width] duration-200 lg:block"
       >
-        <button
-          type="button"
-          onClick={() => setFolded(!folded)}
-          aria-label={folded ? "Show the side menu" : "Fold the side menu"}
-          title={folded ? "Show" : "Fold"}
-          className="mb-3 grid size-9 place-items-center rounded-control text-muted transition-colors hover:bg-surface hover:text-ink"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true" className={folded ? "rotate-180" : ""}>
-            <path d="M14 6l-6 6 6 6M20 6v12" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
         {list(folded)}
       </nav>
+      {/* The fold / show tab: on the menu's edge, half tucked under it. */}
+      <button
+        type="button"
+        onClick={() => setFolded(!folded)}
+        aria-label={folded ? "Show the side menu" : "Fold the side menu"}
+        title={folded ? "Show" : "Fold"}
+        style={{ left: `calc(${folded ? FOLDED : OPEN} - 2px)` }}
+        className="fixed top-[5.25rem] z-20 hidden h-10 w-6 place-items-center rounded-r-[10px] border border-l-0 border-line bg-paper text-muted shadow-sm transition-[left,color] duration-200 hover:text-ink lg:grid"
+      >
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true" className={folded ? "" : "rotate-180"}>
+          <path d="M9 5l7 7-7 7" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
     </>
   );
 }
