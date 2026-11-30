@@ -243,7 +243,7 @@ function FollowerRow({ person: p, pending, run }: { person: Person; pending: boo
       <Menu label={`Options for ${who}`}>
         <MenuItem disabled={pending} onClick={() => run(() => setClose(p.id, !p.close))}>
           {p.close ? "Remove from close friends" : "Add to close friends"}
-          <span className="block text-xs font-normal text-muted">Close friends see your map, if you share it</span>
+          <span className="block text-xs font-normal text-muted">They see your map if it&apos;s set to close friends</span>
         </MenuItem>
         <MenuItem
           disabled={pending}

@@ -23,5 +23,16 @@ export async function POST(req: Request) {
   const q = new URLSearchParams();
   if (Number.isFinite(top) && top >= 0 && top < 200) q.set("top", String(top));
   if (Number.isFinite(bottom) && bottom >= 0 && bottom < 100) q.set("bottom", String(bottom));
+  // (to=friend: someone's map on their profile, or yours in the preview: user, day, names, routes.)
+  if (form?.get("to") === "friend") {
+    const f = new URLSearchParams();
+    const user = form.get("user");
+    const day = form.get("day");
+    if (typeof user === "string" && /^[0-9a-f-]{36}$/i.test(user)) f.set("user", user);
+    if (typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day)) f.set("day", day);
+    if (form.get("names") === "off") f.set("names", "off");
+    if (form.get("routes") === "off") f.set("routes", "off");
+    return new Response(null, { status: 303, headers: { Location: `/embed/friend?${f}` } });
+  }
   return new Response(null, { status: 303, headers: { Location: q.size ? `/embed/map?${q}` : "/embed/map" } });
 }
