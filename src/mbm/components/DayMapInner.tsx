@@ -1027,7 +1027,7 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
             const first = head.length ? head[head.length - 1] : null;
             const lead = first && metres(first, body[0]) > 15 ? await joinTo(first, body[0]) : [];
             const tail = p.ends?.to ? await joinTo(body[body.length - 1], b) : [];
-            path = [...head, ...lead, ...body, ...tail, ...(p.ends?.to ? [b] : [])];
+            path = tidyEnds(despike([...head, ...lead, ...body, ...tail, ...(p.ends?.to ? [b] : [])]));
           }
           if (thin) {
             // (Too few dots to check a trusted route against: still the best guess, dashed.)
@@ -1170,6 +1170,23 @@ function forgetPieces() {
 // A route that goes into a building ends at its wall, the way you went in (trips.ts); from there
 // it's carried straight on to the stop's dot inside, so the line meets the stop. (Only drawn
 // here: what's saved and matched is the way to the building.)
+// Right by a stop, no wandering: within 30 m of either end, a line that goes a fifth further
+// than straight there (out to a corner of a path and back, a door and back to the pin) is
+// drawn straight instead. Leaving Yume on Nov 30, a little stub stuck out by the door.
+function tidyEnds(path: Spot[]): Spot[] {
+  const fix = (p: Spot[]) => {
+    // (Up to the last point still within 30 m: straightening further could cut across a block.)
+    let k = 0;
+    while (k + 1 < p.length && metres(p[k + 1], p[0]) <= 30) k++;
+    if (k < 2) return p;
+    let along = 0;
+    for (let i = 1; i <= k; i++) along += metres(p[i - 1], p[i]);
+    return along > metres(p[0], p[k]) * 1.2 + 4 ? [p[0], ...p.slice(k)] : p;
+  };
+  if (path.length < 3) return path;
+  return fix(fix(path).reverse()).reverse();
+}
+
 function toStops(trips: Trip[], visits: Visit[]): Trip[] {
   const byId = new globalThis.Map(visits.map((v) => [v.id, v]));
   return trips.map((t) => {
