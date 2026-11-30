@@ -445,7 +445,9 @@ export async function aiAtStop(client: SupabaseClient, opts: { at: Date; tz: str
   if (!v) return null;
   const now = new Date();
   const stayed = (Math.min(+at, v.departed_at ? +new Date(v.departed_at) : +now) - +new Date(v.arrived_at)) / 60_000;
-  if (stayed < 3 && !v.departed_at) return null; // (just pulled up: could be a red light)
+  // (just pulled up: could be a red light. 2.5, not 3: the phone asks at 3 minutes by its own
+  // clock, and a few seconds either way used to mean no answer at all.)
+  if (stayed < 2.5 && !v.departed_at) return null;
   const placeName = one(v.places)?.name ?? v.auto_name ?? null;
 
   const [acts, running, never, prefs, fb, events] = await Promise.all([
@@ -610,7 +612,7 @@ export async function aiAtStop(client: SupabaseClient, opts: { at: Date; tz: str
     top &&
     !v.departed_at &&
     +now - +at < 2 * 60_000 &&
-    stayed >= 3 &&
+    stayed >= 2.5 &&
     sure &&
     share >= 0.5 &&
     top.likelihood >= START_AT &&
