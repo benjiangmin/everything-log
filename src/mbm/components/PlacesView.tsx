@@ -81,7 +81,8 @@ export default function PlacesView({
   // (?open=<place>, from a stop's ⚙ on the Day map: read here too, from the address itself.)
   const params = useSearchParams();
   const want = openId ?? params.get("open");
-  const [open, setOpen] = useState<string | null>(want && places.some((p) => p.id === want) ? want : null);
+  // (A place, or an unnamed stop: from Stats → Places' ⚙ too.)
+  const [open, setOpen] = useState<string | null>(want && (places.some((p) => p.id === want) || stops.some((x) => x.id === want)) ? want : null);
   // Places whose building needs looking up (new, or its actual place moved): quietly, in the
   // background, then the list shows them.
   useEffect(() => {

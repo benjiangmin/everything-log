@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { APIProvider, Map, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
 import { readDark, readDarkServer, subscribeDark } from "@/components/ui/theme";
@@ -19,6 +20,11 @@ const SORTS: { id: Sort; label: string }[] = [
   { id: "time", label: "Time" },
   { id: "recent", label: "Recent" },
 ];
+const SHOWS = [
+  { id: "named", label: "Named" },
+  { id: "unnamed", label: "Unnamed" },
+  { id: "all", label: "All" },
+] as const;
 const ORDERS = [
   { id: "most", label: "Most" },
   { id: "least", label: "Least" },
@@ -39,43 +45,45 @@ const SPAN: Record<Range, string> = { day: "today", week: "this week", month: "t
 export default function PlaceStatsView({ places, range, isNow }: { places: PlaceStat[]; range: Range; isNow: boolean }) {
   const [sort, setSort] = useState<Sort>("visits");
   const [order, setOrder] = useState<"most" | "least">("most");
+  const [show, setShow] = useState<"named" | "unnamed" | "all">("named");
   const [q, setQ] = useState("");
   const [shown, setShown] = useState(FIRST);
   const query = q.trim().toLowerCase();
   const list = useMemo(() => {
-    const found = places.filter((p) => !query || p.name.toLowerCase().includes(query));
+    const found = places.filter((p) => (show === "all" || p.named === (show === "named")) && (!query || p.name.toLowerCase().includes(query)));
     const most = (a: PlaceStat, b: PlaceStat) =>
       sort === "time" ? b.seconds - a.seconds || b.visits - a.visits : sort === "recent" ? b.last.localeCompare(a.last) : b.visits - a.visits || b.seconds - a.seconds;
     return found.sort((a, b) => (order === "most" ? most(a, b) : most(b, a)));
-  }, [places, query, sort, order]);
+  }, [places, query, sort, order, show]);
   const span = isNow ? SPAN[range] : `that ${range}`;
 
   return (
     <div className="mt-6 flex flex-col gap-5">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+        <Choice label="Show" options={SHOWS} value={show} onPick={setShow} />
         <Choice label="Sort by" options={SORTS} value={sort} onPick={setSort} />
         <Choice label="Order" options={ORDERS} value={order} onPick={setOrder} />
-        <div className="relative min-w-[12rem] flex-1 sm:max-w-xs">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted">
-            <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2.2" />
-            <path d="M20 20l-3.5-3.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-          </svg>
-          <input
-            type="search"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && setQ("")}
-            placeholder="Find a place"
-            aria-label="Find a place"
-            className="w-full rounded-full border border-line bg-paper py-2 pl-9 pr-3 text-sm outline-none transition-colors placeholder:text-muted focus:border-ink"
-          />
-        </div>
+      </div>
+      <div className="relative">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted">
+          <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2.2" />
+          <path d="M20 20l-3.5-3.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+        </svg>
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && setQ("")}
+          placeholder="Find a place"
+          aria-label="Find a place"
+          className="w-full rounded-full border border-line bg-paper py-3 pl-11 pr-4 outline-none transition-colors placeholder:text-muted focus:border-ink"
+        />
       </div>
 
-      {places.length === 0 ? (
-        <p className="rounded-card bg-surface px-6 py-12 text-center text-muted">No visits to your places {span}.</p>
-      ) : list.length === 0 ? (
-        <p className="rounded-card bg-surface px-6 py-12 text-center text-muted">None of your places {span} is called “{q.trim()}”.</p>
+      {list.length === 0 ? (
+        <p className="rounded-card bg-surface px-6 py-12 text-center text-muted">
+          {query ? `Nothing ${span} is called “${q.trim()}”.` : show === "unnamed" ? `No unnamed stops ${span}.` : show === "named" ? `No visits to your places ${span}.` : `No stops ${span}.`}
+        </p>
       ) : (
         <>
           {KEY ? (
@@ -86,13 +94,14 @@ export default function PlaceStatsView({ places, range, isNow }: { places: Place
             <Grid list={list.slice(0, query ? list.length : shown)} span={span} sort={sort} />
           )}
           {!query && list.length > shown && (
-            <button
-              type="button"
-              onClick={() => setShown((n) => n + MORE)}
-              className="self-center rounded-full bg-surface px-5 py-2.5 text-sm font-semibold transition-colors hover:bg-line/70"
-            >
-              Show more ({list.length - shown} left)
-            </button>
+            <div className="flex items-center justify-center gap-2">
+              <button type="button" onClick={() => setShown((n) => n + MORE)} className="rounded-full bg-surface px-5 py-2.5 text-sm font-semibold transition-colors hover:bg-line/70">
+                Show more
+              </button>
+              <button type="button" onClick={() => setShown(list.length)} className="rounded-full px-5 py-2.5 text-sm font-semibold text-muted transition-colors hover:bg-surface hover:text-ink">
+                Show all {list.length}
+              </button>
+            </div>
           )}
         </>
       )}
@@ -130,15 +139,26 @@ function Grid({ list, span, sort }: { list: PlaceStat[]; span: string; sort: Sor
         <li key={p.id} className="overflow-hidden rounded-card border border-line bg-paper">
           {KEY && <PlaceMap place={p} />}
           <div className="p-5">
-            <div className="flex items-baseline gap-3">
+            <div className="flex items-center gap-3">
               <span className="num text-lg font-semibold text-muted">{i + 1}</span>
-              <h2 className="min-w-0 flex-1 truncate font-display text-2xl font-semibold tracking-tight">{p.name}</h2>
+              <h2 className={`min-w-0 flex-1 truncate font-display text-2xl font-semibold tracking-tight ${p.named ? "" : "text-muted"}`}>{p.name}</h2>
+              <Link
+                href={`/account/places?open=${p.open}`}
+                aria-label={`${p.name} in Settings`}
+                title={p.named ? "Settings for this place" : "Name it in Settings"}
+                className="-mr-2 grid size-9 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-surface hover:text-ink"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+                </svg>
+              </Link>
             </div>
             <p className="mt-3 flex items-baseline gap-2">
               <span className="num font-display text-5xl font-semibold leading-none" style={{ color: VIEW_COLOR.places }}>
                 {sort === "time" ? hm(p.seconds) : p.visits}
               </span>
-              <span className="text-muted">{sort === "time" ? `there ${span}` : `${p.visits === 1 ? "visit" : "visits"} ${span}`}</span>
+              <span className="text-muted">{sort === "time" ? span : `${p.visits === 1 ? "visit" : "visits"} ${span}`}</span>
             </p>
             <p className="mt-3 text-sm text-muted">
               {sort === "time" ? `${p.visits} ${p.visits === 1 ? "visit" : "visits"}` : `${hm(p.seconds)} there`}, last on {when(p.last)}
