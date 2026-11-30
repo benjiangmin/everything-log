@@ -20,7 +20,7 @@ declare global {
 // Someone's day map inside the phone app (/embed/friend). The app's bar lights it up (it calls
 // window.mbmFocus with the times under your finger), and what you touch on the map is sent back
 // ("pointer:start-end,…") so the bar can outline it.
-export default function PhoneFriendMap({ profile: p, tz, look, route, cover = 0 }: { profile: Profile; tz: string; look: MapLook | null; route: RouteColor | null; cover?: number }) {
+export default function PhoneFriendMap({ profile: p, tz, look, route, cover = 0, zoom = false }: { profile: Profile; tz: string; look: MapLook | null; route: RouteColor | null; cover?: number; zoom?: boolean }) {
   const [focus, setFocus] = useState<Focus | null>(null);
   useEffect(() => {
     window.mbmFocus = (start, end, kind = "any") => setFocus(start == null || end == null ? null : { start, end, kind });
@@ -55,6 +55,31 @@ export default function PhoneFriendMap({ profile: p, tz, look, route, cover = 0 
         locked={locked}
         gestures="greedy"
         bottomCover={cover}
+        // (zoom: the app's bar under the map zooms with these, "zoom:in" / "zoom:out" to the app.)
+        beside={
+          zoom ? (
+            <div className="flex rounded-full bg-paper/95 p-0.5 shadow-lg shadow-ink/15 ring-1 ring-line backdrop-blur">
+              {(["in", "out"] as const).map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  aria-label={d === "in" ? "Zoom the bar in" : "Zoom the bar out"}
+                  onClick={() => {
+                    window.webkit?.messageHandlers?.mbm?.postMessage(`zoom:${d}`);
+                    window.webkit?.messageHandlers?.mbm?.postMessage("tap");
+                  }}
+                  className="grid size-8 place-items-center rounded-full text-ink active:bg-surface"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+                    <circle cx="10.5" cy="10.5" r="6.5" />
+                    <path d="M20 20l-4.5-4.5M7.5 10.5h6" />
+                    {d === "in" && <path d="M10.5 7.5v6" />}
+                  </svg>
+                </button>
+              ))}
+            </div>
+          ) : null
+        }
         viewOnly
         onPointer={(spans) => window.webkit?.messageHandlers?.mbm?.postMessage(`pointer:${(spans ?? []).map((s) => `${s.start}-${s.end}`).join(",")}`)}
       />

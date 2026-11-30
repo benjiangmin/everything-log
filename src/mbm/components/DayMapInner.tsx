@@ -85,7 +85,9 @@ function DayMapAll({
   locked = null,
   walk = null,
   follow = null,
+  beside = null,
 }: {
+  beside?: React.ReactNode; // (the phone's full-screen map of someone's day: its bar's zoom buttons, next to "Whole day")
   walk?: { start: number; end: number; t: number; color: string } | null; // (Reflect) someone walking the route: where they are at time t
   follow?: { top: number; bottom: number } | null; // (Reflect) the camera goes to what's lit up, clear of what covers the map
   dayKey?: string;
@@ -288,7 +290,7 @@ function DayMapAll({
 
   return (
     <div ref={box} className="relative size-full" style={{ background: ground }} onMouseLeave={() => pointed && point(null)}>
-    {all.length > 0 && !follow && refitFrom === undefined && <WholeDay bottom={bottomCover} onClick={() => setRefit((n) => n + 1)} />}
+    {all.length > 0 && !follow && refitFrom === undefined && <WholeDay bottom={bottomCover} onClick={() => setRefit((n) => n + 1)} beside={beside} />}
     <APIProvider apiKey={KEY}>
       <Map
         styles={stylesFor(zoom, dark, look)}
@@ -1722,20 +1724,22 @@ function Ink({ path, color }: { path: Spot[]; color: string }) {
 }
 
 // Back to the whole day (in the corner where the zoom buttons were).
-function WholeDay({ onClick, bottom = 0 }: { onClick: () => void; bottom?: number }) {
+function WholeDay({ onClick, bottom = 0, beside = null }: { onClick: () => void; bottom?: number; beside?: React.ReactNode }) {
   return (
+    <div style={bottom ? { bottom: bottom + 16 } : undefined} className="absolute bottom-4 right-4 z-10 flex items-center gap-2">
+    {beside}
     <button
       type="button"
       onClick={onClick}
-      style={bottom ? { bottom: bottom + 16 } : undefined}
       title="Show the whole day"
-      className="absolute bottom-4 right-4 z-10 flex items-center gap-2 rounded-full bg-paper/95 px-3.5 py-2 text-sm font-semibold text-ink shadow-lg shadow-ink/15 ring-1 ring-line backdrop-blur transition-colors hover:bg-surface"
+      className="flex items-center gap-2 rounded-full bg-paper/95 px-3.5 py-2 text-sm font-semibold text-ink shadow-lg shadow-ink/15 ring-1 ring-line backdrop-blur transition-colors hover:bg-surface"
     >
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
       Whole day
     </button>
+    </div>
   );
 }
 

@@ -46,5 +46,5 @@ async function Inner({ searchParams }: { searchParams: PageProps<"/mbm/embed/fri
   // (cover: points at the bottom the app covers, its bar's card in the full-screen map.)
   const c = Number(sp.cover);
   const cover = Number.isFinite(c) && c > 0 && c < 400 ? c : 0;
-  return <PhoneFriendMap profile={p} tz={mbmTz()} look={isMapLook(look) ? look : null} route={isRouteColor(route) ? route : null} cover={cover} />;
+  return <PhoneFriendMap profile={p} tz={mbmTz()} look={isMapLook(look) ? look : null} route={isRouteColor(route) ? route : null} cover={cover} zoom={sp.zoom === "1"} />;
 }

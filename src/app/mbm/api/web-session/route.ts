@@ -34,6 +34,7 @@ export async function POST(req: Request) {
     if (form.get("routes") === "off") f.set("routes", "off");
     const cover = Number(form.get("cover"));
     if (Number.isFinite(cover) && cover > 0 && cover < 400) f.set("cover", String(Math.round(cover)));
+    if (form.get("zoom") === "1") f.set("zoom", "1");
     return new Response(null, { status: 303, headers: { Location: `/embed/friend?${f}` } });
   }
   return new Response(null, { status: 303, headers: { Location: q.size ? `/embed/map?${q}` : "/embed/map" } });
