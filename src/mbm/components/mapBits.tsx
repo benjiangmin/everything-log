@@ -37,13 +37,20 @@ const NEAR: google.maps.MapTypeStyle[] = [
   { featureType: "transit", stylers: [{ visibility: "off" }] },
   { featureType: "road", elementType: "labels.icon", stylers: [{ visibility: "off" }] },
 ];
-const MID = [...CALM, { featureType: "poi", elementType: "labels", stylers: [{ visibility: "off" }] }, { featureType: "transit", stylers: [{ visibility: "off" }] }];
+// (In between: only the bigger streets' names; every little street only once you're right in.)
+const MID = [
+  ...CALM,
+  { featureType: "poi", elementType: "labels", stylers: [{ visibility: "off" }] },
+  { featureType: "transit", stylers: [{ visibility: "off" }] },
+  { featureType: "road.local", elementType: "labels", stylers: [{ visibility: "off" }] },
+];
 const FAR = [...QUIET, { featureType: "road.arterial", elementType: "labels", stylers: [{ visibility: "off" }] }];
 // Three looks for the map (profile menu → Map), each by day and by night:
 //   clean   like a ride app's (Lyft): one flat ground, roads as clean bands, quiet labels, in the
 //           site's colors
 //   poster  Pedromap for Posters (Snazzy Maps): black, roads darker than the ground, no names until
 //           you're in close (street names only); by day the same idea in milk and oat
+//   pedromap  Pedromap's own colors, black whatever the time of day
 //   google  Google's own colors (night: the site's warm greys), just less text
 
 // The map's own color before its pictures load (and the cover over it until they have), so
@@ -51,6 +58,7 @@ const FAR = [...QUIET, { featureType: "road.arterial", elementType: "labels", st
 const GROUNDS: Record<MapLook, { day: string; night: string }> = {
   clean: { day: "#f3ede4", night: "#221f1d" },
   poster: { day: "#f3ede4", night: "#333333" },
+  pedromap: { day: "#333333", night: "#333333" },
   google: { day: "#f3efe8", night: "#24211f" },
 };
 export const groundFor = (look: MapLook, dark: boolean) => GROUNDS[look][dark ? "night" : "day"];
@@ -127,10 +135,20 @@ const POSTER_DAY = posterLook({
   ground: [{ color: GROUNDS.poster.day }], local: [{ color: "#e7ddcf" }], arterial: [{ color: "#e2d6c6" }], highway: [{ color: "#dccdba" }],
   edge: [{ color: "#cdbca7" }], water: [{ color: "#cfdadc" }], text: [{ color: "#8a7565" }], halo: [{ visibility: "on" }, { color: GROUNDS.poster.day }],
 });
-// (Street names back on, in close.)
-const POSTER_NAMES: google.maps.MapTypeStyle[] = [
-  { featureType: "road", elementType: "labels.text", stylers: [{ visibility: "on" }] },
+// (Street names back on as you come in: the big streets first, every street right in close.)
+const NAMES_BIG: google.maps.MapTypeStyle[] = [
   { featureType: "road.highway", elementType: "labels.text", stylers: [{ visibility: "on" }] },
+  { featureType: "road.arterial", elementType: "labels.text", stylers: [{ visibility: "on" }] },
+];
+const NAMES_ALL: google.maps.MapTypeStyle[] = [...NAMES_BIG, { featureType: "road.local", elementType: "labels.text", stylers: [{ visibility: "on" }] }];
+// Pedromap for Posters, exactly as Snazzy Maps has it (black, day and night), plus the same street
+// names coming back in close, in its own label colors.
+const PEDROMAP: google.maps.MapTypeStyle[] = [{"featureType": "all", "elementType": "labels", "stylers": [{"visibility": "off"}]}, {"featureType": "all", "elementType": "labels.text.fill", "stylers": [{"saturation": 36}, {"color": "#000000"}, {"lightness": 40}]}, {"featureType": "all", "elementType": "labels.text.stroke", "stylers": [{"visibility": "on"}, {"color": "#000000"}, {"lightness": 16}]}, {"featureType": "all", "elementType": "labels.icon", "stylers": [{"visibility": "off"}]}, {"featureType": "administrative", "elementType": "all", "stylers": [{"visibility": "off"}]}, {"featureType": "administrative", "elementType": "geometry.fill", "stylers": [{"color": "#000000"}, {"lightness": 20}]}, {"featureType": "administrative", "elementType": "geometry.stroke", "stylers": [{"color": "#000000"}, {"lightness": 17}, {"weight": 1.2}]}, {"featureType": "administrative", "elementType": "labels", "stylers": [{"visibility": "off"}]}, {"featureType": "landscape", "elementType": "all", "stylers": [{"visibility": "off"}]}, {"featureType": "landscape", "elementType": "geometry", "stylers": [{"color": "#000000"}, {"lightness": 20}]}, {"featureType": "landscape", "elementType": "labels", "stylers": [{"visibility": "off"}]}, {"featureType": "landscape.natural", "elementType": "labels", "stylers": [{"visibility": "off"}]}, {"featureType": "poi", "elementType": "all", "stylers": [{"visibility": "off"}]}, {"featureType": "poi", "elementType": "geometry", "stylers": [{"color": "#000000"}, {"lightness": 21}]}, {"featureType": "poi", "elementType": "labels", "stylers": [{"visibility": "off"}]}, {"featureType": "road", "elementType": "all", "stylers": [{"visibility": "off"}]}, {"featureType": "road", "elementType": "geometry", "stylers": [{"visibility": "on"}, {"saturation": "42"}, {"lightness": "37"}, {"color": "#d21616"}]}, {"featureType": "road", "elementType": "geometry.fill", "stylers": [{"visibility": "on"}, {"color": "#891111"}]}, {"featureType": "road", "elementType": "geometry.stroke", "stylers": [{"visibility": "on"}, {"color": "#a82d2d"}]}, {"featureType": "road", "elementType": "labels", "stylers": [{"visibility": "off"}]}, {"featureType": "road", "elementType": "labels.text", "stylers": [{"visibility": "off"}]}, {"featureType": "road.highway", "elementType": "geometry.fill", "stylers": [{"color": "#000000"}, {"lightness": 17}]}, {"featureType": "road.highway", "elementType": "geometry.stroke", "stylers": [{"color": "#000000"}, {"lightness": 29}, {"weight": 0.2}]}, {"featureType": "road.highway", "elementType": "labels", "stylers": [{"visibility": "off"}]}, {"featureType": "road.highway", "elementType": "labels.text", "stylers": [{"visibility": "off"}]}, {"featureType": "road.arterial", "elementType": "geometry", "stylers": [{"color": "#000000"}, {"lightness": 18}]}, {"featureType": "road.arterial", "elementType": "labels.text", "stylers": [{"visibility": "off"}]}, {"featureType": "road.local", "elementType": "all", "stylers": [{"visibility": "on"}]}, {"featureType": "road.local", "elementType": "geometry", "stylers": [{"color": "#000000"}, {"lightness": 16}]}, {"featureType": "road.local", "elementType": "labels.text", "stylers": [{"visibility": "off"}]}, {"featureType": "transit", "elementType": "all", "stylers": [{"visibility": "off"}]}, {"featureType": "transit", "elementType": "geometry", "stylers": [{"color": "#000000"}, {"lightness": 19}]}, {"featureType": "transit", "elementType": "labels", "stylers": [{"visibility": "off"}]}, {"featureType": "transit.station", "elementType": "all", "stylers": [{"visibility": "off"}]}, {"featureType": "transit.station", "elementType": "labels", "stylers": [{"visibility": "off"}]}, {"featureType": "water", "elementType": "geometry", "stylers": [{"color": "#0f252e"}, {"lightness": 17}]}, {"featureType": "water", "elementType": "labels.text", "stylers": [{"visibility": "off"}]}];
+const PEDRO_NAMES = (names: google.maps.MapTypeStyle[]): google.maps.MapTypeStyle[] => [
+  ...PEDROMAP,
+  ...names,
+  { featureType: "road", elementType: "labels.text.fill", stylers: [{ saturation: 36 }, { color: "#000000" }, { lightness: 40 }] },
+  { featureType: "road", elementType: "labels.text.stroke", stylers: [{ visibility: "on" }, { color: "#000000" }, { lightness: 16 }] },
 ];
 
 // (Built once: the same arrays each time, so the map isn't restyled on every render.)
@@ -138,9 +156,13 @@ const BY_ZOOM: Record<MapLook, { day: google.maps.MapTypeStyle[][]; night: googl
   clean: { day: [FAR, MID, NEAR].map((s) => [...CLEAN_DAY, ...s]), night: [FAR, MID, NEAR].map((s) => [...CLEAN_NIGHT, ...s]) },
   google: { day: [FAR, MID, NEAR], night: [FAR, MID, NEAR].map((s) => [...GOOGLE_NIGHT, ...s]) },
   poster: {
-    day: [POSTER_DAY, [...POSTER_DAY, ...POSTER_NAMES], [...POSTER_DAY, ...POSTER_NAMES]],
-    night: [POSTER_NIGHT, [...POSTER_NIGHT, ...POSTER_NAMES], [...POSTER_NIGHT, ...POSTER_NAMES]],
+    day: [POSTER_DAY, [...POSTER_DAY, ...NAMES_BIG], [...POSTER_DAY, ...NAMES_ALL]],
+    night: [POSTER_NIGHT, [...POSTER_NIGHT, ...NAMES_BIG], [...POSTER_NIGHT, ...NAMES_ALL]],
   },
+  pedromap: (() => {
+    const z = [PEDROMAP, PEDRO_NAMES(NAMES_BIG), PEDRO_NAMES(NAMES_ALL)];
+    return { day: z, night: z };
+  })(),
 };
 export const stylesFor = (zoom: number, dark = false, look: MapLook = "clean") =>
   BY_ZOOM[look][dark ? "night" : "day"][zoom < 16 ? 0 : zoom < 18 ? 1 : 2];

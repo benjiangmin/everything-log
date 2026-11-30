@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 // One big, faint drawing behind a page's title (a pin for Places, a briefcase for Jobs, a bell
 // for Notifications…): just enough to tell the pages apart at a glance. Decoration only. The same
 // drawings, small, mark each row of the Settings list (MarkIcon).
-export type MarkKind = "places" | "jobs" | "about" | "sharing" | "notifications" | "sign-in" | "reflect" | "data" | "colors" | "settings";
+export type MarkKind = "places" | "jobs" | "about" | "sharing" | "notifications" | "sign-in" | "reflect" | "data" | "colors" | "settings" | "display";
 
 const S = { stroke: "currentColor", strokeWidth: 1.1, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 const F = { fill: "currentColor", fillOpacity: 0.35 } as const;
@@ -64,6 +64,13 @@ export const DRAWINGS: Record<MarkKind, ReactNode> = {
       <circle cx="7.5" cy="11" r="1.3" {...S} />
       <circle cx="10" cy="7" r="1.3" {...S} />
       <circle cx="14.5" cy="7" r="1.3" {...S} />
+    </>
+  ),
+  display: (
+    <>
+      <rect x="2.5" y="4" width="19" height="12.5" rx="2.2" {...S} {...F} />
+      <path d="M9 20.5h6M12 16.5v4" {...S} />
+      <path d="M14.5 8.2a3 3 0 1 1-3.6 3.6 2.4 2.4 0 0 0 3.6-3.6z" {...S} />
     </>
   ),
   settings: (

@@ -973,9 +973,9 @@ export async function setUntrackedAfter(minutes: number | null): Promise<Result>
 export async function saveMapLook(look: string): Promise<Result> {
   const user = await mbmUser();
   if (!user) return fail("Sign in first.");
-  if (!["clean", "poster", "google"].includes(look)) return fail("Pick a look.");
+  if (!["clean", "poster", "pedromap", "google"].includes(look)) return fail("Pick a look.");
   const { error } = await (await mbm()).from("profiles").upsert({ user_id: user.id, map_look: look }, { onConflict: "user_id" });
-  if (error) return fail(/map_look/.test(error.message) ? "Run supabase/minute-by-minute/091_map_look.sql in Supabase first." : error.message);
+  if (error) return fail(/map_look/.test(error.message) ? "Run supabase/minute-by-minute/092_map_look_pedromap.sql in Supabase first." : error.message);
   return { ok: true };
 }
 

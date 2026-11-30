@@ -19,6 +19,7 @@ const SECTIONS: { href: string; title: string; note: string; mark: MarkKind }[] 
   { href: "/account/sharing", title: "What others see", note: "Your username, and who sees what on Social", mark: "sharing" },
   { href: "/account/jobs", title: "Jobs and categories", note: "Color theme, places, starting by themselves", mark: "jobs" },
   { href: "/account/places", title: "Places", note: "Your places, and stops you haven't named", mark: "places" },
+  { href: "/account/display", title: "Display", note: "Day or night, and how maps look", mark: "display" },
   { href: "/account/notifications", title: "Notifications", note: "AI suggestions, and nudges", mark: "notifications" },
   { href: "/account/sign-in", title: "Sign-in and connections", note: "Email, password, Google", mark: "sign-in" },
   { href: "/account/reflect", title: "Reflect and setup", note: "When Reflect opens, and the welcome again", mark: "reflect" },
