@@ -20,7 +20,7 @@ import { fitToEntries, buildTrips, decodePolyline, joinSameBuilding, metres, typ
 import { encodePolyline, snapLeg } from "@/mbm/snap";
 import { splitLegs, waitSpot, type Dot } from "@/mbm/legs";
 import { despike, makeTrails, smooth } from "@/mbm/trails";
-import { buildingAt, nearOutline } from "@/mbm/buildings";
+import { buildingAt, nearOutline, nothingBetween } from "@/mbm/buildings";
 import { isMoving } from "@/mbm/moving";
 import { fitsTrusted } from "@/mbm/routefit";
 import { cantMoveTo, pickIsNear } from "@/mbm/nearcheck";
@@ -1008,15 +1008,24 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
             // sticking out of Steenbock on Nov 23. And a way round that's much longer than the gap
             // isn't how you got there either: a box around the lawn for a 40 m walk up. Then
             // straight across.)
+            // Never straight through a building, though (a gap the phone left: leaving Yume on Nov 30
+            // it was drawn diagonally through the block). When a building's in the way, the way
+            // round is taken even when it's longer (up to 3x and a bit); your own dots still go
+            // wherever you really went.
             const joinTo = async (from: Spot, to: Spot) => {
-              if (metres(from, to) <= 40) return [];
+              const straight = metres(from, to);
+              if (straight <= 15) return [];
+              const blocked = async () => (await nothingBetween([from.lat, from.lng], [to.lat, to.lng])) === false;
+              if (straight <= 40 && !(await blocked())) return [];
               const found = await walkingRoute(from, to).catch(() => null);
               const way = found ? noReversals(found) : null;
               const long = way ? way.slice(1).reduce((t, s, i) => t + metres(way[i], s), 0) : Infinity;
-              return way && long <= metres(from, to) * 1.6 + 20 ? way : [];
+              if (way && long <= straight * 1.6 + 20) return way;
+              if (way && long <= straight * 3 + 150 && (await blocked())) return way;
+              return [];
             };
             const first = head.length ? head[head.length - 1] : null;
-            const lead = first && metres(first, body[0]) > 40 ? await joinTo(first, body[0]) : [];
+            const lead = first && metres(first, body[0]) > 15 ? await joinTo(first, body[0]) : [];
             const tail = p.ends?.to ? await joinTo(body[body.length - 1], b) : [];
             path = [...head, ...lead, ...body, ...tail, ...(p.ends?.to ? [b] : [])];
           }
