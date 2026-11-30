@@ -344,7 +344,8 @@ function TimeSpent({
       if (!r.ok) setProblem(r.message);
     });
   };
-  const pinnedRows = (
+  // (A function: it uses max and pinFor, worked out further down.)
+  const pinnedRows = () => (
     <ul className="mb-5">
       {pinned.map((a, i) => (
         <li
@@ -559,7 +560,7 @@ function TimeSpent({
       )}
       {!query && (pinned.length > 0 || slices.length > 0) ? (
         <>
-          {pinned.length > 0 && pinnedRows}
+          {pinned.length > 0 && pinnedRows()}
           {slices.length > 0 ? (
             <Pie slices={slices} total={pieTotal} sort={sort} pinFor={pinFor} tracked={tracked} elapsed={elapsed} range={range} />
           ) : (
