@@ -334,10 +334,12 @@ export async function rightNow(client: SupabaseClient, opts: Opts & { guesses?: 
   const candidates = [...new Set([...picks, ...recent])].slice(0, 16);
   const toPick = (id: string) => ({ activity_id: id, name: byId.get(id)!.name, color: byId.get(id)!.color });
   // Somewhere for a few minutes, with AI on (094): what it thinks you're doing here, a job of yours
-  // or a new one. (Nothing likely enough: as below.)
+  // or a new one; only those (even none). (Not at a stop, or no answer: as below.)
   const here = await aiAtStop(client, { at: opts.at, tz: opts.tz }).catch(() => null);
-  const fits = (here?.picks ?? []).filter((p) => p.new || (p.activity_id && !skip.has(p.activity_id)));
-  if (fits.length) return fits.slice(0, limit).map((p) => ({ activity_id: p.activity_id ?? `new:${p.name}`, name: p.name, color: p.color, new: p.new }));
+  if (here) {
+    const fits = here.picks.filter((p) => p.likelihood >= LIST_AT && (p.new || (p.activity_id && !skip.has(p.activity_id))));
+    return fits.slice(0, limit).map((p) => ({ activity_id: p.activity_id ?? `new:${p.name}`, name: p.name, color: p.color, new: p.new }));
+  }
   if (was && +opts.at - +new Date(was.at) < 10 * 60_000) return was.ids.filter(ok).slice(0, limit).map(toPick);
   const ai = await smartUsual(
     client,
@@ -365,8 +367,14 @@ export type AiMode = "off" | "suggest" | "start";
 export type AiPick = { activity_id: string | null; name: string; color: string; likelihood: number; why: string; new: boolean };
 export type AiAt = { visit: string; place: string | null; picks: AiPick[]; started: { block_id: string; name: string } | null };
 
-const SUGGEST_AT = 60;
+// How likely, out of 100, for each use: asked about in a notification; in a list to pick from
+// (Home's Right now?, adding a missed one); started by itself. Below KEEP_AT it's not kept at all.
+// Once the AI has answered for a stop, only what it rated shows: nothing else fills the list
+// (before, Home topped it up with your recent jobs, and "Shopping" showed up at home).
+export const SUGGEST_AT = 60;
+export const LIST_AT = 40;
 const START_AT = 85;
+const KEEP_AT = 25;
 
 export async function aiSettings(client: SupabaseClient): Promise<{ mode: AiMode; newJobs: boolean }> {
   if (!aiReady()) return { mode: "off", newJobs: false };
@@ -388,13 +396,15 @@ Rate how likely each fitting job is (0-100) that they're doing it at that place 
 - How long they stayed says a lot: a few minutes at a gas station is filling up; an hour at a restaurant is a meal.
 - When new_jobs_allowed is true, you may add one new job if it fits clearly better than any of theirs (or none of theirs fits): short (1-3 words), general, in the way they name things. Put its name in new_job and leave job_id empty. Rate it like the others. Never a new one that means the same as one they have.
 - Leave out anything that doesn't fit. Fewer is fine; none is fine.
-Give at most 6, most likely first, each with a short reason.`;
+Give at most 6, most likely first, each with a short reason.
+start_sure: true only when the place itself all but settles what they're doing (a restaurant: eating; a gas station for a few minutes: gas; a gym: working out) and your first pick is that. False at home, at work or school, at someone's house, or anywhere people do many different things, unless done_here_before shows nearly every visit at this time of day was that same job. When unsure, false.`;
 
 const SCHEMA_AT_STOP = {
   type: "object",
   additionalProperties: false,
-  required: ["picks"],
+  required: ["picks", "start_sure"],
   properties: {
+    start_sure: { type: "boolean" },
     picks: {
       type: "array",
       items: {
@@ -466,9 +476,11 @@ export async function aiAtStop(client: SupabaseClient, opts: { at: Date; tz: str
     });
 
   // Asked already for this stop, with nothing changed since: the same answer.
-  const key = hash({ ver: 2, v: v.id, run: runningRows.map((r) => r.activity_id).sort(), hour: Math.floor(minuteOfDay(at, tz) / 60), mode, newJobs, n: all.length });
-  const cache = (await readState<Record<string, { key: string; picks: AiPick[] }>>(client, "at_stop")) ?? {};
+  const key = hash({ ver: 3, v: v.id, run: runningRows.map((r) => r.activity_id).sort(), hour: Math.floor(minuteOfDay(at, tz) / 60), mode, newJobs, n: all.length });
+  const cache = (await readState<Record<string, { key: string; picks: AiPick[]; sure?: boolean; share?: number }>>(client, "at_stop")) ?? {};
   let picks = cache[v.id]?.key === key ? cache[v.id].picks : null;
+  let sure = cache[v.id]?.key === key ? !!cache[v.id].sure : false;
+  let share = cache[v.id]?.key === key ? (cache[v.id].share ?? 1) : 1; // (of your visits here, how many were the top job)
 
   if (!picks) {
     // What you've done at or near this spot (~200 m) in the last 6 months.
@@ -517,7 +529,7 @@ export async function aiAtStop(client: SupabaseClient, opts: { at: Date; tz: str
     const focus = [...new Set([...here.keys(), ...guessed, ...all.slice(0, 12).map((a) => a.id)])].slice(0, 30);
     const { data: placesData } = await client.from("places").select("id, name, lat, lng").limit(500);
     const facts = await jobFacts(client, focus, (placesData ?? []) as Place[], { lat: v.lat, lng: v.lng }, at, tz);
-    const out = await ask<{ picks: { job_id: string; new_job: string; likelihood: number; why: string }[] }>(
+    const out = await ask<{ start_sure: boolean; picks: { job_id: string; new_job: string; likelihood: number; why: string }[] }>(
       client,
       "at_stop",
       AT_STOP_RULES,
@@ -558,7 +570,7 @@ export async function aiAtStop(client: SupabaseClient, opts: { at: Date; tz: str
     picks = [];
     for (const p of out.picks) {
       const likelihood = Math.max(0, Math.min(100, Math.round(p.likelihood)));
-      if (likelihood < SUGGEST_AT) continue;
+      if (likelihood < KEEP_AT) continue;
       let a = byId.get(p.job_id);
       const typed = p.new_job.trim().replace(/\s+/g, " ").slice(0, 60);
       if (!a && typed) a = lower.get(typed.toLowerCase()); // (a "new" one you already have)
@@ -569,9 +581,13 @@ export async function aiAtStop(client: SupabaseClient, opts: { at: Date; tz: str
       }
     }
     picks.sort((a, b) => b.likelihood - a.likelihood);
-    picks = picks.slice(0, 4);
+    picks = picks.slice(0, 6);
+    sure = !!out.start_sure;
+    // Where you've been often: the top pick has to be what you usually did here (half the visits).
+    const topHere = picks[0]?.activity_id ? (here.get(picks[0].activity_id)?.times ?? 0) : 0;
+    share = visits.length >= 3 ? topHere / visits.length : 1;
     // (Kept for the last 20 stops.)
-    const keep = Object.entries({ ...cache, [v.id]: { key, picks } }).slice(-20);
+    const keep = Object.entries({ ...cache, [v.id]: { key, picks, sure, share } }).slice(-20);
     await writeState(client, "at_stop", Object.fromEntries(keep));
   }
 
@@ -586,6 +602,8 @@ export async function aiAtStop(client: SupabaseClient, opts: { at: Date; tz: str
     !v.departed_at &&
     +now - +at < 2 * 60_000 &&
     stayed >= 3 &&
+    sure &&
+    share >= 0.5 &&
     top.likelihood >= START_AT &&
     top.likelihood - (picks[1]?.likelihood ?? 0) >= 15 &&
     !runningRows.some((r) => r.source !== "location") &&
@@ -602,4 +620,31 @@ export async function aiAtStop(client: SupabaseClient, opts: { at: Date; tz: str
     }
   }
   return { visit: v.id, place: placeName, picks, started };
+}
+
+// An entry the AI started, left alone, ends on its own (094): once it's run twice its usual length
+// (and at least half an hour past it), it's ended at its usual length. Showering started at home
+// one night ran 14 hours. Usual: the middle of its last 15 times (an hour without 3).
+export async function endAiOverruns(client: SupabaseClient): Promise<void> {
+  const { data, error } = await client.from("blocks").select("id, activity_id, started_at").is("ended_at", null).eq("by_ai", true);
+  if (error || !data?.length) return;
+  for (const b of data as { id: string; activity_id: string | null; started_at: string }[]) {
+    const { data: past } = await client
+      .from("blocks")
+      .select("started_at, ended_at")
+      .eq("activity_id", b.activity_id ?? "")
+      .not("ended_at", "is", null)
+      .neq("id", b.id)
+      .order("started_at", { ascending: false })
+      .limit(15);
+    const mins = ((past ?? []) as { started_at: string; ended_at: string }[])
+      .map((x) => (+new Date(x.ended_at) - +new Date(x.started_at)) / 60_000)
+      .filter((m) => m > 0)
+      .sort((a, b) => a - b);
+    const usual = mins.length >= 3 ? mins[Math.floor(mins.length / 2)] : 60;
+    const ran = (Date.now() - +new Date(b.started_at)) / 60_000;
+    if (ran > Math.max(2 * usual, usual + 30)) {
+      await client.from("blocks").update({ ended_at: new Date(+new Date(b.started_at) + usual * 60_000).toISOString(), updated_at: new Date().toISOString() }).eq("id", b.id);
+    }
+  }
 }

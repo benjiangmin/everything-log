@@ -1,6 +1,6 @@
 import { phoneClient } from "@/mbm/phoneAuth";
 import { syncCalendar } from "@/mbm/google";
-import { aiAtStop, neverSuggest, pinnedJobs, rightNow, smartGuesses, smartOver, type Guess, type Over } from "@/mbm/smart";
+import { aiAtStop, endAiOverruns, neverSuggest, SUGGEST_AT, pinnedJobs, rightNow, smartGuesses, smartOver, type Guess, type Over } from "@/mbm/smart";
 
 // For the phone: best guesses for right now (and whether something's probably over), plus your
 // calendar's next events (so it can remind you as each one starts). Brings the calendar up to
@@ -47,13 +47,15 @@ export async function POST(req: Request) {
   const opts = { at: now, tz, lat, lng };
   // Where you are, with AI on (094): what it thinks you're doing (a job of yours, or a new one,
   // "ideas"), and, in "suggest and start", maybe started (the phone says so, with Undo).
+  await endAiOverruns(client).catch(() => null);
   const here = await aiAtStop(client, { at: now, tz, act: true }).catch(() => null);
   // (recommended: Home's "Right now?", the same 3 as the website's. pins: your pinned jobs, 084.)
   const [suggestions, nudges, recommended, pins, never] = await Promise.all([
-    here?.picks.length
+    here
       ? Promise.resolve(
-          // (An idea has no job yet: a stand-in id; the phone starts it by its name, which makes it.)
-          here.picks.slice(0, 2).map((p) => ({ activity_id: p.activity_id ?? crypto.randomUUID(), name: p.name, color: p.color, confidence: p.likelihood / 100, why: [p.why] })),
+          // (Only what it's fairly sure of. An idea has no job yet: a stand-in id; the phone starts it
+          // by its name, which makes it.)
+          here.picks.filter((p) => p.likelihood >= SUGGEST_AT).slice(0, 2).map((p) => ({ activity_id: p.activity_id ?? crypto.randomUUID(), name: p.name, color: p.color, confidence: p.likelihood / 100, why: [p.why] })),
         )
       : smartGuesses(client, (guess.data ?? []) as Guess[], { ...opts, limit: 2 }).catch(() => ((guess.data ?? []) as Guess[]).slice(0, 2)),
     smartOver(client, (over.data ?? []) as Over[], opts).catch(() => []),

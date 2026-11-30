@@ -2,7 +2,7 @@
 
 import { isMapLook, isRouteColor } from "@/mbm/mapLooks";
 import { googleStatus, syncCalendar } from "@/mbm/google";
-import { aiAtStop, keepGoing, neverSuggest, rightNow, smartGuesses, smartOver, type Nudge, type Over, type Pick } from "@/mbm/smart";
+import { aiAtStop, keepGoing, LIST_AT, neverSuggest, rightNow, smartGuesses, smartOver, type Nudge, type Over, type Pick } from "@/mbm/smart";
 import { buildingAt, buildingsNear, contains, nothingBetween } from "@/mbm/buildings";
 
 import { revalidatePath } from "next/cache";
@@ -1022,7 +1022,8 @@ export async function likelyFor(fromIso: string, toIso: string): Promise<{ place
     if (d - a > most) [most, at] = [d - a, new Date((a + d) / 2)];
   }
   const here = await aiAtStop(client, { at, tz }).catch(() => null);
-  if (here?.picks.length) return { place: here.place, ai: true, picks: here.picks.map((p) => ({ name: p.name, color: p.color, new: p.new })) };
+  const listed = (here?.picks ?? []).filter((p) => p.likelihood >= LIST_AT).slice(0, 4);
+  if (listed.length) return { place: here!.place, ai: true, picks: listed.map((p) => ({ name: p.name, color: p.color, new: p.new })) };
   const never = new Set(await neverSuggest(client));
   const { data } = await client.rpc("suggest", { p_at: at.toISOString(), p_tz: tz, p_limit: 6 });
   const raw = ((Array.isArray(data) ? data : []) as Guess[]).filter((g) => !never.has(g.activity_id));

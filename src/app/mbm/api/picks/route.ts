@@ -1,5 +1,5 @@
 import { phoneClient } from "@/mbm/phoneAuth";
-import { aiAtStop, neverSuggest, smartGuesses, type Guess } from "@/mbm/smart";
+import { aiAtStop, LIST_AT, neverSuggest, smartGuesses, type Guess } from "@/mbm/smart";
 
 // For the phone's Day tab: what you were most likely doing at a moment (adding a missed entry in
 // untracked time). The same engine as Home's picks, asked about then instead of now: where you
@@ -17,10 +17,11 @@ export async function POST(req: Request) {
   const tz = typeof body.tz === "string" && /^[A-Za-z_]+(\/[A-Za-z_+-]+)*$/.test(body.tz) ? body.tz : "America/Chicago";
   // With AI on and a stop then (094): what it thinks you were doing there (and maybe a new job).
   const here = await aiAtStop(client, { at, tz }).catch(() => null);
-  if (here?.picks.length) {
+  const listed = (here?.picks ?? []).filter((p) => p.likelihood >= LIST_AT).slice(0, 4);
+  if (listed.length) {
     return Response.json({
-      picks: here.picks.filter((p) => p.activity_id).map((p) => ({ activity_id: p.activity_id, name: p.name, color: p.color })),
-      ideas: here.picks.filter((p) => p.new).map((p) => ({ name: p.name, color: p.color })),
+      picks: listed.filter((p) => p.activity_id).map((p) => ({ activity_id: p.activity_id, name: p.name, color: p.color })),
+      ideas: listed.filter((p) => p.new).map((p) => ({ name: p.name, color: p.color })),
     });
   }
   // (Where you were then: the stop you were at.)
