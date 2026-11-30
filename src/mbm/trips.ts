@@ -200,8 +200,12 @@ export function buildTrips(visits: Visit[], points: RoutePoint[]): Trip[] {
             // the way you headed off is on that side (the door no further from your first dot than
             // the stop is, and within 60° of it). Otherwise straight from the stop: one clean line
             // inside the building, never a zigzag through it.
+            // (Not a "door" inside the building itself: the end of your walk in, once you were
+            // already inside. Leaving Yume on Nov 30, that drew a line from the stop to a spot deep
+            // in the building and back out, through the walls.)
             const d = door.get(from!.id);
-            if (d && metres(d, first) > 10 && metres(d, first) <= metres(from!, first) && angleAt(from!, d, first) <= 60) path.unshift(d);
+            const inside = !!d && !!from!.outline && from!.outline.length >= 3 && contains(from!.outline, d.lat, d.lng);
+            if (d && !inside && metres(d, first) > 10 && metres(d, first) <= metres(from!, first) && angleAt(from!, d, first) <= 60) path.unshift(d);
             path.unshift(spot(from!));
           }
         }
