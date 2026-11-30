@@ -20,7 +20,7 @@ import { fitToEntries, buildTrips, decodePolyline, joinSameBuilding, metres, typ
 import { encodePolyline, snapLeg } from "@/mbm/snap";
 import { splitLegs, waitSpot, type Dot } from "@/mbm/legs";
 import { despike, makeTrails, smooth } from "@/mbm/trails";
-import { buildingAt, closestOnOutline, nearOutline } from "@/mbm/buildings";
+import { buildingAt, nearOutline } from "@/mbm/buildings";
 import { isMoving } from "@/mbm/moving";
 import { fitsTrusted } from "@/mbm/routefit";
 import { cantMoveTo, pickIsNear } from "@/mbm/nearcheck";
@@ -1170,26 +1170,10 @@ function toStops(trips: Trip[], visits: Visit[]): Trip[] {
     const pieces = t.pieces.map((p) => ({ ...p, path: [...p.path] }));
     const first = pieces[0].path;
     const last = pieces[pieces.length - 1].path;
-    if (from && first.length) pieces[0].path = toWall(first, from);
-    if (to && last.length) pieces[pieces.length - 1].path = toWall([...last].reverse(), to).reverse();
+    if (from && first.length && metres(first[0], from) > 2) first.unshift({ lat: from.lat, lng: from.lng });
+    if (to && last.length && metres(last[last.length - 1], to) > 2) last.push({ lat: to.lat, lng: to.lng });
     return { ...t, pieces };
   });
-}
-
-// A route's start joined to its stop's pin. A stop in a building: whatever's drawn inside it (dots
-// wandering around in there, a saved line) is cut off at the wall, and from where the route meets
-// the wall it's one straight line to the pin.
-function toWall(path: Spot[], v: Visit): Spot[] {
-  const pin = { lat: v.lat, lng: v.lng };
-  const o = v.outline;
-  const join = (p: Spot[]) => (p.length && metres(p[0], pin) > 2 ? [pin, ...p] : p);
-  if (!o || o.length < 3) return join(path);
-  let i = 0;
-  while (i < path.length && nearOutline(o, path[i].lat, path[i].lng, 0)) i++;
-  if (i >= path.length) return join(path.slice(-1)); // (all of it inside: straight to the pin)
-  const rest = path.slice(i);
-  const [lat, lng] = closestOnOutline(o, rest[0].lat, rest[0].lng);
-  return join(metres({ lat, lng }, rest[0]) > 1 ? [{ lat, lng }, ...rest] : rest);
 }
 
 // A piece as saved (061): the way routes are drawn, and its own dots (first, last, how many),
