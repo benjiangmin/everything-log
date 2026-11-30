@@ -5,6 +5,7 @@ import { isEverythingLogOwner } from "@/mbm/owner";
 import MbmTopBar from "@/mbm/components/MbmTopBar";
 import MbmPanels from "@/mbm/components/MbmPanels";
 import LiveRefresh from "@/mbm/components/LiveRefresh";
+import DisplaySync from "@/mbm/components/DisplaySync";
 
 export const metadata = { title: { default: "Minute by Minute", template: "%s · Minute by Minute" } };
 
@@ -37,7 +38,12 @@ async function Bar() {
     const ph = await client.from("phones").select("name, last_seen").maybeSingle();
     if (!ph.error) phone = ph.data as typeof phone;
   }
-  return <MbmTopBar signedIn={Boolean(user)} email={user?.email ?? null} owner={owner} me={me} phone={phone} now={phone ? await loadedAt() : 0} />;
+  return (
+    <>
+      <DisplaySync signedIn={Boolean(user)} />
+      <MbmTopBar signedIn={Boolean(user)} email={user?.email ?? null} owner={owner} me={me} phone={phone} now={phone ? await loadedAt() : 0} />
+    </>
+  );
 }
 
 // (When this was loaded, for "seen 5 min ago": read here rather than while drawing.)

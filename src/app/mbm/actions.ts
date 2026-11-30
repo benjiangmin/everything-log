@@ -970,6 +970,29 @@ export async function setUntrackedAfter(minutes: number | null): Promise<Result>
   return { ok: true };
 }
 
+// Your saved Display settings (093, 095): each browser picks them up, so they match everywhere.
+export async function myDisplayPrefs(): Promise<{ look: string | null; route: string | null; theme: string | null }> {
+  const none = { look: null, route: null, theme: null };
+  const user = await mbmUser();
+  if (!user) return none;
+  const client = await mbm();
+  const { data } = await client.from("profiles").select("map_look, map_route").eq("user_id", user.id).maybeSingle();
+  const row = (data as { map_look?: string | null; map_route?: string | null } | null) ?? {};
+  // (Asked on its own: before 095 is run, the column's missing and this just comes back empty.)
+  const { data: t } = await client.from("profiles").select("theme").eq("user_id", user.id).maybeSingle();
+  return { look: row.map_look ?? null, route: row.map_route ?? null, theme: (t as { theme?: string | null } | null)?.theme ?? null };
+}
+
+// Day / Night / Sun (Settings → Display; 095).
+export async function saveTheme(theme: string): Promise<Result> {
+  const user = await mbmUser();
+  if (!user) return fail("Sign in first.");
+  if (!["day", "night", "sun"].includes(theme)) return fail("Pick one.");
+  const { error } = await (await mbm()).from("profiles").upsert({ user_id: user.id, theme }, { onConflict: "user_id" });
+  if (error) return fail(/theme/.test(error.message) ? "Run supabase/minute-by-minute/095_theme.sql in Supabase first." : error.message);
+  return { ok: true };
+}
+
 // The map's look and your routes' color (Settings → Display), for the phone app's map too (093).
 export async function saveMapPrefs(p: { look?: string; route?: string }): Promise<Result> {
   const user = await mbmUser();

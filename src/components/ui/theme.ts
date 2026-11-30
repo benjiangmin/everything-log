@@ -78,6 +78,26 @@ export function setMode(app: ThemeApp, mode: ThemeMode) {
   } catch {}
   applyTheme();
   notify();
+  onSet?.(app, mode);
+}
+
+// Your saved choice from your account (Minute by Minute keeps it there, so every browser matches):
+// put in this browser if it's different, without saving it back.
+export function syncMode(app: ThemeApp, mode: ThemeMode) {
+  try {
+    if (localStorage.getItem(keyOf(app)) === mode) return;
+    localStorage.setItem(keyOf(app), mode);
+  } catch {
+    return;
+  }
+  applyTheme();
+  notify();
+}
+
+// (Told when the switch is flipped, so the choice can be saved to your account too.)
+let onSet: ((app: ThemeApp, mode: ThemeMode) => void) | null = null;
+export function whenModeSet(fn: (app: ThemeApp, mode: ThemeMode) => void) {
+  onSet = fn;
 }
 
 export function readDark() {

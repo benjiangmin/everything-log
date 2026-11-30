@@ -879,6 +879,7 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
   const [doneKeys, setDoneKeys] = useState<Set<string>>(() => new Set()); // (pieces worked out, drawn better or not)
   const [guessed, setGuessed] = useState<Set<string>>(() => new Set()); // (recorded pieces with too few dots: filled in, so a guess)
   const asked = useRef(new Set<string>());
+  const tries = useRef(new globalThis.Map<string, number>()); // (pieces the matching server couldn't be asked about)
   // Trips you rated way off this visit: drawn again from scratch, not from an earlier line between
   // the same places (that's how the rated line came straight back).
   const fromScratch = useRef(new Set<string>());
@@ -951,11 +952,13 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
           setDoneKeys((d) => new Set(d).add(key));
           return;
         }
+        let retrying = false;
         try {
         const a = p.path[0];
         const b = p.path[p.path.length - 1];
         let path: Spot[] | null = null;
         let guessedNow = false;
+        let later = false; // (the matching server couldn't be asked just now: see below)
         // A whole trip between two stops: routes you gave 4-5 stars between their places (055).
         const whole = t.pieces.length === 1 && t.fromId && t.toId;
         // Then earlier trips' saved lines between the same places (061): a trip you make often
@@ -988,7 +991,7 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
           const drawn = await Promise.all(
             legs.map(async (l) => {
               if (l.mode === "wait") return [waitSpot(l)];
-              const matched = await snapLeg(l.dots, l.mode);
+              const matched = await snapLeg(l.dots, l.mode, () => (later = true));
               if (matched) return matched;
               // Not on any path the map knows: your dots, their GPS zigzags evened out, as a curve.
               return l.mode === "walk" && (l.known >= 0.6 || trustworthy(l.dots)) ? curve(l.dots, true) : curve(l.dots);
@@ -1047,11 +1050,28 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
           path = found ? [a, ...found, b] : null;
         }
         if (path && path.length >= 2) setBetter((m) => ({ ...m, [key]: path! }));
+        // The matching server was busy or unreachable: your raw dots are shown for now, but not
+        // kept as this trip's line (on Nov 30 a busy moment saved the wobbly dots for good, right
+        // after a redraw). Asked again in a minute.
+        // (Not counted as done meanwhile, so the day isn't locked with them either. After a few
+        // tries it's left as is for this visit, still unsaved.)
+        if (later) {
+          const n = (tries.current.get(key) ?? 0) + 1;
+          tries.current.set(key, n);
+          if (n <= 5) {
+            retrying = true;
+            setTimeout(() => {
+              asked.current.delete(key);
+              setAgain((x) => x + 1);
+            }, 60_000);
+          }
+          return;
+        }
         keepPiece(key, path && path.length >= 2 ? path : null, guessedNow);
         if (path && path.length >= 2)
           void io.saveDrawing({ key: dk, path, guess: guessedNow, fromId: t.fromId, toId: t.toId, dots: p.dots?.length ?? 0, spread: spreadOf(p.dots) }).catch(() => {});
         } finally {
-          setDoneKeys((d) => new Set(d).add(key));
+          if (!retrying) setDoneKeys((d) => new Set(d).add(key));
         }
       });
     }

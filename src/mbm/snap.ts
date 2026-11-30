@@ -23,7 +23,9 @@ const COSTING: Record<"walk" | "bike" | "ride", { costing: string; costing_optio
 // starting point (GPS dots are never exactly where you were: near buildings they drift 20-50 m);
 // your dots only win where they clearly show a shortcut the map doesn't know. null: draw the
 // dots (the server couldn't match it, or the match is plainly some other route).
-export async function snapLeg(dots: Dot[], mode: "walk" | "bike" | "ride"): Promise<Spot[] | null> {
+// (unreached: told when the server couldn't be asked just now, busy or offline, so the caller
+// can draw the dots for now without keeping them as the answer, and ask again later.)
+export async function snapLeg(dots: Dot[], mode: "walk" | "bike" | "ride", unreached?: () => void): Promise<Spot[] | null> {
   const raw = dots.filter((s, i) => i === 0 || s.lat !== dots[i - 1].lat || s.lng !== dots[i - 1].lng);
   if (raw.length < 3) return null; // (two dots: a straight line is as good as anything)
   let length = 0;
@@ -32,6 +34,10 @@ export async function snapLeg(dots: Dot[], mode: "walk" | "bike" | "ride"): Prom
   const step = Math.ceil(raw.length / MAX_POINTS);
   const shape = raw.filter((_, i) => i % step === 0 || i === raw.length - 1);
   const matched = await matchOnce(shape, mode);
+  if (matched === "later") {
+    unreached?.();
+    return null;
+  }
   if (!matched) return null;
   return judge(raw, matched, length);
 }
@@ -54,7 +60,7 @@ function judge(raw: Dot[], matched: Spot[], length: number): Spot[] | null {
 // applied each time). Requests go one at a time, a little apart, and are retried when the
 // server is busy: the public server turns away bursts, and a turned-away request used to mean
 // a day of wobbly lines.
-async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride"): Promise<Spot[] | null> {
+async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride"): Promise<Spot[] | null | "later"> {
   tidyOldAnswers();
   const id = `mbm-match:v1:${mode}:${hash(shape.map((s) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`).join(";"))}`;
   try {
@@ -75,7 +81,7 @@ async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride"): Promise<
     try {
       res = await queued(() => fetch(SERVER, { method: "POST", headers: { "Content-Type": "application/json" }, body }));
     } catch {
-      return null; // offline: next time
+      return "later"; // offline: next time
     }
     if (res.ok) {
       const answer = (await res.json().catch(() => ({}))) as { trip?: { legs?: { shape?: string }[] } };
@@ -85,10 +91,10 @@ async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride"): Promise<
       return keep(id, matched);
     }
     if (res.status === 400) return keep(id, null); // it can't match this one: don't ask again
-    if (![429, 502, 503, 504].includes(res.status)) return null;
+    if (![429, 502, 503, 504].includes(res.status)) return "later";
     await sleep(2000 * 2 ** attempt); // busy: wait and try again
   }
-  return null;
+  return "later";
 }
 
 // Older versions kept their (already judged) answers under "mbm-snap:": cleared out once.
