@@ -1,12 +1,12 @@
 import { phoneClient } from "@/mbm/phoneAuth";
-import { neverSuggest, smartGuesses, type Guess } from "@/mbm/smart";
+import { aiAtStop, neverSuggest, smartGuesses, type Guess } from "@/mbm/smart";
 
 // For the phone's Day tab: what you were most likely doing at a moment (adding a missed entry in
 // untracked time). The same engine as Home's picks, asked about then instead of now: where you
 // were then (your stop at that moment), the time of day, your calendar; the AI's pick when it's on.
 //   POST /mbm/api/picks  Authorization: Bearer <access token>
 //   { "at": "2026-11-29T15:20:00Z", "tz": "America/Chicago" }
-// → { picks: [{ activity_id, name, color }] } (up to 4)
+// → { picks: [{ activity_id, name, color }], ideas?: [{ name, color }] } (up to 4 in all; ideas: new jobs)
 export async function POST(req: Request) {
   const auth = await phoneClient(req);
   if (auth.error) return auth.error;
@@ -15,6 +15,14 @@ export async function POST(req: Request) {
   const at = new Date(typeof body.at === "string" ? body.at : Date.now());
   if (Number.isNaN(at.getTime())) return Response.json({ error: "Bad time." }, { status: 400 });
   const tz = typeof body.tz === "string" && /^[A-Za-z_]+(\/[A-Za-z_+-]+)*$/.test(body.tz) ? body.tz : "America/Chicago";
+  // With AI on and a stop then (094): what it thinks you were doing there (and maybe a new job).
+  const here = await aiAtStop(client, { at, tz }).catch(() => null);
+  if (here?.picks.length) {
+    return Response.json({
+      picks: here.picks.filter((p) => p.activity_id).map((p) => ({ activity_id: p.activity_id, name: p.name, color: p.color })),
+      ideas: here.picks.filter((p) => p.new).map((p) => ({ name: p.name, color: p.color })),
+    });
+  }
   // (Where you were then: the stop you were at.)
   const { data: stop } = await client
     .from("visits")

@@ -219,6 +219,7 @@ export default function MbmHome({ day, renderedAt, pins }: { day: Day; renderedA
                   >
                     <Badge activity={{ name: g.name, color: g.color }} small />
                     <span className="min-w-0 flex-1 truncate font-display font-semibold text-ink">{g.name}</span>
+                    {g.new && <span className="shrink-0 rounded-full bg-paper px-2 py-0.5 text-xs font-semibold text-muted" title="A new job AI came up with: made when you start it">✦ New</span>}
                     <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-paper text-ink">
                       <Play />
                     </span>
@@ -281,7 +282,14 @@ function Hero({ block, activity, tz, renderedAt, busy, onStop }: { block: Block;
           <span aria-hidden="true" className="absolute inset-0 animate-ping rounded-full opacity-20 motion-reduce:animate-none" style={{ background: fg, animationDuration: "2.4s" }} />
           {initial(name)}
         </span>
-        <p className="min-w-0 flex-1 font-display text-2xl font-bold leading-tight">{name}</p>
+        <p className="min-w-0 flex-1 font-display text-2xl font-bold leading-tight">
+          {name}
+          {block.by_ai && (
+            <span title="Started by AI" className="ml-2 align-middle text-lg opacity-80">
+              ✦
+            </span>
+          )}
+        </p>
       </div>
       <div className="relative mt-4 flex items-end justify-between gap-4">
         <div>

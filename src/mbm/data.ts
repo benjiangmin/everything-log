@@ -14,6 +14,7 @@ export type Block = {
   source: "manual" | "calendar" | "location" | "health" | "app";
   confirmed: boolean;
   place_id?: string | null; // where it happened, if you said (009_entry_places.sql)
+  by_ai?: boolean; // the AI started it (094): shown with a ✦
 };
 // Where you went (from the iPhone app; see supabase/minute-by-minute/005_location.sql).
 export type Visit = {
@@ -92,7 +93,7 @@ export async function getDay(dayKey: string): Promise<Day> {
       .or(`ended_at.is.null,ended_at.gt.${start.toISOString()}`)
       .order("started_at"),
     client.from("activities").select("id, name, color, last_used_at").order("last_used_at", { ascending: false }),
-    client.from("blocks").select("id, started_at, ended_at, activity_id, note, source, confirmed").is("ended_at", null).order("started_at"),
+    client.from("blocks").select("*").is("ended_at", null).order("started_at"),
   ]);
   // Location: if 005_location.sql hasn't been run yet, the day just has no map data.
   const visitsOn = (cols: string) =>
@@ -204,7 +205,7 @@ export async function getNowInfo(): Promise<NowInfo> {
   const client = await mbm();
   const [activities, running, last] = await Promise.all([
     client.from("activities").select("id, name, color, last_used_at").order("last_used_at", { ascending: false }),
-    client.from("blocks").select("id, started_at, ended_at, activity_id, note, source, confirmed").is("ended_at", null).order("started_at"),
+    client.from("blocks").select("*").is("ended_at", null).order("started_at"),
     client.from("blocks").select("ended_at").not("ended_at", "is", null).order("ended_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
   const error = activities.error ?? running.error ?? last.error;

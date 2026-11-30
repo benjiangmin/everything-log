@@ -999,6 +999,24 @@ export async function setAiSuggestions(on: boolean): Promise<Result> {
   return { ok: true };
 }
 
+// What the AI may do (Settings → AI; 094): off, suggest, or suggest and start jobs by itself
+// (the old on/off switch follows); and whether it may suggest jobs you don't have yet.
+export async function setAiPrefs(p: { mode?: string; newJobs?: boolean }): Promise<Result> {
+  const user = await mbmUser();
+  if (!user) return fail("Sign in first.");
+  const row: { user_id: string; ai_mode?: string; ai_suggestions?: boolean; ai_new_jobs?: boolean } = { user_id: user.id };
+  if (p.mode !== undefined) {
+    if (!["off", "suggest", "start"].includes(p.mode)) return fail("Pick one.");
+    row.ai_mode = p.mode;
+    row.ai_suggestions = p.mode !== "off";
+  }
+  if (p.newJobs !== undefined) row.ai_new_jobs = !!p.newJobs;
+  const { error } = await (await mbm()).from("profiles").upsert(row, { onConflict: "user_id" });
+  if (error) return fail(/ai_mode|ai_new_jobs/.test(error.message) ? "Run supabase/minute-by-minute/094_ai_jobs.sql in Supabase first." : error.message);
+  refresh();
+  return { ok: true };
+}
+
 // Google Calendar: connected? (null: 030 isn't run yet)
 export async function googleInfo() {
   return googleStatus(await mbm());

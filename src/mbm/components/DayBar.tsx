@@ -613,6 +613,7 @@ export default function DayBar({
                 <span className="size-2.5 shrink-0 rounded-full ring-1 ring-accent-ink/40" style={{ background: nameOf(hover.block)?.color ?? "#a98467" }} />
                 <span className="min-w-0">
                   {nameOf(hover.block)?.name ?? "Something"}
+                  {hover.block.by_ai && <span title="Started by AI" className="ml-1.5 opacity-80">✦</span>}
                   {hover.block.note && <span className="ml-2 font-sans text-sm font-normal italic opacity-60">{hover.block.note}</span>}
                 </span>
               </p>
