@@ -188,10 +188,7 @@ export default function BlockEditor({
       </div>
       {!block && likely && likely.picks.length > 0 && (
         <div className="-mt-1">
-          <p className="mb-2 text-xs font-semibold text-muted">
-            {likely.ai ? "✦ AI thinks" : "Likely"}
-            {likely.place ? ` (at ${likely.place})` : ""}
-          </p>
+          <p className="mb-2 text-xs font-semibold text-muted">{likely.ai ? "✦ Suggested" : "Suggested"}</p>
           <div className="flex flex-wrap gap-1.5">
             {likely.picks.map((p) => (
               <button
