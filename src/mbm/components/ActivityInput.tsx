@@ -51,7 +51,10 @@ export default function ActivityInput({
         .sort((a, b) => rank(a.name.toLowerCase()) - rank(b.name.toLowerCase()))
         .slice(0, 6)
     : [];
-  const showing = open && matches.length > 0;
+  // Not one of yours yet: the last option says it'll be new (made when you save).
+  const typedNew = q !== "" && !activities.some((a) => a.name.trim().toLowerCase() === q);
+  const count = matches.length + (typedNew ? 1 : 0);
+  const showing = open && count > 0;
 
   return (
     <div className="relative min-w-0 flex-1">
@@ -68,13 +71,13 @@ export default function ActivityInput({
         onKeyDown={(e) => {
           if (showing && e.key === "ArrowDown") {
             e.preventDefault();
-            setActive((a) => Math.min(a + 1, matches.length - 1));
+            setActive((a) => Math.min(a + 1, count - 1));
           } else if (showing && e.key === "ArrowUp") {
             e.preventDefault();
             setActive((a) => Math.max(a - 1, 0));
           } else if (e.key === "Enter") {
             e.preventDefault();
-            const pick = showing ? matches[active].name : value;
+            const pick = showing && active < matches.length ? matches[active].name : value;
             onChange(pick);
             setOpen(false);
             onEnter?.(pick);
@@ -117,6 +120,26 @@ export default function ActivityInput({
               </button>
             </li>
           ))}
+          {typedNew && (
+            <li role="option" aria-selected={active === matches.length}>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseMove={() => setActive(matches.length)}
+                onClick={() => {
+                  setOpen(false);
+                  onEnter?.(value);
+                }}
+                className={`flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-sm ${active === matches.length ? "bg-surface" : ""}`}
+              >
+                <span aria-hidden="true" className="grid size-2.5 shrink-0 place-items-center text-xs font-bold leading-none text-muted">
+                  +
+                </span>
+                <span className="min-w-0 flex-1 truncate">{value.trim()}</span>
+                <span className="shrink-0 rounded-full bg-surface px-2 py-0.5 text-xs font-semibold text-muted">New</span>
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </div>
