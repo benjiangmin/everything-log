@@ -385,7 +385,8 @@ Rate how likely each fitting job is (0-100) that they're doing it at that place 
 - What they've done at or near this spot before is the strongest sign, then their usual days and times, then their calendar.
 - "where_you_were_wrong" lists times you guessed wrong before: learn from them.
 - Jobs for getting around (Commute, Driving) never fit someone who's stopped somewhere.
-- When none of their jobs fits and new_jobs_allowed is true, you may add one new job: short (1-3 words), general, in the way they name things. Put its name in new_job and leave job_id empty. Never a new one that means the same as one they have.
+- How long they stayed says a lot: a few minutes at a gas station is filling up; an hour at a restaurant is a meal.
+- When new_jobs_allowed is true, you may add one new job if it fits clearly better than any of theirs (or none of theirs fits): short (1-3 words), general, in the way they name things. Put its name in new_job and leave job_id empty. Rate it like the others. Never a new one that means the same as one they have.
 - Leave out anything that doesn't fit. Fewer is fine; none is fine.
 Give at most 6, most likely first, each with a short reason.`;
 
@@ -526,7 +527,9 @@ export async function aiAtStop(client: SupabaseClient, opts: { at: Date; tz: str
           place: placeName ?? "unnamed spot",
           one_of_their_named_places: !!v.place_id,
           arrived: hm(v.arrived_at, tz),
-          minutes_there_so_far: Math.round(stayed),
+          ...(v.departed_at
+            ? { left: hm(v.departed_at, tz), minutes_stayed: Math.round((+new Date(v.departed_at) - +new Date(v.arrived_at)) / 60_000) }
+            : { minutes_there_so_far: Math.round(stayed) }),
         },
         running_now: runningRows.map((r) => byId.get(r.activity_id ?? "")?.name ?? "something"),
         calendar: ((events.data ?? []) as { title: string; starts_at: string; ends_at: string; location: string | null }[]).map((e) => ({
