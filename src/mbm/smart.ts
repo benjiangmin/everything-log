@@ -466,7 +466,7 @@ export async function aiAtStop(client: SupabaseClient, opts: { at: Date; tz: str
     });
 
   // Asked already for this stop, with nothing changed since: the same answer.
-  const key = hash({ v: v.id, run: runningRows.map((r) => r.activity_id).sort(), hour: Math.floor(minuteOfDay(at, tz) / 60), mode, newJobs, n: all.length });
+  const key = hash({ ver: 2, v: v.id, run: runningRows.map((r) => r.activity_id).sort(), hour: Math.floor(minuteOfDay(at, tz) / 60), mode, newJobs, n: all.length });
   const cache = (await readState<Record<string, { key: string; picks: AiPick[] }>>(client, "at_stop")) ?? {};
   let picks = cache[v.id]?.key === key ? cache[v.id].picks : null;
 
