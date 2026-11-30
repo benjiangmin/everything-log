@@ -3,6 +3,7 @@
 import { NEWS_DOT, useSocialNews } from "@/mbm/useSocialNews";
 import Link from "next/link";
 import ThemeChoice from "@/components/ui/ThemeChoice";
+import MapLookChoice from "./MapLookChoice";
 import { usePathname, useSearchParams } from "next/navigation";
 import { signOut } from "@/app/mbm/actions";
 import TopSearch from "./TopSearch";
@@ -223,8 +224,14 @@ function ProfileMenu({
           </div>
           <div className="h-px bg-line" />
           <div className="py-1">
-            <div className="px-3 pb-2 pt-1.5">
+            <div className="flex flex-col gap-1.5 px-3 pb-2 pt-1.5">
               <ThemeChoice app="mbm" />
+              <div className="flex items-center gap-2">
+                <span className="shrink-0 text-xs text-muted">Map</span>
+                <div className="flex-1">
+                  <MapLookChoice />
+                </div>
+              </div>
             </div>
             <Link href="/account" onClick={() => setOpen(false)} className={item} role="menuitem">
               Settings

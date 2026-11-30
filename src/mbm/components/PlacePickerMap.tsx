@@ -5,7 +5,8 @@ import { useState, useSyncExternalStore } from "react";
 import { APIProvider, Map } from "@vis.gl/react-google-maps";
 import type { PlaceLite } from "@/app/mbm/actions";
 import type { Spot } from "@/mbm/trips";
-import { HtmlMarker, KEY, MAP_GROUND, stylesFor } from "./mapBits";
+import { groundFor, HtmlMarker, KEY, stylesFor } from "./mapBits";
+import { useMapLook } from "@/mbm/mapLook";
 
 // Click the map where it was, name it, save. Your places show as small dots (click one to use it).
 export default function PlacePickerMap({
@@ -25,6 +26,8 @@ export default function PlacePickerMap({
   const [name, setName] = useState("");
   const [zoom, setZoom] = useState(17);
   const dark = useSyncExternalStore(subscribeDark, readDark, readDarkServer); // (night mode: the map too)
+  const look = useMapLook();
+  const ground = groundFor(look, dark);
   // Covered in the map's own color until its pictures have loaded (then the cover fades): a new
   // map (another day) never flashes white, at night especially.
   const [painted, setPainted] = useState(false);
@@ -35,8 +38,8 @@ export default function PlacePickerMap({
       <div className="relative isolate h-56 overflow-hidden rounded-control ring-1 ring-line">
         <APIProvider apiKey={KEY}>
           <Map
-            styles={stylesFor(zoom, dark)}
-            backgroundColor={dark ? MAP_GROUND.night : MAP_GROUND.day}
+            styles={stylesFor(zoom, dark, look)}
+            backgroundColor={ground}
             onTilesLoaded={() => setPainted(true)}
             onZoomChanged={(e) => setZoom(e.detail.zoom)}
             defaultCenter={center ?? { lat: 43.0731, lng: -89.4012 }}
@@ -77,7 +80,7 @@ export default function PlacePickerMap({
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-[5] transition-opacity duration-500 ease-out"
-          style={{ background: dark ? MAP_GROUND.night : MAP_GROUND.day, opacity: painted ? 0 : 1 }}
+          style={{ background: ground, opacity: painted ? 0 : 1 }}
         />
       </div>
       {pin ? (

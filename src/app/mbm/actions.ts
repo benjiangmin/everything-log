@@ -969,6 +969,16 @@ export async function setUntrackedAfter(minutes: number | null): Promise<Result>
   return { ok: true };
 }
 
+// The map's look (profile menu → Map), for the phone app's map too (091).
+export async function saveMapLook(look: string): Promise<Result> {
+  const user = await mbmUser();
+  if (!user) return fail("Sign in first.");
+  if (!["clean", "poster", "google"].includes(look)) return fail("Pick a look.");
+  const { error } = await (await mbm()).from("profiles").upsert({ user_id: user.id, map_look: look }, { onConflict: "user_id" });
+  if (error) return fail(/map_look/.test(error.message) ? "Run supabase/minute-by-minute/091_map_look.sql in Supabase first." : error.message);
+  return { ok: true };
+}
+
 // AI suggestions on or off (Settings → Notifications; 081).
 export async function setAiSuggestions(on: boolean): Promise<Result> {
   const client = await mbm();

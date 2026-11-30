@@ -13,7 +13,8 @@ const PATH_ENGINE = "legs+trails+match-v3 (2026-11-22: into a building at its wa
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import type { Activity, Block, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";
-import { HtmlMarker, KEY, MAP_GROUND, stylesFor } from "./mapBits";
+import { groundFor, HtmlMarker, KEY, stylesFor, type MapLook } from "./mapBits";
+import { useMapLook } from "@/mbm/mapLook";
 import { fitToEntries, buildTrips, decodePolyline, joinSameBuilding, metres, type Piece, type Spot, type Trip } from "@/mbm/trips";
 import { encodePolyline, snapLeg } from "@/mbm/snap";
 import { splitLegs, waitSpot, type Dot } from "@/mbm/legs";
@@ -39,13 +40,17 @@ const ViewOnly = createContext(false);
 // still: your own day, drawn exactly as here (your saved drawings, buildings), but only to look
 // at: nothing opens, no hover bubbles (the phone app's Map: /embed/map).
 const Others = createContext(false);
+// (The phone app's map: the look saved to your profile, not this browser's.)
+const LookFrom = createContext<MapLook | null>(null);
 
-export default function DayMapInner(props: Parameters<typeof DayMapAll>[0] & { viewOnly?: boolean; still?: boolean }) {
-  const { viewOnly = false, still = false, ...rest } = props;
+export default function DayMapInner(props: Parameters<typeof DayMapAll>[0] & { viewOnly?: boolean; still?: boolean; look?: MapLook | null }) {
+  const { viewOnly = false, still = false, look = null, ...rest } = props;
   return (
     <ViewOnly.Provider value={viewOnly || still}>
       <Others.Provider value={viewOnly}>
-        <DayMapAll {...rest} />
+        <LookFrom.Provider value={look}>
+          <DayMapAll {...rest} />
+        </LookFrom.Provider>
       </Others.Provider>
     </ViewOnly.Provider>
   );
@@ -109,6 +114,9 @@ function DayMapAll({
   const [addPending, runAdd] = useTransition();
   const [zoom, setZoom] = useState(15);
   const dark = useSyncExternalStore(subscribeDark, readDark, readDarkServer); // (night mode: the map too)
+  const mine = useMapLook();
+  const look = useContext(LookFrom) ?? mine;
+  const ground = groundFor(look, dark);
   // Covered in the map's own color until its pictures have loaded (then the cover fades): a new
   // map (another day) never flashes white, at night especially.
   const [painted, setPainted] = useState(false);
@@ -269,12 +277,12 @@ function DayMapAll({
   const outdoorDots = points.filter((p) => !visits.some((v) => nearOutline(v.outline, p.lat, p.lng, 0)));
 
   return (
-    <div ref={box} className="relative size-full" style={{ background: dark ? MAP_GROUND.night : MAP_GROUND.day }} onMouseLeave={() => pointed && point(null)}>
+    <div ref={box} className="relative size-full" style={{ background: ground }} onMouseLeave={() => pointed && point(null)}>
     {all.length > 0 && !follow && refitFrom === undefined && <WholeDay bottom={bottomCover} onClick={() => setRefit((n) => n + 1)} />}
     <APIProvider apiKey={KEY}>
       <Map
-        styles={stylesFor(zoom, dark)}
-        backgroundColor={dark ? MAP_GROUND.night : MAP_GROUND.day}
+        styles={stylesFor(zoom, dark, look)}
+        backgroundColor={ground}
         onTilesLoaded={() => setPainted(true)}
         onZoomChanged={(e) => setZoom(e.detail.zoom)}
         onCameraChanged={onMoving ? () => onMoving(true) : undefined}
@@ -463,7 +471,7 @@ function DayMapAll({
     <div
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 z-[5] transition-opacity duration-500 ease-out"
-      style={{ background: dark ? MAP_GROUND.night : MAP_GROUND.day, opacity: painted ? 0 : 1 }}
+      style={{ background: ground, opacity: painted ? 0 : 1 }}
     />
       {adding && (
         <div
