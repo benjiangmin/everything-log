@@ -184,8 +184,9 @@ function StickyWho({ p, watch }: { p: Profile; watch: RefObject<HTMLDivElement |
     return () => io.disconnect();
   }, [watch]);
   return (
-    <div aria-hidden={!shown} className={`sticky top-16 z-20 -mx-4 h-0 transition-opacity duration-150 ${shown ? "opacity-100" : "pointer-events-none opacity-0"}`}>
-      <div className="flex items-center gap-3 border-b border-line bg-paper/95 px-4 py-2.5 backdrop-blur">
+    // (Fixed under the top bar, the page's width: stays even when the profile is short.)
+    <div aria-hidden={!shown} className={`fixed inset-x-0 top-16 z-30 border-b border-line bg-paper/95 backdrop-blur transition-opacity duration-150 ${shown ? "opacity-100" : "pointer-events-none opacity-0"}`}>
+      <div className="mx-auto flex w-full max-w-4xl items-center gap-3 px-4 py-2.5">
         <Avatar src={p.avatar} name={p.name} size={36} />
         <div className="min-w-0 flex-1">
           <p className="truncate font-display font-semibold leading-tight">{p.name ?? p.username}</p>
