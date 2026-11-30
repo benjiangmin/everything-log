@@ -20,7 +20,7 @@ import { fitToEntries, buildTrips, decodePolyline, joinSameBuilding, metres, typ
 import { encodePolyline, snapLeg } from "@/mbm/snap";
 import { splitLegs, waitSpot, type Dot } from "@/mbm/legs";
 import { despike, makeTrails, smooth } from "@/mbm/trails";
-import { buildingAt, nearOutline } from "@/mbm/buildings";
+import { buildingAt, closestOnOutline, nearOutline } from "@/mbm/buildings";
 import { isMoving } from "@/mbm/moving";
 import { fitsTrusted } from "@/mbm/routefit";
 import { cantMoveTo, pickIsNear } from "@/mbm/nearcheck";
@@ -1170,10 +1170,27 @@ function toStops(trips: Trip[], visits: Visit[]): Trip[] {
     const pieces = t.pieces.map((p) => ({ ...p, path: [...p.path] }));
     const first = pieces[0].path;
     const last = pieces[pieces.length - 1].path;
-    if (from && first.length && metres(first[0], from) > 2) first.unshift({ lat: from.lat, lng: from.lng });
-    if (to && last.length && metres(last[last.length - 1], to) > 2) last.push({ lat: to.lat, lng: to.lng });
+    if (from && first.length) pieces[0].path = toWall(first, from);
+    if (to && last.length) pieces[pieces.length - 1].path = toWall([...last].reverse(), to).reverse();
     return { ...t, pieces };
   });
+}
+
+// A route's start joined to its stop. A stop in a building: the route starts at the building's
+// wall (where it comes out), never inside it: whatever's drawn inside (a saved line, a pin on the
+// far corner) is cut off. Otherwise: joined to the stop's pin. (Nov 30: a pin on the building's
+// corner got a line drawn across the building to the wall the route really left from.)
+function toWall(path: Spot[], v: Visit): Spot[] {
+  const o = v.outline;
+  if (!o || o.length < 3) return metres(path[0], v) > 2 ? [{ lat: v.lat, lng: v.lng }, ...path] : path;
+  let i = 0;
+  // (Inside, or on the wall itself: a pin on its corner. Two points on the wall can still be joined
+  // straight across the inside.)
+  while (i < path.length && nearOutline(o, path[i].lat, path[i].lng, 2)) i++;
+  if (i >= path.length) return path; // (all of it inside: left as it is)
+  const rest = path.slice(i);
+  const [lat, lng] = closestOnOutline(o, rest[0].lat, rest[0].lng);
+  return metres({ lat, lng }, rest[0]) > 1 ? [{ lat, lng }, ...rest] : rest;
 }
 
 // A piece as saved (061): the way routes are drawn, and its own dots (first, last, how many),
