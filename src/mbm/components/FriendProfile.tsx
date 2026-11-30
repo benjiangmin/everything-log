@@ -48,28 +48,34 @@ export default function FriendProfile({ profile: p, tz, renderedAt, preview = fa
       )}
       {/* (Once the big picture and name scroll away: a small copy stays at the top.) */}
       {!preview && <StickyWho p={p} watch={headRef} />}
-      {/* Their background picture (098), behind the top. */}
-      {p.banner && <div aria-hidden="true" className={`${preview ? "-mx-4 -mt-4 h-28 rounded-t-[16px]" : "mt-4 h-44 rounded-card"} bg-cover bg-center`} style={{ backgroundImage: `url(${p.banner})` }} />}
-      <div ref={headRef} className={`flex flex-wrap items-center gap-5 ${p.banner ? "relative -mt-10 px-4" : "mt-4"}`}>
+      {/* The top: their background picture (098) behind their picture, name and counts, all inside
+          it (a dark fade at the bottom so the words read on any picture); a plain soft card
+          without one. */}
+      <div
+        ref={headRef}
+        className={`relative flex flex-wrap items-end gap-5 overflow-hidden ${preview ? "-mx-4 -mt-4 rounded-t-[16px] rounded-b-[20px] px-5 pb-5 pt-24" : "mt-4 rounded-card px-6 pb-6 pt-32"} ${p.banner ? "text-white" : "bg-surface"}`}
+        style={p.banner ? { backgroundImage: `linear-gradient(to bottom, rgb(0 0 0 / 0) 25%, rgb(0 0 0 / 0.6)), url(${p.banner})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
+      >
         <span className="relative">
-          <span className={p.banner ? "block rounded-full ring-4 ring-paper" : "block"}>
+          <span className="block rounded-full ring-4 ring-paper">
             <Avatar src={p.avatar} name={p.name} size={88} />
           </span>
           {p.close && <CloseStar />}
         </span>
         <div className="min-w-0 flex-1">
           <h1 className="truncate font-display text-3xl font-semibold tracking-tight">{p.name ?? p.username}</h1>
-          <p className="flex flex-wrap items-center gap-2 text-muted">
+          <p className={`flex flex-wrap items-center gap-2 ${p.banner ? "text-white/85" : "text-muted"}`}>
             {p.username && <span>@{p.username}</span>}
-            {p.follows_me && p.relation !== "self" && <span className="rounded-full bg-surface px-2.5 py-0.5 text-xs font-semibold">Follows you</span>}
-
+            {p.follows_me && p.relation !== "self" && (
+              <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${p.banner ? "bg-white/20 backdrop-blur" : "bg-paper"}`}>Follows you</span>
+            )}
           </p>
           <p className="mt-2 flex gap-5 text-sm">
             <span>
-              <b className="font-display text-base tabular-nums">{p.followers ?? 0}</b> <span className="text-muted">{p.followers === 1 ? "follower" : "followers"}</span>
+              <b className="font-display text-base tabular-nums">{p.followers ?? 0}</b> <span className={p.banner ? "text-white/80" : "text-muted"}>{p.followers === 1 ? "follower" : "followers"}</span>
             </span>
             <span>
-              <b className="font-display text-base tabular-nums">{p.following_count ?? 0}</b> <span className="text-muted">following</span>
+              <b className="font-display text-base tabular-nums">{p.following_count ?? 0}</b> <span className={p.banner ? "text-white/80" : "text-muted"}>following</span>
             </span>
           </p>
         </div>
@@ -80,18 +86,18 @@ export default function FriendProfile({ profile: p, tz, renderedAt, preview = fa
                 <button type="button" disabled={pending} onClick={() => act(() => answerRequest(p.id, true))} className="rounded-control bg-accent px-4 py-2 text-sm font-semibold text-accent-ink disabled:opacity-50">
                   Accept request
                 </button>
-                <button type="button" disabled={pending} onClick={() => act(() => answerRequest(p.id, false))} className="rounded-control bg-surface px-4 py-2 text-sm font-semibold hover:bg-line disabled:opacity-50">
+                <button type="button" disabled={pending} onClick={() => act(() => answerRequest(p.id, false))} className="rounded-control bg-paper px-4 py-2 text-sm font-semibold text-ink hover:bg-line disabled:opacity-50">
                   Decline
                 </button>
               </>
             )}
             {p.following ? (
-              <button type="button" disabled={pending} onClick={() => act(() => unfollow(p.id))} className="group rounded-control bg-surface px-4 py-2 text-sm font-semibold hover:bg-line disabled:opacity-50">
+              <button type="button" disabled={pending} onClick={() => act(() => unfollow(p.id))} className="group rounded-control bg-paper px-4 py-2 text-sm font-semibold text-ink hover:bg-line disabled:opacity-50">
                 <span className="group-hover:hidden">Following</span>
                 <span className="hidden group-hover:inline">Unfollow</span>
               </button>
             ) : p.requested ? (
-              <button type="button" disabled={pending} onClick={() => act(() => cancelRequest(p.id))} className="rounded-control bg-surface px-4 py-2 text-sm font-semibold hover:bg-line disabled:opacity-50">
+              <button type="button" disabled={pending} onClick={() => act(() => cancelRequest(p.id))} className="rounded-control bg-paper px-4 py-2 text-sm font-semibold text-ink hover:bg-line disabled:opacity-50">
                 Requested
               </button>
             ) : (

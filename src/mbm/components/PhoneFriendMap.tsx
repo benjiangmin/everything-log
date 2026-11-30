@@ -20,7 +20,7 @@ declare global {
 // Someone's day map inside the phone app (/embed/friend). The app's bar lights it up (it calls
 // window.mbmFocus with the times under your finger), and what you touch on the map is sent back
 // ("pointer:start-end,…") so the bar can outline it.
-export default function PhoneFriendMap({ profile: p, tz, look, route }: { profile: Profile; tz: string; look: MapLook | null; route: RouteColor | null }) {
+export default function PhoneFriendMap({ profile: p, tz, look, route, cover = 0 }: { profile: Profile; tz: string; look: MapLook | null; route: RouteColor | null; cover?: number }) {
   const [focus, setFocus] = useState<Focus | null>(null);
   useEffect(() => {
     window.mbmFocus = (start, end, kind = "any") => setFocus(start == null || end == null ? null : { start, end, kind });
@@ -54,6 +54,7 @@ export default function PhoneFriendMap({ profile: p, tz, look, route }: { profil
         dayKey={p.day}
         locked={locked}
         gestures="greedy"
+        bottomCover={cover}
         viewOnly
         onPointer={(spans) => window.webkit?.messageHandlers?.mbm?.postMessage(`pointer:${(spans ?? []).map((s) => `${s.start}-${s.end}`).join(",")}`)}
       />
