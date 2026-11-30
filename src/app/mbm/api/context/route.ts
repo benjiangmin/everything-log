@@ -35,11 +35,22 @@ export async function POST(req: Request) {
   ]);
   if (guess.error) return Response.json({ error: /suggest/.test(guess.error.message) ? "Run 030_suggestions.sql first." : guess.error.message }, { status: 500 });
 
-  // For each upcoming event, what you'd likely start then (by its name / what you did before).
+  // For each upcoming event, the job it starts (075 event_job: the one synced to it, or with its
+  // name), else a new job with the event's name, which the phone starts by name. Not what you
+  // usually do at that time of day: on Nov 30 that asked "Pooping?" for a meeting.
+  // (None for an event you took off a job: the notification just says it's starting.)
+  const jobs = await client.from("activities").select("id, name, color, calendar_ignore");
+  const all = (jobs.data ?? []) as { id: string; name: string; color: string; calendar_ignore?: string[] | null }[];
   const events = await Promise.all(
     (upcoming.data ?? []).map(async (e: { id: string; title: string; starts_at: string; ends_at: string }) => {
-      const g = await client.rpc("suggest", { p_at: e.starts_at, p_lat: null, p_lng: null, p_tz: tz, p_limit: 2 });
-      return { ...e, suggestions: g.data ?? [] };
+      const title = e.title.trim();
+      if (!title) return { ...e, suggestions: [] };
+      const { data: id } = await client.rpc("event_job", { p_title: title });
+      const job = id ? all.find((a) => a.id === id) : undefined;
+      if (job) return { ...e, suggestions: [{ activity_id: job.id, name: job.name, color: job.color, confidence: 1, why: ["This event's job"] }] };
+      const ignored = all.some((a) => (a.calendar_ignore ?? []).some((n) => n.trim().toLowerCase() === title.toLowerCase()));
+      if (ignored) return { ...e, suggestions: [] };
+      return { ...e, suggestions: [{ activity_id: crypto.randomUUID(), name: title, color: "#8a6c4c", confidence: 1, why: ["A new job for this event"] }] };
     }),
   );
   // With AI suggestions on: only the guesses that make sense, and only the long-running jobs worth
