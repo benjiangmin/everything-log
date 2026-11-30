@@ -1253,6 +1253,18 @@ export async function saveAvatar(dataUrl: string): Promise<Result> {
   return { ok: true };
 }
 
+// Your profile's background (098): a wide JPEG made in the browser (data: URL), or "" to take it off.
+export async function saveBanner(dataUrl: string): Promise<Result> {
+  if (dataUrl && (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(dataUrl) || dataUrl.length > 400000)) return fail("That picture didn't work. Try a smaller one.");
+  const client = await mbm();
+  const { data: auth } = await client.auth.getUser();
+  if (!auth.user) return fail("Sign in again.");
+  const { error } = await client.from("profiles").upsert({ user_id: auth.user.id, banner: dataUrl || null, updated_at: new Date().toISOString() });
+  if (error) return fail(/banner/.test(error.message) ? "Run 098_profile_banner.sql in Supabase first." : error.message);
+  revalidatePath("/mbm", "layout");
+  return { ok: true };
+}
+
 // A new email: Supabase sends a link to the new address (and, depending on its settings, the
 // old one too); it changes once that's clicked.
 export async function changeEmail(email: string): Promise<Result & { sent?: boolean }> {

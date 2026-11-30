@@ -39,6 +39,7 @@ export type Social = {
 };
 export type Slice = { start: string; end: string; name: string; color: string };
 export type Profile = Person & {
+  banner?: string | null; // (098) the background behind their picture and name
   day: string;
   today: boolean;
   pinned: string[];
@@ -86,8 +87,11 @@ export async function loadProfile(username: string, day?: string): Promise<Profi
   const same = (p: { username: string | null }) => p.username?.toLowerCase() === username.toLowerCase();
   const id = person?.id ?? [...(mine?.following ?? []), ...(mine?.followers ?? [])].find(same)?.id ?? (mine?.me && same(mine.me) ? mine.me.id : undefined);
   if (!id) return null;
-  const { data } = await client.rpc("social_profile", { p_user: id, p_day: day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null, p_tz: mbmTz() });
-  return (data as Profile | null) ?? null;
+  const [{ data }, banner] = await Promise.all([
+    client.rpc("social_profile", { p_user: id, p_day: day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null, p_tz: mbmTz() }),
+    client.rpc("social_banner", { p_user: id }), // (098; before it: none)
+  ]);
+  return data ? { ...(data as Profile), banner: (banner.data as string | null) ?? null } : null;
 }
 
 // Your own profile, everything on it (for What others see's preview, which takes away what each
@@ -96,8 +100,8 @@ export async function myProfile(): Promise<Profile | null> {
   const client = await mbm();
   const { data: u } = await client.auth.getUser();
   if (!u.user) return null;
-  const { data } = await client.rpc("social_profile", { p_user: u.user.id, p_day: null, p_tz: mbmTz() });
-  return (data as Profile | null) ?? null;
+  const [{ data }, banner] = await Promise.all([client.rpc("social_profile", { p_user: u.user.id, p_day: null, p_tz: mbmTz() }), client.rpc("social_banner", { p_user: u.user.id })]);
+  return data ? { ...(data as Profile), banner: (banner.data as string | null) ?? null } : null;
 }
 
 export async function setUsername(username: string): Promise<Done> {

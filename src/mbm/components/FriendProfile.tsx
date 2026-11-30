@@ -48,14 +48,21 @@ export default function FriendProfile({ profile: p, tz, renderedAt, preview = fa
       )}
       {/* (Once the big picture and name scroll away: a small copy stays at the top.) */}
       {!preview && <StickyWho p={p} watch={headRef} />}
-      <div ref={headRef} className="mt-4 flex flex-wrap items-center gap-5">
-        <Avatar src={p.avatar} name={p.name} size={88} />
+      {/* Their background picture (098), behind the top. */}
+      {p.banner && <div aria-hidden="true" className={`${preview ? "-mx-4 -mt-4 h-28 rounded-t-[16px]" : "mt-4 h-44 rounded-card"} bg-cover bg-center`} style={{ backgroundImage: `url(${p.banner})` }} />}
+      <div ref={headRef} className={`flex flex-wrap items-center gap-5 ${p.banner ? "relative -mt-10 px-4" : "mt-4"}`}>
+        <span className="relative">
+          <span className={p.banner ? "block rounded-full ring-4 ring-paper" : "block"}>
+            <Avatar src={p.avatar} name={p.name} size={88} />
+          </span>
+          {p.close && <CloseStar />}
+        </span>
         <div className="min-w-0 flex-1">
           <h1 className="truncate font-display text-3xl font-semibold tracking-tight">{p.name ?? p.username}</h1>
           <p className="flex flex-wrap items-center gap-2 text-muted">
             {p.username && <span>@{p.username}</span>}
-            {p.follows_me && p.relation !== "self" && <span className="rounded-full bg-surface px-2 text-xs font-semibold">Follows you</span>}
-            {p.close && <span className="rounded-full bg-surface px-2 text-xs font-semibold">Close friend</span>}
+            {p.follows_me && p.relation !== "self" && <span className="rounded-full bg-surface px-2.5 py-0.5 text-xs font-semibold">Follows you</span>}
+
           </p>
           <p className="mt-2 flex gap-5 text-sm">
             <span>
@@ -200,6 +207,17 @@ function StickyWho({ p, watch }: { p: Profile; watch: RefObject<HTMLDivElement |
         )}
       </div>
     </div>
+  );
+}
+
+// On your close friends: a green star on their picture.
+function CloseStar() {
+  return (
+    <span title="Close friend" aria-label="Close friend" className="absolute -bottom-0.5 -right-0.5 grid size-7 place-items-center rounded-full bg-[#2f9e5b] text-white ring-[3px] ring-paper">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z" />
+      </svg>
+    </span>
   );
 }
 

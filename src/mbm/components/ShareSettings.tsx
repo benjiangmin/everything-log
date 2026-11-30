@@ -1,7 +1,8 @@
 "use client";
 
 import { DatePicker } from "./DateTime";
-import { useMemo, useState, useTransition, type ReactNode } from "react";
+import { useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { saveBanner } from "@/app/mbm/actions";
 import { useRouter } from "next/navigation";
 import FriendProfile from "./FriendProfile";
 import { pinDay, setShare, setUsername, type Profile, type Share } from "@/app/mbm/social/actions";
@@ -106,7 +107,9 @@ export default function ShareSettings({
     setValue(next);
     run(() => setShare(next));
   };
-  const seen = useMemo(() => (me ? asSeenBy({ ...me, pinned }, value, who) : null), [me, pinned, value, who]);
+  const [banner, setBanner] = useState<string | null>(me?.banner ?? null);
+  const file = useRef<HTMLInputElement>(null);
+  const seen = useMemo(() => (me ? asSeenBy({ ...me, pinned, banner }, value, who) : null), [me, pinned, value, who, banner]);
   const mapOff = value.map === "nobody";
 
   return (
@@ -128,6 +131,54 @@ export default function ShareSettings({
               Save
             </button>
           </form>
+        </Group>
+
+        <Group icon={<PhotoIcon />} title="Your background" note="A picture behind your name and picture at the top of your profile. Everyone sees it.">
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => file.current?.click()}
+              className="relative h-24 w-56 overflow-hidden rounded-[16px] bg-surface bg-cover bg-center ring-1 ring-line"
+              style={banner ? { backgroundImage: `url(${banner})` } : undefined}
+              aria-label="Pick a background picture"
+            >
+              {!banner && <span className="text-sm font-semibold text-muted">Pick a picture</span>}
+            </button>
+            <input
+              ref={file}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (!f) return;
+                run(async () => {
+                  const url = await wide(f).catch(() => null);
+                  if (!url) return { ok: false as const, message: "That picture couldn't be read." };
+                  const res = await saveBanner(url);
+                  if (res.ok) setBanner(url);
+                  return res;
+                });
+              }}
+            />
+            {banner && (
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() =>
+                  run(async () => {
+                    const res = await saveBanner("");
+                    if (res.ok) setBanner(null);
+                    return res;
+                  })
+                }
+                className="rounded-full px-4 py-2 text-sm font-semibold text-muted ring-1 ring-line hover:bg-surface hover:text-ink"
+              >
+                Remove
+              </button>
+            )}
+          </div>
         </Group>
 
         <Group icon={<DayIcon />} title="Your day" note="Who sees each part of your day.">
@@ -256,12 +307,38 @@ function Buttons<T extends string>({
   );
 }
 
+// A picture shrunk in the browser for your background: the middle of it, 1200 × 500, as a JPEG.
+function wide(f: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const W = 1200;
+      const H = 500;
+      const c = document.createElement("canvas");
+      c.width = W;
+      c.height = H;
+      const scale = Math.max(W / img.width, H / img.height);
+      const w = W / scale;
+      const h = H / scale;
+      c.getContext("2d")!.drawImage(img, (img.width - w) / 2, (img.height - h) / 2, w, h, 0, 0, W, H);
+      URL.revokeObjectURL(img.src);
+      let q = 0.82;
+      let url = c.toDataURL("image/jpeg", q);
+      while (url.length > 380000 && q > 0.4) url = c.toDataURL("image/jpeg", (q -= 0.1));
+      resolve(url);
+    };
+    img.onerror = reject;
+    img.src = URL.createObjectURL(f);
+  });
+}
+
 const icon = (d: ReactNode) => (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     {d}
   </svg>
 );
 const AtIcon = () => icon(<><circle cx="12" cy="12" r="4" /><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" /></>);
+const PhotoIcon = () => icon(<><rect x="3" y="5" width="18" height="14" rx="3" /><circle cx="9" cy="10" r="2" /><path d="m21 16-5-5-8 8" /></>);
 const DayIcon = () => icon(<><rect x="3" y="4" width="18" height="17" rx="3" /><path d="M3 9h18M8 2v4M16 2v4" /></>);
 const NowIcon = () => icon(<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>);
 const BarIcon = () => icon(<><rect x="2" y="9" width="20" height="6" rx="3" /><path d="M9 9v6M15 9v6" /></>);
