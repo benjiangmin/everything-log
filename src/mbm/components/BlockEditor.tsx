@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { addStop, deleteBlock, mergeBlocks, saveBlock } from "@/app/mbm/actions";
+import { useEffect, useState, useTransition } from "react";
+import { addStop, deleteBlock, likelyFor, mergeBlocks, saveBlock } from "@/app/mbm/actions";
 import { undoable } from "@/mbm/undo";
 import type { Activity, Block } from "@/mbm/data";
 import { dayKeyOf, hhmm, zonedTime } from "@/mbm/time";
@@ -45,6 +45,18 @@ export default function BlockEditor({
 }) {
   const byId = new Map(activities.map((a) => [a.id, a]));
   const [name, setName] = useState(block?.activity_id ? (byId.get(block.activity_id)?.name ?? "") : "");
+  // Adding a missed one: what you were most likely doing then (the AI's take, when it's on).
+  const [likely, setLikely] = useState<Awaited<ReturnType<typeof likelyFor>> | null>(null);
+  useEffect(() => {
+    if (block || to === null) return;
+    let live = true;
+    likelyFor(new Date(from).toISOString(), new Date(to).toISOString())
+      .then((r) => live && setLikely(r))
+      .catch(() => null);
+    return () => {
+      live = false;
+    };
+  }, [block, from, to]);
   const toMinutes = (v: string) => {
     const [h, m] = v.split(":").map(Number);
     return h * 60 + m;
@@ -174,6 +186,30 @@ export default function BlockEditor({
           }
         />
       </div>
+      {!block && likely && likely.picks.length > 0 && (
+        <div className="-mt-1">
+          <p className="mb-2 text-xs font-semibold text-muted">
+            {likely.ai ? "✦ AI thinks" : "Likely"}
+            {likely.place ? ` (at ${likely.place})` : ""}
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {likely.picks.map((p) => (
+              <button
+                key={p.name}
+                type="button"
+                onClick={() => setName(p.name)}
+                className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-semibold transition-colors ${
+                  name.trim().toLowerCase() === p.name.toLowerCase() ? "border-accent bg-accent text-accent-ink" : "border-line text-ink hover:bg-surface"
+                }`}
+              >
+                <span className="size-2.5 rounded-full" style={{ background: p.color }} />
+                {p.name}
+                {p.new && <span className="text-xs font-normal opacity-70">new</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {/* The note, under a line, once "+ Note" is clicked. Folding it away keeps a saved note. */}
       {showNote && (
         <div className="-mt-1 border-t border-accent/20 pt-3">

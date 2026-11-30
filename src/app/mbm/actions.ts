@@ -2,7 +2,7 @@
 
 import { isMapLook, isRouteColor } from "@/mbm/mapLooks";
 import { googleStatus, syncCalendar } from "@/mbm/google";
-import { keepGoing, rightNow, smartGuesses, smartOver, type Nudge, type Over, type Pick } from "@/mbm/smart";
+import { aiAtStop, keepGoing, neverSuggest, rightNow, smartGuesses, smartOver, type Nudge, type Over, type Pick } from "@/mbm/smart";
 import { buildingAt, buildingsNear, contains, nothingBetween } from "@/mbm/buildings";
 
 import { revalidatePath } from "next/cache";
@@ -997,6 +997,36 @@ export async function setAiSuggestions(on: boolean): Promise<Result> {
   if (error) return fail(/ai_suggestions/.test(error.message) ? "Run supabase/minute-by-minute/081_ai_suggestions.sql in Supabase first." : error.message);
   refresh();
   return { ok: true };
+}
+
+// A missed entry being added: what you were most likely doing then. At a stop then (the longest
+// one in that time): with AI on, what it thinks (a job of yours, or a new one ✦); otherwise the
+// database's guesses for that moment.
+export async function likelyFor(fromIso: string, toIso: string): Promise<{ place: string | null; ai: boolean; picks: { name: string; color: string; new: boolean }[] }> {
+  const from = new Date(fromIso);
+  const to = new Date(toIso);
+  if (Number.isNaN(+from) || Number.isNaN(+to) || to <= from) return { place: null, ai: false, picks: [] };
+  const client = await mbm();
+  const tz = mbmTz();
+  const { data: vs } = await client
+    .from("visits")
+    .select("arrived_at, departed_at")
+    .lt("arrived_at", to.toISOString())
+    .or(`departed_at.is.null,departed_at.gt.${from.toISOString()}`)
+    .limit(50);
+  let at = new Date((+from + +to) / 2);
+  let most = 0;
+  for (const v of (vs ?? []) as { arrived_at: string; departed_at: string | null }[]) {
+    const a = Math.max(+from, +new Date(v.arrived_at));
+    const d = Math.min(+to, v.departed_at ? +new Date(v.departed_at) : Date.now());
+    if (d - a > most) [most, at] = [d - a, new Date((a + d) / 2)];
+  }
+  const here = await aiAtStop(client, { at, tz }).catch(() => null);
+  if (here?.picks.length) return { place: here.place, ai: true, picks: here.picks.map((p) => ({ name: p.name, color: p.color, new: p.new })) };
+  const never = new Set(await neverSuggest(client));
+  const { data } = await client.rpc("suggest", { p_at: at.toISOString(), p_tz: tz, p_limit: 6 });
+  const raw = ((Array.isArray(data) ? data : []) as Guess[]).filter((g) => !never.has(g.activity_id));
+  return { place: here?.place ?? null, ai: false, picks: raw.slice(0, 4).map((g) => ({ name: g.name, color: g.color, new: false })) };
 }
 
 // What the AI may do (Settings → AI; 094): off, suggest, or suggest and start jobs by itself
