@@ -34,12 +34,24 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l);
 };
 
+// (Its width, also given to the page as --stats-nav, so the page's middle column can move over
+// when the screen's too narrow for both: see the stats page.)
+const OPEN = "15.5rem";
+const FOLDED = "6rem";
+
 type Item = { id: string; label: string; href: string; on: boolean; color: string; glyph: React.ReactNode; dot?: boolean };
 
 export default function StatsNav({ view, range, hrefFor }: { view: StatsViewKind; range: Range; hrefFor: { range: Record<Range, string>; jobs: string; places: string } }) {
   const folded = useSyncExternalStore(subscribe, readFolded, () => false);
   const [open, setOpen] = useState(false); // (phones: the slide-out)
   const nudges = useGoalNudges();
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty("--stats-nav", folded ? FOLDED : OPEN);
+    return () => {
+      root.style.removeProperty("--stats-nav");
+    };
+  }, [folded]);
   useEffect(() => {
     if (!open) return;
     const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
@@ -102,8 +114,12 @@ export default function StatsNav({ view, range, hrefFor }: { view: StatsViewKind
         )}
       </div>
 
-      {/* Wide screens: down the left, folds to a strip. */}
-      <nav aria-label="Stats views" className={`hidden lg:block ${folded ? "w-16" : "w-[13.5rem]"}`}>
+      {/* Wide screens: down the left edge of the screen, under the top bar; folds to a strip. */}
+      <nav
+        aria-label="Stats views"
+        style={{ width: folded ? FOLDED : OPEN }}
+        className="fixed bottom-0 left-0 top-16 z-30 hidden overflow-y-auto border-r border-line bg-paper px-4 py-4 transition-[width] duration-200 lg:block"
+      >
         <button
           type="button"
           onClick={() => setFolded(!folded)}

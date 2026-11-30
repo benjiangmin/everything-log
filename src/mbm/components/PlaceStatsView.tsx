@@ -15,10 +15,14 @@ import { VIEW_COLOR } from "./StatsNav";
 
 type Sort = "visits" | "time" | "recent";
 const SORTS: { id: Sort; label: string }[] = [
-  { id: "visits", label: "Most visits" },
-  { id: "time", label: "Most time" },
-  { id: "recent", label: "Most recent" },
+  { id: "visits", label: "Visits" },
+  { id: "time", label: "Time" },
+  { id: "recent", label: "Recent" },
 ];
+const ORDERS = [
+  { id: "most", label: "Most" },
+  { id: "least", label: "Least" },
+] as const;
 const FIRST = 5;
 const MORE = 6;
 
@@ -34,34 +38,23 @@ const SPAN: Record<Range, string> = { day: "today", week: "this week", month: "t
 
 export default function PlaceStatsView({ places, range, isNow }: { places: PlaceStat[]; range: Range; isNow: boolean }) {
   const [sort, setSort] = useState<Sort>("visits");
+  const [order, setOrder] = useState<"most" | "least">("most");
   const [q, setQ] = useState("");
   const [shown, setShown] = useState(FIRST);
   const query = q.trim().toLowerCase();
   const list = useMemo(() => {
     const found = places.filter((p) => !query || p.name.toLowerCase().includes(query));
-    return found.sort((a, b) =>
-      sort === "time" ? b.seconds - a.seconds || b.visits - a.visits : sort === "recent" ? b.last.localeCompare(a.last) : b.visits - a.visits || b.seconds - a.seconds,
-    );
-  }, [places, query, sort]);
+    const most = (a: PlaceStat, b: PlaceStat) =>
+      sort === "time" ? b.seconds - a.seconds || b.visits - a.visits : sort === "recent" ? b.last.localeCompare(a.last) : b.visits - a.visits || b.seconds - a.seconds;
+    return found.sort((a, b) => (order === "most" ? most(a, b) : most(b, a)));
+  }, [places, query, sort, order]);
   const span = isNow ? SPAN[range] : `that ${range}`;
 
   return (
     <div className="mt-6 flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-3">
-        <div role="radiogroup" aria-label="Sort by" className="flex rounded-control bg-surface p-1 text-sm">
-          {SORTS.map((o) => (
-            <button
-              key={o.id}
-              type="button"
-              role="radio"
-              aria-checked={sort === o.id}
-              onClick={() => setSort(o.id)}
-              className={`rounded-[9px] px-3 py-1.5 font-semibold transition-colors ${sort === o.id ? "bg-paper text-ink shadow-sm" : "text-muted hover:text-ink"}`}
-            >
-              {o.label}
-            </button>
-          ))}
-        </div>
+        <Choice label="Sort by" options={SORTS} value={sort} onPick={setSort} />
+        <Choice label="Order" options={ORDERS} value={order} onPick={setOrder} />
         <div className="relative min-w-[12rem] flex-1 sm:max-w-xs">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted">
             <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2.2" />
@@ -103,6 +96,29 @@ export default function PlaceStatsView({ places, range, isNow }: { places: Place
           )}
         </>
       )}
+    </div>
+  );
+}
+
+// A row of buttons, one chosen.
+function Choice<T extends string>({ label, options, value, onPick }: { label: string; options: readonly { id: T; label: string }[]; value: T; onPick: (v: T) => void }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex items-center gap-2 text-sm">
+      <span className="text-muted">{label}</span>
+      <div className="flex rounded-control bg-surface p-1">
+        {options.map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            role="radio"
+            aria-checked={value === o.id}
+            onClick={() => onPick(o.id)}
+            className={`rounded-[9px] px-3 py-1.5 font-semibold transition-colors ${value === o.id ? "bg-paper text-ink shadow-sm" : "text-muted hover:text-ink"}`}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

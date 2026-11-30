@@ -64,9 +64,11 @@ async function StatsFor({ view, range, day: asked, q }: { view: StatsViewKind; r
     />
   );
   const frame = (body: React.ReactNode) => (
-    <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-10">
-      <aside className="shrink-0 lg:sticky lg:top-24">{nav}</aside>
-      <div className="min-w-0 flex-1">{body}</div>
+    // (The side menu's fixed to the screen's left edge on wide screens; the page stays in the middle
+    // of the screen, moving right only as far as it has to to clear the menu.)
+    <div className="flex flex-col gap-4 lg:[padding-left:max(0px,calc(var(--stats-nav,0px)-(100vw-72rem)/2+1.5rem))]">
+      {nav}
+      <div className="min-w-0">{body}</div>
     </div>
   );
 
