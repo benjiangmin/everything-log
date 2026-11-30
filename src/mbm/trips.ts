@@ -152,9 +152,13 @@ export function buildTrips(visits: Visit[], points: RoutePoint[]): Trip[] {
     // door 50 m from the pin).
     // A stop in a building: anything in (or right by) the building is you inside it.
     const near = (p: Spot, s: Visit, m: number) => metres(p, s) <= m || (s.gps != null && metres(p, s.gps) <= m);
-    const byStop = (p: (typeof inside)[number], s: Visit) => nearOutline(s.outline, p.lat, p.lng) || near(p, s, 30) || (p.still && near(p, s, 75));
-    while (from && inside.length && byStop(inside[0], from)) inside.shift();
-    while (to && inside.length && byStop(inside[inside.length - 1], to)) inside.pop();
+    // (A "standing still" dot that's part of a steady walk away from the stop, or up to it, isn't
+    // you still there: the phone said 0 mph for your first 50 m leaving Yume on Nov 30, and the
+    // route started 63 m away, joined by a straight line through the buildings.)
+    const byStop = (p: (typeof inside)[number], s: Visit, next?: Spot) =>
+      nearOutline(s.outline, p.lat, p.lng) || near(p, s, 30) || (p.still && near(p, s, 75) && !(next && metres(next, s) > metres(p, s) + 5));
+    while (from && inside.length && byStop(inside[0], from, inside[1])) inside.shift();
+    while (to && inside.length && byStop(inside[inside.length - 1], to, inside[inside.length - 2])) inside.pop();
     if (!inside.length && !(from && to)) continue;
     if (!inside.length && from && to && metres(from, to) < 60) continue; // back to the same place
 
