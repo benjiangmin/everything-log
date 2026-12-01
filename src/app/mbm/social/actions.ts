@@ -41,9 +41,9 @@ export type Slice = { start: string; end: string; name: string; color: string };
 // A stat pinned to a profile (100): time on a job or category, or visits to / time at a place,
 // for today, this week, month or year, or all time. value: seconds, or a number of visits.
 // buckets: the same, hour by hour / day by day / month by month, for a little chart.
-export type StatKind = "job" | "category" | "place_visits" | "place_time";
+export type StatKind = "job" | "category" | "place_visits" | "place_time" | "screen" | "app_time"; // (screen, app_time: 101)
 export type StatSpan = "day" | "week" | "month" | "year" | "all";
-export type PinnedStat = { id: string; kind: StatKind; ref: string; span: StatSpan; name: string; color: string | null; outline: [number, number][] | null; value: number; buckets: number[] };
+export type PinnedStat = { id: string; kind: StatKind; ref: string | null; app?: string | null; span: StatSpan; name: string; color: string | null; outline: [number, number][] | null; value: number; buckets: number[] };
 
 export type Profile = Person & {
   banner?: string | null; // (098) the background behind their picture and name
@@ -192,36 +192,44 @@ export async function socialNews(): Promise<News> {
 
 // ---------- Pinned stats (100) ----------
 // What you can pin: your jobs and categories (not private ones: they'd say Busy), and your places.
-export async function pinOptions(): Promise<{ jobs: { id: string; name: string; color: string }[]; categories: { id: string; name: string; color: string }[]; places: { id: string; name: string }[] }> {
+export async function pinOptions(): Promise<{ jobs: { id: string; name: string; color: string }[]; categories: { id: string; name: string; color: string }[]; places: { id: string; name: string }[]; apps: string[] }> {
   const client = await mbm();
-  const [j, c, p] = await Promise.all([
+  const [j, c, p, a] = await Promise.all([
     client.from("activities").select("id, name, color").eq("private", false).order("name"),
     client.from("categories").select("id, name, color").eq("private", false).order("name"),
     client.from("places").select("id, name").order("name"),
+    client.rpc("my_screen_apps"), // (101; before it: none)
   ]);
   return {
+    apps: Array.isArray(a.data) ? (a.data as string[]) : [],
     jobs: (j.data ?? []) as { id: string; name: string; color: string }[],
     categories: (c.data ?? []) as { id: string; name: string; color: string }[],
     places: (p.data ?? []) as { id: string; name: string }[],
   };
 }
 
-const KINDS = ["job", "category", "place_visits", "place_time"];
+const KINDS = ["job", "category", "place_visits", "place_time", "screen", "app_time"];
+// (What each kind needs: a job / category / place id, an app's name, or nothing.)
+const what = (kind: StatKind, ref: string, app?: string) =>
+  kind === "screen" ? { ref: null, app: null } : kind === "app_time" ? (app?.trim() ? { ref: null, app: app.trim().slice(0, 80) } : null) : isId(ref) ? { ref, app: null } : null;
 const SPANS = ["day", "week", "month", "year", "all"];
 const PIN_NEEDS = "Run supabase/minute-by-minute/100_pinned_stats.sql in Supabase first.";
 
-export async function addPinnedStat(kind: StatKind, ref: string, span: StatSpan): Promise<Done> {
-  if (!KINDS.includes(kind) || !SPANS.includes(span) || !isId(ref)) return { ok: false, message: "Pick what to show." };
-  const { error } = await (await mbm()).from("profile_stats").insert({ kind, ref, span });
+export async function addPinnedStat(kind: StatKind, ref: string, span: StatSpan, app?: string): Promise<Done> {
+  const w = what(kind, ref, app);
+  if (!KINDS.includes(kind) || !SPANS.includes(span) || !w) return { ok: false, message: "Pick what to show." };
+  const { error } = await (await mbm()).from("profile_stats").insert({ kind, span, ...w });
+  if (error && /profile_stats_kind_check|app/.test(error.message) && (kind === "screen" || kind === "app_time")) return { ok: false, message: "Run supabase/minute-by-minute/101_pinned_screen_time.sql in Supabase first." };
   if (error) return { ok: false, message: /profile_stats/.test(error.message) && /exist/.test(error.message) ? PIN_NEEDS : /up to 6/.test(error.message) ? "You can pin up to 6 stats." : error.message };
   revalidatePath("/mbm/social", "layout");
   return { ok: true };
 }
 
 // A pinned stat changed: what it counts, which one, or over what time (it keeps its place).
-export async function updatePinnedStat(id: string, kind: StatKind, ref: string, span: StatSpan): Promise<Done> {
-  if (!isId(id) || !KINDS.includes(kind) || !SPANS.includes(span) || !isId(ref)) return { ok: false, message: "Pick what to show." };
-  const { error } = await (await mbm()).from("profile_stats").update({ kind, ref, span }).eq("id", id);
+export async function updatePinnedStat(id: string, kind: StatKind, ref: string, span: StatSpan, app?: string): Promise<Done> {
+  const w = what(kind, ref, app);
+  if (!isId(id) || !KINDS.includes(kind) || !SPANS.includes(span) || !w) return { ok: false, message: "Pick what to show." };
+  const { error } = await (await mbm()).from("profile_stats").update({ kind, span, ...w }).eq("id", id);
   if (error) return { ok: false, message: error.message };
   revalidatePath("/mbm/social", "layout");
   return { ok: true };

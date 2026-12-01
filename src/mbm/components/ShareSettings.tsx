@@ -85,7 +85,7 @@ export default function ShareSettings({
   renderedAt,
   options,
 }: {
-  options: { jobs: { id: string; name: string; color: string }[]; categories: { id: string; name: string; color: string }[]; places: { id: string; name: string }[] };
+  options: { jobs: { id: string; name: string; color: string }[]; categories: { id: string; name: string; color: string }[]; places: { id: string; name: string }[]; apps: string[] };
   username: string | null;
   share: Partial<Share>;
   pinned: string[];
@@ -329,6 +329,8 @@ const STAT_KINDS: { id: StatKind; label: string; icon: () => ReactNode }[] = [
   { id: "category", label: "Time on a category", icon: () => <FolderIcon /> },
   { id: "place_visits", label: "Visits to a place", icon: () => <NameIcon /> },
   { id: "place_time", label: "Time at a place", icon: () => <TimerPinIcon /> },
+  { id: "screen", label: "Screen time", icon: () => <PhoneIcon /> },
+  { id: "app_time", label: "Time in an app", icon: () => <AppIcon /> },
 ];
 const STAT_SPANS: { id: StatSpan; label: string }[] = [
   { id: "day", label: "Today" },
@@ -345,7 +347,7 @@ function PinBuilder({
   pending,
   run,
 }: {
-  options: { jobs: { id: string; name: string; color: string }[]; categories: { id: string; name: string; color: string }[]; places: { id: string; name: string }[] };
+  options: { jobs: { id: string; name: string; color: string }[]; categories: { id: string; name: string; color: string }[]; places: { id: string; name: string }[]; apps: string[] };
   pinned: NonNullable<Profile["pinnedStats"]>;
   pending: boolean;
   run: (f: () => Promise<{ ok: true } | { ok: false; message: string }>) => void;
@@ -355,7 +357,9 @@ function PinBuilder({
   const [span, setSpan] = useState<StatSpan>("week");
   const [editing, setEditing] = useState<string | null>(null); // (a pinned stat being changed)
   const editor = useRef<HTMLDivElement>(null);
-  const list = kind === "job" ? options.jobs : kind === "category" ? options.categories : options.places;
+  // (ref: the job / category / place's id, or the app's name; screen time needs nothing.)
+  const list = kind === "job" ? options.jobs : kind === "category" ? options.categories : kind === "app_time" ? options.apps.map((a) => ({ id: a, name: a })) : options.places;
+  const needsPick = kind !== "screen";
   const full = pinned.length >= 6;
   return (
     <>
@@ -375,7 +379,7 @@ function PinBuilder({
                 onEdit={() => {
                   setEditing(s.id);
                   setKind(s.kind);
-                  setRef(s.ref);
+                  setRef(s.ref ?? s.app ?? "");
                   setSpan(s.span);
                   editor.current?.scrollIntoView({ behavior: "smooth", block: "center" });
                 }}
@@ -414,20 +418,29 @@ function PinBuilder({
                 </button>
               ))}
             </div>
-            <Select
-              value={ref}
-              onChange={setRef}
-              label={kind === "job" ? "Which job" : kind === "category" ? "Which category" : "Which place"}
-              options={[{ value: "", label: kind === "job" ? "Pick a job" : kind === "category" ? "Pick a category" : "Pick a place" }, ...list.map((o) => ({ value: o.id, label: o.name }))]}
-            />
+            {needsPick &&
+              (kind === "app_time" && !list.length ? (
+                <p className="rounded-[14px] bg-surface/60 px-4 py-3 text-sm text-muted">No apps yet. They come from the phone&apos;s Shortcuts automations (Settings → Apps on the phone).</p>
+              ) : (
+                <Select
+                  value={ref}
+                  onChange={setRef}
+                  label={kind === "job" ? "Which job" : kind === "category" ? "Which category" : kind === "app_time" ? "Which app" : "Which place"}
+                  options={[
+                    { value: "", label: kind === "job" ? "Pick a job" : kind === "category" ? "Pick a category" : kind === "app_time" ? "Pick an app" : "Pick a place" },
+                    ...list.map((o) => ({ value: o.id, label: o.name })),
+                  ]}
+                />
+              ))}
             <Buttons label="Time frame" options={STAT_SPANS} value={span} onPick={setSpan} />
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                disabled={pending || !ref}
+                disabled={pending || (needsPick && !ref)}
                 onClick={() =>
                   run(async () => {
-                    const res = editing ? await updatePinnedStat(editing, kind, ref, span) : await addPinnedStat(kind, ref, span);
+                    const app = kind === "app_time" ? ref : undefined;
+                    const res = editing ? await updatePinnedStat(editing, kind, ref, span, app) : await addPinnedStat(kind, ref, span, app);
                     if (res.ok) {
                       setRef("");
                       setEditing(null);
@@ -573,6 +586,8 @@ const icon = (d: ReactNode) => (
 );
 const AtIcon = () => icon(<><circle cx="12" cy="12" r="4" /><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" /></>);
 const EditIcon = () => icon(<><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="m13.5 6.5 4 4" /></>);
+const PhoneIcon = () => icon(<><rect x="6" y="2" width="12" height="20" rx="3" /><path d="M11 18h2" /></>);
+const AppIcon = () => icon(<><rect x="4" y="4" width="7" height="7" rx="2" /><rect x="13" y="4" width="7" height="7" rx="2" /><rect x="4" y="13" width="7" height="7" rx="2" /><rect x="13" y="13" width="7" height="7" rx="2" /></>);
 const PlusIcon = () => icon(<><path d="M12 5v14M5 12h14" /></>);
 const StatIcon = () => icon(<><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>);
 const ClockIcon = () => icon(<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>);

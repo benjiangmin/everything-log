@@ -6,6 +6,7 @@ import type { PinnedStat, StatSpan } from "@/app/mbm/social/actions";
 
 export const SPAN_TEXT: Record<StatSpan, string> = { day: "today", week: "this week", month: "this month", year: "this year", all: "all time" };
 const PLACE_COLOR = "#4b7f76";
+const SCREEN_COLOR = "#6d5f8f"; // (screen time and apps)
 
 export const hm = (seconds: number) => {
   const mins = Math.round(seconds / 60);
@@ -23,6 +24,10 @@ export function statText(s: Pick<PinnedStat, "kind" | "name" | "span" | "value">
       return { title: s.name, big: s.value.toLocaleString(), under: `${s.value === 1 ? "visit" : "visits"} ${span}` };
     case "place_time":
       return { title: s.name, big: hm(s.value), under: `there ${span}` };
+    case "app_time":
+      return { title: s.name, big: hm(s.value), under: `in the app ${span}` };
+    case "screen":
+      return { title: "Screen time", big: hm(s.value), under: span };
     default:
       return { title: s.name, big: hm(s.value), under: span };
   }
@@ -35,7 +40,8 @@ export default function PinnedStatCards({ stats, compact = false }: { stats: Pin
       {stats.map((s) => {
         const t = statText(s);
         const place = s.kind === "place_visits" || s.kind === "place_time";
-        const color = s.color ?? PLACE_COLOR;
+        const screen = s.kind === "screen" || s.kind === "app_time";
+        const color = s.color ?? (screen ? SCREEN_COLOR : PLACE_COLOR);
         return (
           <li key={s.id} className="flex flex-col overflow-hidden rounded-[18px] ring-1 ring-line" style={{ background: `${color}14` }}>
             <div className={`relative ${compact ? "h-16" : "h-24"}`} aria-hidden="true">
@@ -43,7 +49,15 @@ export default function PinnedStatCards({ stats, compact = false }: { stats: Pin
             </div>
             <div className={compact ? "px-3 pb-3" : "px-4 pb-4"}>
               <p className="flex items-center gap-1.5 truncate text-sm font-semibold" style={{ color }}>
-                {place ? (
+                {s.kind === "app_time" && s.app ? (
+                  // (The app's own icon.)
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={`/app-icon?name=${encodeURIComponent(s.app)}`} alt="" width={16} height={16} className="size-4 shrink-0 rounded-[4px]" onError={(e) => (e.currentTarget.style.display = "none")} />
+                ) : s.kind === "screen" ? (
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true" className="shrink-0">
+                    <rect x="6" y="2" width="12" height="20" rx="3" />
+                  </svg>
+                ) : place ? (
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="shrink-0">
                     <path d="M12 22s-7-6.4-7-12a7 7 0 0 1 14 0c0 5.6-7 12-7 12zm0-9.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" />
                   </svg>

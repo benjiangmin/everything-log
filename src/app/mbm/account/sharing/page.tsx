@@ -14,7 +14,7 @@ export default function SharingPage() {
       path="/account/sharing"
       wide
       render={async () => {
-        const [social, me, options] = await Promise.all([loadSocial(), myProfile().catch(() => null), pinOptions().catch(() => ({ jobs: [], categories: [], places: [] }))]);
+        const [social, me, options] = await Promise.all([loadSocial(), myProfile().catch(() => null), pinOptions().catch(() => ({ jobs: [], categories: [], places: [], apps: [] }))]);
         const today = dayKeyOf(new Date(), mbmTz());
         const mine = social.ok ? social.social.me : null;
         return (
