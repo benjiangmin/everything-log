@@ -183,9 +183,16 @@ function DayMapAll({
         : trips.flatMap((t) =>
             (t.waits ?? [])
               .filter((w) => w.end - w.start >= 60_000 && !busStops.some((b) => metres(b, w.at) <= 40))
-              .map((w) => ({ key: `${t.key}:${w.start}`, at: w.at, start: w.start, end: w.end })),
+              .map((w) => ({
+                key: `${t.key}:${w.start}`,
+                at: w.at,
+                start: w.start,
+                end: w.end,
+                // (Where you went next: which side of the street's stop, for Google's.)
+                next: points.find((p) => +new Date(p.at) > w.end && +new Date(p.at) <= w.end + 3 * 60_000 && metres(p, w.at) >= 60) ?? null,
+              })),
           ),
-    [trips, busStops, someoneElse],
+    [trips, busStops, someoneElse, points],
   );
   // A finished day, all drawn: save its routes, so it's never redrawn differently later.
   const saved = useRef(false);
@@ -1914,6 +1921,7 @@ function WholeDay({ onClick, bottom = 0, beside = null }: { onClick: () => void;
 
 // (Google's popup pads only its left side; the extra right padding below evens it out.)
 function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void; onMove: () => void }) {
+  const placesLib = useMapsLibrary("places");
   // Your name for it (top), and the actual place it's linked to (below). Without your own name,
   // the actual place's name is what shows.
   const legacy = visit.placeReal === undefined; // (047 not run yet: just a name)
@@ -1991,7 +1999,8 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
               });
               if (!ok) return;
               run(async () => {
-                const res = await markBusStop(visit.id);
+                const official = await officialStop(placesLib, { lat: visit.lat, lng: visit.lng }, null);
+                const res = await markBusStop(visit.id, official);
                 if (res.ok) onDone();
                 else setMessage(res.message);
               });
@@ -2241,7 +2250,7 @@ function toSegment(p: Spot, a: Spot, b: Spot): number {
   return metres(p, { lat: p.lat + ay + u * (by - ay), lng: p.lng + (ax + u * (bx - ax)) / k });
 }
 
-type RideWait = Span & { key: string; at: Spot };
+type RideWait = Span & { key: string; at: Spot; next?: Spot | null };
 
 // A wait for a ride that isn't one of your bus stops: a small ring in your route's color, centred
 // on the route. (Quiet: most aren't worth anything.)
@@ -2264,6 +2273,7 @@ function WaitRing({ dim, onClick, onEnter, onLeave }: { dim: boolean; onClick: (
 }
 
 function WaitBox({ wait, tz, onDone }: { wait: RideWait; tz: string; onDone: () => void }) {
+  const lib = useMapsLibrary("places");
   const [menu, setMenu] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, run] = useTransition();
@@ -2277,7 +2287,8 @@ function WaitBox({ wait, tz, onDone }: { wait: RideWait; tz: string; onDone: () 
             disabled={pending}
             onClick={() =>
               run(async () => {
-                const res = await markBusStopAt(wait.at.lat, wait.at.lng, new Date(wait.start).toISOString(), new Date(wait.end).toISOString());
+                const official = await officialStop(lib, wait.at, wait.next ?? null);
+                const res = await markBusStopAt(wait.at.lat, wait.at.lng, new Date(wait.start).toISOString(), new Date(wait.end).toISOString(), official);
                 if (res.ok) onDone();
                 else setMessage(res.message);
               })
@@ -2441,6 +2452,30 @@ function StopSearch({ near, next, text, onText, onPick }: { near: Spot; next: Sp
       )}
     </div>
   );
+}
+
+// Google's actual bus stop where you waited (within 100 m: the official stop, by the curb, not the
+// middle of where you stood); of a pair across a street, the one on the right of where you went
+// next. None found (or no Google): null, and it's where you waited.
+async function officialStop(lib: google.maps.PlacesLibrary | null, at: Spot, next: Spot | null): Promise<{ lat: number; lng: number; name: string } | null> {
+  if (!lib) return null;
+  const look = (types: string[]) =>
+    lib.Place.searchNearby({
+      fields: ["displayName", "location"],
+      locationRestriction: { center: at, radius: 100 },
+      includedPrimaryTypes: types,
+      maxResultCount: 6,
+      rankPreference: lib.SearchNearbyRankPreference.DISTANCE,
+    });
+  try {
+    const { places } = await look(["bus_stop", "bus_station", "transit_station"]).catch(() => look(["bus_station", "transit_station"]));
+    const cands = places.filter((x) => x.location && x.displayName).map((x) => ({ lat: x.location!.lat(), lng: x.location!.lng(), name: x.displayName!.trim() }));
+    // (Close ones first: the pair across the street are both within about 40 m of the nearest.)
+    const close = cands.filter((c) => metres(c, at) <= metres(cands[0] ?? c, at) + 40);
+    return pickStop(close, at, next);
+  } catch {
+    return null;
+  }
 }
 
 // A bus stop with no name yet: Google's nearest bus or transit stop (within 40 m) names it, once,

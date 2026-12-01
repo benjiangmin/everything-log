@@ -580,7 +580,8 @@ export async function removeStop(visitId: string): Promise<Result> {
 // Commute) and its spot is remembered, so waiting there again is never a stop either. The stop is
 // kept with it (106), so "Not a bus stop" can put it back just as it was. (Only the very same spot,
 // within 10 m, is the same bus stop: the stops each way across a street stay two.)
-export async function markBusStop(visitId: string): Promise<Result> {
+// (official: Google's actual stop nearby, found in your browser: the bus stop goes there, named.)
+export async function markBusStop(visitId: string, official: OfficialStop | null = null): Promise<Result> {
   if (!isUuid(visitId)) return fail("That stop is gone.");
   const client = await mbm();
   const { data } = await client.from("visits").select("arrived_at, departed_at, lat, lng, accuracy_m, place_id, auto_name, lk_id").eq("id", visitId).maybeSingle();
@@ -590,9 +591,9 @@ export async function markBusStop(visitId: string): Promise<Result> {
   const { data: near } = await client.from("bus_stops").select("id, lat, lng").limit(500);
   const known = ((near ?? []) as { lat: number; lng: number }[]).some((b) => metresApart(b, v) <= 10);
   if (!known) {
-    const row = { lat: v.lat, lng: v.lng, lk_id: v.lk_id ?? null };
-    let { error } = await client.from("bus_stops").insert({ ...row, from_visit: v });
-    if (error && /from_visit/.test(error.message)) ({ error } = await client.from("bus_stops").insert(row));
+    const row = { ...spotOf(official, v), lk_id: v.lk_id ?? null };
+    let { error } = await client.from("bus_stops").insert({ ...row, ...extra(official), from_visit: v });
+    if (error && /from_visit|name|placed/.test(error.message)) ({ error } = await client.from("bus_stops").insert(row));
     if (error) return fail(/bus_stops/.test(error.message) ? "Run supabase/minute-by-minute/103_bus_stops.sql first." : error.message);
   }
   return removeStop(visitId);
@@ -600,12 +601,14 @@ export async function markBusStop(visitId: string): Promise<Result> {
 
 // A spot where you waited for a ride, on its own (no stop there): a bus stop from now on. A stop
 // the phone made there while you waited (within 50 m, under 45 minutes) goes too.
-export async function markBusStopAt(lat: number, lng: number, from?: string, to?: string): Promise<Result> {
+export async function markBusStopAt(lat: number, lng: number, from?: string, to?: string, official: OfficialStop | null = null): Promise<Result> {
   if (![lat, lng].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return fail("That spot is off the map.");
   const client = await mbm();
   const { data: near } = await client.from("bus_stops").select("lat, lng").limit(500);
-  if (!((near ?? []) as { lat: number; lng: number }[]).some((b) => metresApart(b, { lat, lng }) <= 10)) {
-    const { error } = await client.from("bus_stops").insert({ lat, lng });
+  const put = spotOf(official, { lat, lng });
+  if (!((near ?? []) as { lat: number; lng: number }[]).some((b) => metresApart(b, put) <= 10)) {
+    let { error } = await client.from("bus_stops").insert({ ...put, ...extra(official) });
+    if (error && /name|placed/.test(error.message)) ({ error } = await client.from("bus_stops").insert(put));
     if (error) return fail(/bus_stops/.test(error.message) ? "Run supabase/minute-by-minute/103_bus_stops.sql first." : error.message);
   }
   if (from && to && !Number.isNaN(+new Date(from)) && !Number.isNaN(+new Date(to))) {
@@ -674,6 +677,16 @@ export async function nameBusStop(id: string, name: string, found = false, spot:
   }
   refresh();
   return { ok: true };
+}
+
+export type OfficialStop = { lat: number; lng: number; name: string };
+// Google's stop, if it's a real spot within 100 m of where you waited; else where you waited.
+function spotOf(o: OfficialStop | null, at: { lat: number; lng: number }) {
+  return o && [o.lat, o.lng].every(Number.isFinite) && metresApart(o, at) <= 100 ? { lat: o.lat, lng: o.lng } : { lat: at.lat, lng: at.lng };
+}
+function extra(o: OfficialStop | null) {
+  const name = o ? String(o.name ?? "").replace(/\s+/g, " ").trim().slice(0, 80) : "";
+  return name ? { name, placed: true } : {};
 }
 
 function metresApart(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
