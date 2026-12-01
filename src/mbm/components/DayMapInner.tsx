@@ -91,7 +91,7 @@ function DayMapAll({
   busStops?: BusStop[]; // (103) your bus stops: a wait at one is drawn as a dot on the route
   beside?: React.ReactNode; // (the phone's full-screen map of someone's day: its bar's zoom buttons, next to "Whole day")
   walk?: { start: number; end: number; t: number; color: string } | null; // (Reflect) someone walking the route: where they are at time t
-  follow?: { top: number; bottom: number } | null; // (Reflect) the camera goes to what's lit up, clear of what covers the map
+  follow?: { top: number; bottom: number; left?: number } | null; // (Reflect) the camera goes to what's lit up, clear of what covers the map
   dayKey?: string;
   finished?: boolean; // the day's over: once drawn, its routes are saved (034_locked_days.sql)
   locked?: LockedTrip[] | null; // its saved routes: drawn as they are, nothing worked out again
@@ -1716,24 +1716,39 @@ function followSpots(lit: { trip: Set<string>; stops: Set<string> } | null, visi
 // spots changing: for the same thing the camera then only ever widens, if part of it is off the
 // screen, and never zooms back in. It used to fit again every time, so it zoomed in on a route and
 // then back out halfway along it.)
-function Follow({ spots, cover, what }: { spots: Spot[]; cover: { top: number; bottom: number }; what: string }) {
+// (cover.left: something down the left side, Reflect's list: what's shown stays clear of it too.)
+function Follow({ spots, cover, what }: { spots: Spot[]; cover: { top: number; bottom: number; left?: number }; what: string }) {
   const map = useMap();
   const core = useMapsLibrary("core");
   const key = spots.length ? `${spots.length}:${spots[0].lat.toFixed(5)},${spots[0].lng.toFixed(5)}:${spots.at(-1)!.lat.toFixed(5)}` : "";
   const shown = useRef<string | null>(null);
   useEffect(() => {
     if (!map || !core || !spots.length) return;
+    const left = cover.left ?? 0;
+    const h = map.getDiv().clientHeight || 600;
+    const w = map.getDiv().clientWidth || 800;
     if (shown.current === what) {
-      const view = map.getBounds();
-      if (!view || spots.every((s) => view.contains(s))) return;
+      // Still all in the clear part of the map (not under what covers it): left as it is.
+      const c = map.getCenter();
+      const z = map.getZoom();
+      if (!c || z === undefined) return;
+      const cos = Math.cos((c.lat() * Math.PI) / 180);
+      const perPx = (156543.03 * cos) / 2 ** z;
+      const clear = spots.every((s) => {
+        const x = ((s.lng - c.lng()) * 111_320 * cos) / perPx + w / 2;
+        const y = h / 2 - ((s.lat - c.lat()) * 111_320) / perPx;
+        return x >= left + 10 && x <= w - 10 && y >= cover.top + 10 && y <= h - cover.bottom - 10;
+      });
+      if (clear) return;
     }
     shown.current = what;
     // (Never more padding than the map has room for: Google then zooms out to the whole country.)
-    const h = map.getDiv().clientHeight || 600;
     const room = Math.max(0, h - 160);
     const want = cover.top + cover.bottom + 80;
     const k = want > room ? room / want : 1;
-    const pad = { top: Math.round((cover.top + 40) * k), bottom: Math.round((cover.bottom + 40) * k), left: 60, right: 60 };
+    const wideRoom = Math.max(0, w - 200);
+    const kw = left + 100 > wideRoom ? wideRoom / (left + 100) : 1;
+    const pad = { top: Math.round((cover.top + 40) * k), bottom: Math.round((cover.bottom + 40) * k), left: Math.round((left + 40) * kw) || 60, right: 60 };
     const bounds = new core.LatLngBounds();
     for (const s of spots) bounds.extend(s);
     const ne = bounds.getNorthEast();
@@ -1745,7 +1760,11 @@ function Follow({ spots, cover, what }: { spots: Spot[]; cover: { top: number; b
       if (Math.abs((map.getZoom() ?? 17) - 17) > 0.5) map.setZoom(17);
       // (The map's middle sits a little south of it, by half of how much more the bottom is covered.)
       const perPx = (156543.03 * Math.cos((c.lat() * Math.PI) / 180)) / 2 ** 17;
-      map.panTo({ lat: c.lat() - (((cover.bottom - cover.top) / 2) * perPx) / 111_320, lng: c.lng() });
+      // (And a little west of it, by half the width covered on the left: it's in the middle of what's clear.)
+      map.panTo({
+        lat: c.lat() - (((cover.bottom - cover.top) / 2) * perPx) / 111_320,
+        lng: c.lng() - ((left / 2) * perPx) / (111_320 * Math.cos((c.lat() * Math.PI) / 180)),
+      });
       return;
     }
     map.fitBounds(bounds, pad);
@@ -1754,7 +1773,7 @@ function Follow({ spots, cover, what }: { spots: Spot[]; cover: { top: number; b
     });
     return () => once.remove();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when what's shown changes
-  }, [map, core, key, what, cover.top, cover.bottom]);
+  }, [map, core, key, what, cover.top, cover.bottom, cover.left]);
   return null;
 }
 

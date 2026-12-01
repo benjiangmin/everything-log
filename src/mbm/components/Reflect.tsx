@@ -256,7 +256,10 @@ function Player({ day, today, title, name, prev, next }: { day: Day; today: bool
     if (stage !== "play" || !scene || (!scene.moving && scene.kind !== "gap")) return null;
     return { start: scene.start, end: scene.end, t: scene.start + step * (scene.end - scene.start), color: scene.moving ? scene.color : "#7f5539" };
   }, [stage, scene, step]);
-  const follow = useMemo(() => ({ top: 84, bottom: 300 }), []);
+  // (Wide screens: your day so far down the left (320 px + the gap), so the camera keeps what's
+  // playing to the right of it, never under it.)
+  const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia("(min-width: 1024px)").matches, () => false);
+  const follow = useMemo(() => ({ top: 84, bottom: 300, left: wide ? 356 : 0 }), [wide]);
   const empty = day.visits.length === 0 && day.points.length === 0;
   const glow = stage === "play" && scene ? scene.color : stage === "outro" ? "#1d140f" : "#7f5539";
 
@@ -829,4 +832,10 @@ function Chevron({ left = false }: { left?: boolean }) {
       <path d={left ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7"} />
     </svg>
   );
+}
+
+function subscribeWide(on: () => void) {
+  const m = window.matchMedia("(min-width: 1024px)");
+  m.addEventListener("change", on);
+  return () => m.removeEventListener("change", on);
 }
