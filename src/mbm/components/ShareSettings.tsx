@@ -6,7 +6,7 @@ import { saveBanner } from "@/app/mbm/actions";
 import { useRouter } from "next/navigation";
 import FriendProfile from "./FriendProfile";
 import Select from "./Select";
-import { addPinnedStat, pinDay, removePinnedStat, setShare, setUsername, type Profile, type Share, type StatKind, type StatSpan } from "@/app/mbm/social/actions";
+import { addPinnedStat, pinDay, removePinnedStat, updatePinnedStat, setShare, setUsername, type Profile, type Share, type StatKind, type StatSpan } from "@/app/mbm/social/actions";
 import { SPAN_TEXT, statText } from "./PinnedStatCards";
 
 // Settings → What others see: your username, then who sees what, in groups (your day, your map),
@@ -353,6 +353,8 @@ function PinBuilder({
   const [kind, setKind] = useState<StatKind>("job");
   const [ref, setRef] = useState("");
   const [span, setSpan] = useState<StatSpan>("week");
+  const [editing, setEditing] = useState<string | null>(null); // (a pinned stat being changed)
+  const editor = useRef<HTMLDivElement>(null);
   const list = kind === "job" ? options.jobs : kind === "category" ? options.categories : options.places;
   const full = pinned.length >= 6;
   return (
@@ -362,13 +364,38 @@ function PinBuilder({
           {pinned.map((s) => {
             const t = statText(s);
             const k = STAT_KINDS.find((x) => x.id === s.kind)!;
-            return <Item key={s.id} icon={k.icon()} color={s.color ?? "#4b7f76"} title={t.title} detail={`${k.label}, ${SPAN_TEXT[s.span]}`} onRemove={() => run(() => removePinnedStat(s.id))} disabled={pending} />;
+            return (
+              <Item
+                key={s.id}
+                icon={k.icon()}
+                color={s.color ?? "#4b7f76"}
+                title={t.title}
+                detail={`${k.label}, ${SPAN_TEXT[s.span]}`}
+                editing={editing === s.id}
+                onEdit={() => {
+                  setEditing(s.id);
+                  setKind(s.kind);
+                  setRef(s.ref);
+                  setSpan(s.span);
+                  editor.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+                }}
+                onRemove={() => {
+                  if (editing === s.id) setEditing(null);
+                  run(() => removePinnedStat(s.id));
+                }}
+                disabled={pending}
+              />
+            );
           })}
         </ItemList>
       </Section>
-      <Section icon={<PlusIcon />} title="Pin a stat" note={full ? "That's 6, the most. Unpin one to add another." : "What to count, which one, and over what time."}>
-        {!full && (
-          <div className="grid gap-4">
+      <Section
+        icon={editing ? <EditIcon /> : <PlusIcon />}
+        title={editing ? "Change this stat" : "Pin a stat"}
+        note={editing ? "Pick what it counts, which one, and over what time, then save." : full ? "That's 6, the most. Unpin one to add another." : "What to count, which one, and over what time."}
+      >
+        {(!full || editing) && (
+          <div ref={editor} className="grid gap-4">
             <div role="radiogroup" aria-label="What kind" className="grid grid-cols-2 gap-2">
               {STAT_KINDS.map((k) => (
                 <button
@@ -394,20 +421,37 @@ function PinBuilder({
               options={[{ value: "", label: kind === "job" ? "Pick a job" : kind === "category" ? "Pick a category" : "Pick a place" }, ...list.map((o) => ({ value: o.id, label: o.name }))]}
             />
             <Buttons label="Time frame" options={STAT_SPANS} value={span} onPick={setSpan} />
-            <button
-              type="button"
-              disabled={pending || !ref}
-              onClick={() =>
-                run(async () => {
-                  const res = await addPinnedStat(kind, ref, span);
-                  if (res.ok) setRef("");
-                  return res;
-                })
-              }
-              className="justify-self-start rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink disabled:opacity-40"
-            >
-              Pin it
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={pending || !ref}
+                onClick={() =>
+                  run(async () => {
+                    const res = editing ? await updatePinnedStat(editing, kind, ref, span) : await addPinnedStat(kind, ref, span);
+                    if (res.ok) {
+                      setRef("");
+                      setEditing(null);
+                    }
+                    return res;
+                  })
+                }
+                className="rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink disabled:opacity-40"
+              >
+                {editing ? "Save" : "Pin it"}
+              </button>
+              {editing && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditing(null);
+                    setRef("");
+                  }}
+                  className="rounded-full px-5 py-2.5 text-sm font-semibold text-muted ring-1 ring-line hover:bg-surface hover:text-ink"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
           </div>
         )}
       </Section>
@@ -441,9 +485,27 @@ function ItemList({ empty, children }: { empty: string; children: ReactNode[] })
   );
 }
 
-function Item({ icon, color, title, detail, onRemove, disabled }: { icon: ReactNode; color?: string; title: string; detail: string; onRemove: () => void; disabled: boolean }) {
+function Item({
+  icon,
+  color,
+  title,
+  detail,
+  onRemove,
+  onEdit,
+  editing = false,
+  disabled,
+}: {
+  icon: ReactNode;
+  color?: string;
+  title: string;
+  detail: string;
+  onRemove: () => void;
+  onEdit?: () => void;
+  editing?: boolean;
+  disabled: boolean;
+}) {
   return (
-    <li className="flex items-center gap-3 px-4 py-3">
+    <li className={`flex items-center gap-3 px-4 py-3 transition-colors ${editing ? "bg-surface/70" : ""}`}>
       <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-surface" style={color ? { color } : undefined}>
         {icon}
       </span>
@@ -451,6 +513,11 @@ function Item({ icon, color, title, detail, onRemove, disabled }: { icon: ReactN
         <span className="block truncate font-semibold">{title}</span>
         <span className="block truncate text-sm text-muted">{detail}</span>
       </span>
+      {onEdit && (
+        <button type="button" disabled={disabled || editing} onClick={onEdit} className="rounded-full px-3 py-1.5 text-sm font-semibold text-muted transition-colors hover:bg-surface hover:text-ink disabled:opacity-40">
+          {editing ? "Editing" : "Edit"}
+        </button>
+      )}
       <button type="button" disabled={disabled} onClick={onRemove} className="rounded-full px-3 py-1.5 text-sm font-semibold text-muted transition-colors hover:bg-surface hover:text-ink disabled:opacity-40">
         Unpin
       </button>
@@ -505,6 +572,7 @@ const icon = (d: ReactNode) => (
   </svg>
 );
 const AtIcon = () => icon(<><circle cx="12" cy="12" r="4" /><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" /></>);
+const EditIcon = () => icon(<><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="m13.5 6.5 4 4" /></>);
 const PlusIcon = () => icon(<><path d="M12 5v14M5 12h14" /></>);
 const StatIcon = () => icon(<><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>);
 const ClockIcon = () => icon(<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>);

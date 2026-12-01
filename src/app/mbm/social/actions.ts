@@ -218,6 +218,15 @@ export async function addPinnedStat(kind: StatKind, ref: string, span: StatSpan)
   return { ok: true };
 }
 
+// A pinned stat changed: what it counts, which one, or over what time (it keeps its place).
+export async function updatePinnedStat(id: string, kind: StatKind, ref: string, span: StatSpan): Promise<Done> {
+  if (!isId(id) || !KINDS.includes(kind) || !SPANS.includes(span) || !isId(ref)) return { ok: false, message: "Pick what to show." };
+  const { error } = await (await mbm()).from("profile_stats").update({ kind, ref, span }).eq("id", id);
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/mbm/social", "layout");
+  return { ok: true };
+}
+
 export async function removePinnedStat(id: string): Promise<Done> {
   if (!isId(id)) return { ok: false, message: "Not found." };
   const { error } = await (await mbm()).from("profile_stats").delete().eq("id", id);
