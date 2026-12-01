@@ -7,6 +7,7 @@ import { readDark, readDarkServer, subscribeDark } from "@/components/ui/theme";
 import { useMapLook, useRouteColor } from "@/mbm/mapLook";
 import { paintOf, type Paint } from "@/mbm/mapLooks";
 import type { PlaceStat, Range } from "@/mbm/stats";
+import { PLACES_COOKIE, type PlacePrefs } from "@/mbm/placePrefs";
 import { groundFor, KEY, stylesFor } from "./mapBits";
 import { VIEW_COLOR } from "./StatsNav";
 
@@ -29,25 +30,6 @@ const ORDERS = [
   { id: "most", label: "Most" },
   { id: "least", label: "Least" },
 ] as const;
-// Where you left off (its span, and Show / Sort by / Order), in a cookie so the page opens that
-// way straight from the server, on this browser.
-export const PLACES_COOKIE = "mbm-places";
-export type PlacePrefs = { range?: Range; show?: "named" | "unnamed" | "all"; sort?: Sort; order?: "most" | "least" };
-export function readPlacePrefs(raw: string | undefined): PlacePrefs | null {
-  if (!raw) return null;
-  try {
-    const v = JSON.parse(decodeURIComponent(raw)) as Record<string, unknown>;
-    const pick = <T extends string>(x: unknown, ok: readonly T[]) => (ok.includes(x as T) ? (x as T) : undefined);
-    return {
-      range: pick(v.range, ["day", "week", "month", "year"] as const),
-      show: pick(v.show, ["named", "unnamed", "all"] as const),
-      sort: pick(v.sort, ["visits", "time", "recent"] as const),
-      order: pick(v.order, ["most", "least"] as const),
-    };
-  } catch {
-    return null;
-  }
-}
 function savePlacePrefs(p: PlacePrefs) {
   document.cookie = `${PLACES_COOKIE}=${encodeURIComponent(JSON.stringify(p))}; path=/; max-age=31536000; samesite=lax`;
 }
