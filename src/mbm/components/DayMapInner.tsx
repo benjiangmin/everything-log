@@ -130,6 +130,7 @@ function DayMapAll({
   const mine = useMapLook();
   const look = useContext(LookFrom) ?? mine;
   const ground = groundFor(look, dark);
+  const paintHere = useContext(PaintOf); // (The Benjamin Special: streets in close in your route's color)
   // Covered in the map's own color until its pictures have loaded (then the cover fades): a new
   // map (another day) never flashes white, at night especially.
   const [painted, setPainted] = useState(false);
@@ -342,7 +343,7 @@ function DayMapAll({
     {all.length > 0 && !follow && refitFrom === undefined && <WholeDay bottom={bottomCover} onClick={() => setRefit((n) => n + 1)} beside={beside} />}
     <APIProvider apiKey={KEY}>
       <Map
-        styles={stylesFor(zoom, dark, look)}
+        styles={stylesFor(zoom, dark, look, paintHere.route)}
         backgroundColor={ground}
         onTilesLoaded={() => setPainted(true)}
         onZoomChanged={(e) => setZoom(e.detail.zoom)}

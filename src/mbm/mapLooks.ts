@@ -1,10 +1,11 @@
 // The map's looks and route colors (Settings → Display; the styles are in components/mapBits).
 // Plain, so the server can check a saved one too.
-export type MapLook = "clean" | "poster" | "pedromap" | "outlined" | "lightblue" | "google";
+export type MapLook = "clean" | "poster" | "pedromap" | "benjamin" | "outlined" | "lightblue" | "google";
 export const MAP_LOOKS: { look: MapLook; label: string; title: string }[] = [
   { look: "clean", label: "Clean", title: "Flat and quiet, like a ride app" },
   { look: "poster", label: "Poster", title: "Shapes only, in the site's colors" },
   { look: "pedromap", label: "Pedromap", title: "Grey, black roads, deep blue water" },
+  { look: "benjamin", label: "The Benjamin Special", title: "Pedromap, softer: grey roads; in close, buildings outlined and streets in your route's color" },
   { look: "outlined", label: "Outlined", title: "White, every building drawn in black" },
   { look: "lightblue", label: "Light blue water", title: "Grey land, white streets, bright water" },
   { look: "google", label: "Google", title: "Google's own colors" },

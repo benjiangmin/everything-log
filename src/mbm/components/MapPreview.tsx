@@ -33,7 +33,7 @@ export default function MapPreview({ route, buildings }: { route: Spot[]; buildi
             <div className="h-56 overflow-hidden rounded-card ring-1 ring-line" style={{ background: ground }}>
               <Map
                 key={`${look}-${dark}`}
-                styles={stylesFor(v.zoom, dark, look)}
+                styles={stylesFor(v.zoom, dark, look, paint.route)}
                 backgroundColor={ground}
                 defaultCenter={center}
                 defaultZoom={v.zoom}

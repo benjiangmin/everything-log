@@ -63,6 +63,7 @@ const GROUNDS: Record<MapLook, { day: string; night: string }> = {
   // (Pedromap hides the land itself, so what's behind the map shows through: on Snazzy Maps,
   // Google's own light grey. Dark here, the whole map was dark.)
   pedromap: { day: "#e5e3df", night: "#e5e3df" },
+  benjamin: { day: "#e5e3df", night: "#262524" },
   outlined: { day: "#fbfbfb", night: "#fbfbfb" },
   lightblue: { day: "#ececec", night: "#ececec" },
   google: { day: "#f3efe8", night: "#24211f" },
@@ -205,8 +206,54 @@ const PEDRO_NAMES = (names: google.maps.MapTypeStyle[]): google.maps.MapTypeStyl
   { featureType: "road", elementType: "labels.text.stroke", stylers: [{ visibility: "on" }, { color: "#e5e3df" }, { weight: 3 }] },
 ];
 
+// The Benjamin Special: Pedromap, softer. Zoomed out, grey roads (not near-black) on its light
+// grey. In close (street level), every building outlined in dark grey and the streets washed in
+// your route's color: blue routes, bluish streets; orange, orangey. By night the same, dark.
+const mix = (a: string, b: string, t: number) => {
+  const n = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [x, y] = [n(a), n(b)];
+  return "#" + x.map((v, i) => Math.round(v * (1 - t) + y[i] * t).toString(16).padStart(2, "0")).join("");
+};
+const benjaminLook = (tint: string, dark: boolean, tier: 0 | 1 | 2): google.maps.MapTypeStyle[] => {
+  const ground = GROUNDS.benjamin[dark ? "night" : "day"];
+  const near = tier === 2;
+  const grey = dark ? ["#454240", "#4d4a47", "#56524e"] : ["#bdbab5", "#b2afaa", "#a8a5a0"];
+  // (In close: the route color, mostly washed out into the ground, a little stronger for bigger streets.)
+  const tinted = dark ? [mix(tint, ground, 0.62), mix(tint, ground, 0.55), mix(tint, ground, 0.48)] : [mix(tint, "#ffffff", 0.72), mix(tint, "#ffffff", 0.64), mix(tint, "#ffffff", 0.56)];
+  const [local, arterial, highway] = near ? tinted : grey;
+  const text = dark ? "#a39e97" : "#6b6863";
+  return [
+    { elementType: "labels", stylers: [{ visibility: "off" }] },
+    { featureType: "administrative", stylers: [{ visibility: "off" }] },
+    { featureType: "poi", stylers: [{ visibility: "off" }] },
+    { featureType: "transit", stylers: [{ visibility: "off" }] },
+    { featureType: "landscape", elementType: "geometry", stylers: [{ color: ground }] },
+    { featureType: "landscape.man_made", elementType: "geometry.fill", stylers: [{ color: ground }] },
+    {
+      featureType: "landscape.man_made",
+      elementType: "geometry.stroke",
+      stylers: near ? [{ visibility: "on" }, { color: dark ? "#8f8a84" : "#5e5b57" }, { weight: 1 }] : [{ visibility: "off" }],
+    },
+    { featureType: "road", elementType: "geometry.stroke", stylers: [{ visibility: "off" }] },
+    { featureType: "road.local", elementType: "geometry.fill", stylers: [{ color: local }] },
+    { featureType: "road.arterial", elementType: "geometry.fill", stylers: [{ color: arterial }] },
+    { featureType: "road.highway", elementType: "geometry.fill", stylers: [{ color: highway }] },
+    { featureType: "water", elementType: "geometry", stylers: dark ? [{ color: "#0c1a20" }] : [{ color: "#0f252e" }, { lightness: 17 }] },
+    ...(tier >= 1 ? NAMES_BIG : []),
+    ...(near ? NAMES_ALL : []),
+    { featureType: "road", elementType: "labels.text.fill", stylers: [{ color: text }] },
+    { featureType: "road", elementType: "labels.text.stroke", stylers: [{ visibility: "on" }, { color: ground }, { weight: 3 }] },
+  ];
+};
+const BENJAMIN = new globalThis.Map<string, google.maps.MapTypeStyle[]>();
+const benjaminFor = (tint: string, dark: boolean, tier: 0 | 1 | 2) => {
+  const key = `${tint}|${dark}|${tier}`;
+  if (!BENJAMIN.has(key)) BENJAMIN.set(key, benjaminLook(/^#[0-9a-f]{6}$/i.test(tint) ? tint : "#7f5539", dark, tier));
+  return BENJAMIN.get(key)!;
+};
+
 // (Built once: the same arrays each time, so the map isn't restyled on every render.)
-const BY_ZOOM: Record<MapLook, { day: google.maps.MapTypeStyle[][]; night: google.maps.MapTypeStyle[][] }> = {
+const BY_ZOOM: Record<Exclude<MapLook, "benjamin">, { day: google.maps.MapTypeStyle[][]; night: google.maps.MapTypeStyle[][] }> = {
   clean: { day: [FAR, MID, NEAR].map((s) => [...CLEAN_DAY, ...s]), night: [FAR, MID, NEAR].map((s) => [...CLEAN_NIGHT, ...s]) },
   google: { day: [FAR, MID, NEAR], night: [FAR, MID, NEAR].map((s) => [...GOOGLE_NIGHT, ...s]) },
   poster: {
@@ -226,8 +273,12 @@ const BY_ZOOM: Record<MapLook, { day: google.maps.MapTypeStyle[][]; night: googl
     return { day: z, night: z };
   })(),
 };
-export const stylesFor = (zoom: number, dark = false, look: MapLook = "clean") =>
-  BY_ZOOM[look][dark ? "night" : "day"][zoom < 16 ? 0 : zoom < 18 ? 1 : 2];
+// (tint: your route color, for The Benjamin Special's streets in close. It switches at street
+// level, 17, a step before the others' names do.)
+export const stylesFor = (zoom: number, dark = false, look: MapLook = "clean", tint = "#7f5539") =>
+  look === "benjamin"
+    ? benjaminFor(tint, dark, zoom < 16 ? 0 : zoom < 17 ? 1 : 2)
+    : BY_ZOOM[look][dark ? "night" : "day"][zoom < 16 ? 0 : zoom < 18 ? 1 : 2];
 
 // A bit of the page pinned to a spot on the map (its bottom-middle sits on the spot). `passive`:
 // just a picture (like the you-are-here dot): the pointer goes straight through to the map, so
