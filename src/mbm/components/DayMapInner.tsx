@@ -925,7 +925,7 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
         // replaces whatever was saved for it since.
         const before = keptPieceBefore(key);
         if (before?.path) {
-          setBetter((m) => ({ ...m, [key]: before.path! }));
+          setBetter((m) => ({ ...m, [key]: noOvershoot(before.path!, p) }));
           if (before.guess) setGuessed((g) => new Set(g).add(key));
           keepPiece(key, before.path, before.guess);
           void io.saveDrawing({ key: dk, path: before.path, guess: before.guess, fromId: t.fromId, toId: t.toId, dots: p.dots?.length ?? 0, spread: spreadOf(p.dots), replace: true })
@@ -936,7 +936,7 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
         }
         const saved = savedP ? (await savedP)[dk] : undefined;
         if (saved && saved.path.length >= 2) {
-          setBetter((m) => ({ ...m, [key]: saved.path }));
+          setBetter((m) => ({ ...m, [key]: noOvershoot(saved.path, p) }));
           if (saved.guess) setGuessed((g) => new Set(g).add(key));
           keepPiece(key, saved.path, saved.guess);
           setDoneKeys((d) => new Set(d).add(key));
@@ -948,7 +948,7 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
         if (local) {
           // (Worked out in this browser before 061: saved for everywhere else too.)
           if (local.path) {
-            setBetter((m) => ({ ...m, [key]: local.path! }));
+            setBetter((m) => ({ ...m, [key]: noOvershoot(local.path!, p) }));
             if (local.guess) setGuessed((g) => new Set(g).add(key));
             keepPiece(key, local.path, local.guess);
           }
@@ -1053,7 +1053,7 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
           const found = remembered ?? (await gapRoute(t, i, a, b));
           path = found ? [a, ...found, b] : null;
         }
-        if (path && path.length >= 2) setBetter((m) => ({ ...m, [key]: path! }));
+        if (path && path.length >= 2) setBetter((m) => ({ ...m, [key]: noOvershoot(path!, p) }));
         // The matching server was busy or unreachable: your raw dots are shown for now, but not
         // kept as this trip's line (on Nov 30 a busy moment saved the wobbly dots for good, right
         // after a redraw). Asked again in a minute.
@@ -1208,6 +1208,39 @@ function arriveOnce(path: Spot[]): Spot[] {
   };
   if (path.length < 3) return path;
   return cut(cut(path).reverse()).reverse();
+}
+
+// Into a building the way your dots went in, not round it: the matched sidewalk sometimes runs on
+// past where you turned in (Dec 1: you went in on the right side, but the line carried on down
+// the sidewalk, round the bottom of the building, and back up inside it to the stop, a zigzag).
+// When the line passes within 20 m of your last dot and then goes a long way round to the
+// building, it turns in there instead, straight to the wall. Same at the start, with your first
+// dot. (Shown this way for lines already saved too: it only cuts, never adds a way.)
+function noOvershoot(path: Spot[], p: Piece): Spot[] {
+  const d = p.dots;
+  if (!d?.length || path.length < 4) return path;
+  const cut = (line: Spot[], dot: Spot) => {
+    const end = line[line.length - 1];
+    const k = Math.cos((dot.lat * Math.PI) / 180);
+    let best: { j: number; q: Spot; m: number } | null = null;
+    for (let j = 0; j + 2 < line.length; j++) {
+      const a = line[j], b = line[j + 1];
+      const ax = (a.lng - dot.lng) * k, ay = a.lat - dot.lat, bx = (b.lng - dot.lng) * k, by = b.lat - dot.lat;
+      const len = (bx - ax) ** 2 + (by - ay) ** 2;
+      const u = len ? Math.max(0, Math.min(1, -(ax * (bx - ax) + ay * (by - ay)) / len)) : 0;
+      const q = { lat: a.lat + u * (b.lat - a.lat), lng: a.lng + u * (b.lng - a.lng) };
+      const m = metres(q, dot);
+      if (!best || m < best.m) best = { j, q, m };
+    }
+    if (!best || best.m > 20) return line;
+    let rest = metres(best.q, line[best.j + 1]);
+    for (let i = best.j + 1; i + 1 < line.length; i++) rest += metres(line[i], line[i + 1]);
+    return rest > metres(best.q, end) * 1.5 + 15 ? [...line.slice(0, best.j + 1), best.q, end] : line;
+  };
+  let out = path;
+  if (p.ends?.to) out = cut(out, d[d.length - 1]);
+  if (p.ends?.from) out = cut([...out].reverse(), d[0]).reverse();
+  return out;
 }
 
 function tidyEnds(path: Spot[]): Spot[] {
