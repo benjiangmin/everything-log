@@ -71,8 +71,8 @@ export default function MbmTopBar({
                 }`}
               >
                 {t.label}
-                {t.href === "/social" && socialNew && !active("/social") && <span aria-label="Something new" className={`${NEWS_DOT} -mt-2 ml-1 align-top`} />}
-                {t.href === "/stats" && goalsShort && <span aria-label="A goal isn't reached yet" title="A goal isn't reached yet" className={`${NEWS_DOT} -mt-2 ml-1 align-top`} />}
+                {t.href === "/social" && socialNew && !active("/social") && <span aria-label="Something new" className={`${NEWS_DOT} relative -top-px ml-1.5 align-middle`} />}
+                {t.href === "/stats" && goalsShort && <span aria-label="A goal isn't reached yet" title="A goal isn't reached yet" className={`${NEWS_DOT} relative -top-px ml-1.5 align-middle`} />}
               </Link>
             ))}
             <ReflectTab active={active("/reflect")} />
