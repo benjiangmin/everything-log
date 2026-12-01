@@ -5,7 +5,7 @@ import { readDark, readDarkServer, subscribeDark } from "@/components/ui/theme";
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import { APIProvider, InfoWindow, Map, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
 import { useRouter } from "next/navigation";
-import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutline, moveStop, myPlaces, pastDrawings, rememberedRoute, removeStop, markBusStop, unmarkBusStop, nameBusStop, reportRoute, saveDrawing, savedDrawings, trustedRoutes, saveBlock, setPlaceOutline, setStopOutline, setStopPlace, trailCells, type PlaceLite, type PlacePick } from "@/app/mbm/actions";
+import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutline, moveStop, myPlaces, pastDrawings, rememberedRoute, removeStop, markBusStop, markBusStopAt, unmarkBusStop, nameBusStop, reportRoute, saveDrawing, savedDrawings, trustedRoutes, saveBlock, setPlaceOutline, setStopOutline, setStopPlace, trailCells, type PlaceLite, type PlacePick } from "@/app/mbm/actions";
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
 // Which version of the path engine drew a route (saved with "Route looks wrong" reports).
@@ -135,6 +135,7 @@ function DayMapAll({
   // What the pointer is on: trips under it (several, where paths overlap) or a stop.
   const [pointed, setPointed] = useState<{ trips: string[]; stops: string[]; guesses?: string[]; waits?: Span[]; busName?: string | null; x: number; y: number; cover?: number; under?: number; gap?: number } | null>(null);
   const [openBus, setOpenBus] = useState<BusWait | null>(null);
+  const [openWait, setOpenWait] = useState<RideWait | null>(null);
   // (103) Waiting at one of your bus stops this day: each time your dots stayed by it (35 m) a
   // minute or more. Not a stop: a dot on the route, in your route's color.
   const busWaits = useMemo(() => waitsAt(busStops, points), [busStops, points]);
@@ -169,6 +170,21 @@ function DayMapAll({
   const trips: Trip[] = useMemo(
     () => throughBus(toStops(lockedNow ? reattach(lockedNow as unknown as Trip[], visits) : filled.trips, visits), busWaits),
     [lockedNow, filled.trips, visits, busWaits],
+  );
+  // Waiting for a ride somewhere that isn't one of your bus stops (yet): a small ring on the route,
+  // with "Make this a bus stop" tucked in its •••. (Dec 1: 4½ minutes at the stop by Memorial
+  // Union, folded into the Commute, with nothing on the map to say so.)
+  const someoneElse = useContext(Others);
+  const rideWaits = useMemo<RideWait[]>(
+    () =>
+      someoneElse
+        ? []
+        : trips.flatMap((t) =>
+            (t.waits ?? [])
+              .filter((w) => w.end - w.start >= 60_000 && !busStops.some((b) => metres(b, w.at) <= 40))
+              .map((w) => ({ key: `${t.key}:${w.start}`, at: w.at, start: w.start, end: w.end })),
+          ),
+    [trips, busStops, someoneElse],
   );
   // A finished day, all drawn: save its routes, so it's never redrawn differently later.
   const saved = useRef(false);
@@ -450,6 +466,25 @@ function DayMapAll({
             </HtmlMarker>
           );
         })}
+        {rideWaits.map((w) => (
+          <HtmlMarker key={w.key} position={w.at} zIndex={1}>
+            <WaitRing
+              dim={dimming && pointed?.waits?.[0] !== w}
+              onClick={() => {
+                if (gestures === "none" || viewOnly) return;
+                point(null);
+                setOpenWait(w);
+              }}
+              onEnter={(el) => gestures !== "none" && openWait?.key !== w.key && point({ trips: [], stops: [], waits: [w], busName: "Waited for a ride", ...overStop(el) })}
+              onLeave={() => point(null)}
+            />
+          </HtmlMarker>
+        ))}
+        {openWait && (
+          <InfoWindow position={openWait.at} pixelOffset={[0, -8]} onCloseClick={() => setOpenWait(null)} headerDisabled>
+            <WaitBox wait={openWait} tz={tz} onDone={() => setOpenWait(null)} />
+          </InfoWindow>
+        )}
         <BusNamer waits={busWaits} onName={(id, name) => setBusNames((n) => ({ ...n, [id]: name }))} />
         {busWaits.map((w) => (
           <HtmlMarker key={w.stop.id} position={{ lat: w.stop.lat, lng: w.stop.lng }} zIndex={2}>
@@ -2154,6 +2189,61 @@ function toSegment(p: Spot, a: Spot, b: Spot): number {
   const len = (bx - ax) ** 2 + (by - ay) ** 2;
   const u = len ? Math.max(0, Math.min(1, -(ax * (bx - ax) + ay * (by - ay)) / len)) : 0;
   return metres(p, { lat: p.lat + ay + u * (by - ay), lng: p.lng + (ax + u * (bx - ax)) / k });
+}
+
+type RideWait = Span & { key: string; at: Spot };
+
+// A wait for a ride that isn't one of your bus stops: a small ring in your route's color, centred
+// on the route. (Quiet: most aren't worth anything.)
+function WaitRing({ dim, onClick, onEnter, onLeave }: { dim: boolean; onClick: () => void; onEnter: (el: HTMLElement) => void; onLeave: () => void }) {
+  const paint = useContext(PaintOf);
+  return (
+    <span className="block translate-y-1/2">
+      <button
+        type="button"
+        aria-label="Waited for a ride here"
+        onClick={onClick}
+        onMouseEnter={(e) => onEnter(e.currentTarget)}
+        onMouseLeave={onLeave}
+        className={`grid cursor-pointer place-items-center p-1 transition-opacity duration-150 ${dim ? "opacity-35" : ""}`}
+      >
+        <span className="block size-2.5 rounded-full border-2 bg-[#faf6f0]" style={{ borderColor: paint.route }} />
+      </button>
+    </span>
+  );
+}
+
+function WaitBox({ wait, tz, onDone }: { wait: RideWait; tz: string; onDone: () => void }) {
+  const [menu, setMenu] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [pending, run] = useTransition();
+  return (
+    <div className="flex w-60 flex-col gap-1 p-1 pr-4 font-sans">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-[#2b1c14]">Waited for a ride</p>
+        <MoreMenu open={menu} setOpen={setMenu}>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() =>
+              run(async () => {
+                const res = await markBusStopAt(wait.at.lat, wait.at.lng);
+                if (res.ok) onDone();
+                else setMessage(res.message);
+              })
+            }
+            className="block w-full whitespace-nowrap rounded-[8px] px-2.5 py-1.5 text-left text-sm text-[#2b1c14] hover:bg-[#f0e7db]"
+          >
+            {pending ? "Saving…" : "Make this a bus stop"}
+          </button>
+        </MoreMenu>
+      </div>
+      <p className="text-xs text-[#86705f]">
+        {clock(new Date(wait.start), tz)} – {clock(new Date(wait.end), tz)} · {span(wait.end - wait.start)}
+      </p>
+      {message && <p className="text-xs text-[#a3473a]">{message}</p>}
+    </div>
+  );
 }
 
 function BusStopBox({ wait, name, tz, onRename, onDone }: { wait: BusWait; name: string | null; tz: string; onRename: (name: string) => void; onDone: () => void }) {

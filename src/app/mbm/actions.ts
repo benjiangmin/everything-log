@@ -593,6 +593,18 @@ export async function markBusStop(visitId: string): Promise<Result> {
   return removeStop(visitId);
 }
 
+// A spot where you waited for a ride, on its own (no stop there): a bus stop from now on.
+export async function markBusStopAt(lat: number, lng: number): Promise<Result> {
+  if (![lat, lng].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return fail("That spot is off the map.");
+  const client = await mbm();
+  const { data: near } = await client.from("bus_stops").select("lat, lng").limit(500);
+  if (((near ?? []) as { lat: number; lng: number }[]).some((b) => metresApart(b, { lat, lng }) <= 30)) return { ok: true };
+  const { error } = await client.from("bus_stops").insert({ lat, lng });
+  if (error) return fail(/bus_stops/.test(error.message) ? "Run supabase/minute-by-minute/103_bus_stops.sql first." : error.message);
+  refresh();
+  return { ok: true };
+}
+
 // Not a bus stop after all: forgotten. (The stop it was marked from comes back the next time the
 // phone sends that day, if it still does: the last day or so.)
 export async function unmarkBusStop(id: string): Promise<Result> {
