@@ -29,6 +29,29 @@ const ORDERS = [
   { id: "most", label: "Most" },
   { id: "least", label: "Least" },
 ] as const;
+// Where you left off (its span, and Show / Sort by / Order), in a cookie so the page opens that
+// way straight from the server, on this browser.
+export const PLACES_COOKIE = "mbm-places";
+export type PlacePrefs = { range?: Range; show?: "named" | "unnamed" | "all"; sort?: Sort; order?: "most" | "least" };
+export function readPlacePrefs(raw: string | undefined): PlacePrefs | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(decodeURIComponent(raw)) as Record<string, unknown>;
+    const pick = <T extends string>(x: unknown, ok: readonly T[]) => (ok.includes(x as T) ? (x as T) : undefined);
+    return {
+      range: pick(v.range, ["day", "week", "month", "year"] as const),
+      show: pick(v.show, ["named", "unnamed", "all"] as const),
+      sort: pick(v.sort, ["visits", "time", "recent"] as const),
+      order: pick(v.order, ["most", "least"] as const),
+    };
+  } catch {
+    return null;
+  }
+}
+function savePlacePrefs(p: PlacePrefs) {
+  document.cookie = `${PLACES_COOKIE}=${encodeURIComponent(JSON.stringify(p))}; path=/; max-age=31536000; samesite=lax`;
+}
+
 const FIRST = 5;
 const MORE = 6;
 
@@ -42,10 +65,11 @@ const hm = (seconds: number) => {
 const when = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 const SPAN: Record<Range, string> = { day: "today", week: "this week", month: "this month", year: "this year" };
 
-export default function PlaceStatsView({ places, range, isNow }: { places: PlaceStat[]; range: Range; isNow: boolean }) {
-  const [sort, setSort] = useState<Sort>("visits");
-  const [order, setOrder] = useState<"most" | "least">("most");
-  const [show, setShow] = useState<"named" | "unnamed" | "all">("named");
+export default function PlaceStatsView({ places, range, isNow, saved = null }: { places: PlaceStat[]; range: Range; isNow: boolean; saved?: PlacePrefs | null }) {
+  const [sort, setSort] = useState<Sort>(saved?.sort ?? "visits");
+  const [order, setOrder] = useState<"most" | "least">(saved?.order ?? "most");
+  const [show, setShow] = useState<"named" | "unnamed" | "all">(saved?.show ?? "named");
+  useEffect(() => savePlacePrefs({ range, show, sort, order }), [range, show, sort, order]);
   const [q, setQ] = useState("");
   const [shown, setShown] = useState(FIRST);
   const query = q.trim().toLowerCase();

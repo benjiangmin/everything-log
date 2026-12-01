@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import Loading from "@/mbm/components/Loading";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { mbmTz } from "@/mbm/data";
 import { mbmReady, mbmUser } from "@/mbm/supabase";
 import { isDayKey } from "@/mbm/time";
@@ -12,7 +13,7 @@ import ReflectButton from "@/mbm/components/ReflectButton";
 import { iconsFor } from "@/mbm/appIcons";
 import { RANGE_COLOR } from "@/mbm/components/RangeRail";
 import StatsNav, { VIEW_COLOR, type StatsViewKind } from "@/mbm/components/StatsNav";
-import PlaceStatsView from "@/mbm/components/PlaceStatsView";
+import PlaceStatsView, { PLACES_COOKIE, readPlacePrefs } from "@/mbm/components/PlaceStatsView";
 import { DAY_DUE_HOUR, WEEK_DUE_DAY } from "@/mbm/goals";
 import JumpTo from "@/mbm/components/JumpTo";
 import NoPhoneHint from "@/mbm/components/NoPhoneHint";
@@ -28,7 +29,7 @@ export default function MbmStatsPage(props: PageProps<"/mbm/stats">) {
         {props.searchParams.then((sp) => (
           <StatsFor
             view={sp.view === "jobs" || sp.view === "places" ? sp.view : "time"}
-            range={isRange(sp.range) ? sp.range : sp.view === "places" ? "month" : "day"}
+            range={isRange(sp.range) ? sp.range : null}
             day={typeof sp.day === "string" ? sp.day : undefined}
             q={typeof sp.q === "string" ? sp.q.slice(0, 60) : ""}
           />
@@ -41,8 +42,11 @@ export default function MbmStatsPage(props: PageProps<"/mbm/stats">) {
 const href = (range: Range, day?: string, view: StatsViewKind = "time") =>
   view === "jobs" ? "/stats?view=jobs" : `/stats?${view === "places" ? "view=places&" : ""}range=${range}${day ? `&day=${day}` : ""}`;
 
-async function StatsFor({ view, range, day: asked, q }: { view: StatsViewKind; range: Range; day?: string; q: string }) {
+async function StatsFor({ view, range: askedRange, day: asked, q }: { view: StatsViewKind; range: Range | null; day?: string; q: string }) {
   await connection();
+  // (Places: picks up where you left off, its span and filters, kept in a cookie.)
+  const placePrefs = view === "places" ? readPlacePrefs((await cookies()).get(PLACES_COOKIE)?.value) : null;
+  const range: Range = askedRange ?? (view === "places" ? (placePrefs?.range ?? "month") : "day");
   if (!mbmReady()) return <p className="rounded-card bg-surface px-5 py-4 text-sm">Minute by Minute isn&apos;t connected yet.</p>;
   const user = await mbmUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(href(range, asked, view))}`);
@@ -59,7 +63,7 @@ async function StatsFor({ view, range, day: asked, q }: { view: StatsViewKind; r
       hrefFor={{
         range: { day: href("day", asked), week: href("week", asked), month: href("month", asked), year: href("year", asked) },
         jobs: href(range, asked, "jobs"),
-        places: href(range === "day" ? "month" : range, asked, "places"),
+        places: "/stats?view=places",
       }}
     />
   );
@@ -90,7 +94,7 @@ async function StatsFor({ view, range, day: asked, q }: { view: StatsViewKind; r
         {places instanceof Error ? (
           <p className="mt-6 rounded-card bg-surface px-5 py-4 text-sm text-danger">{places.message}</p>
         ) : (
-          <PlaceStatsView key={`${period.first}-${range}`} places={places} range={range} isNow={isNow} />
+          <PlaceStatsView key={`${period.first}-${range}`} places={places} range={range} isNow={isNow} saved={placePrefs} />
         )}
       </>,
     );
