@@ -25,6 +25,7 @@ export default function SocialView({ social, renderedAt }: { social: Social; ren
   const router = useRouter();
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
+  const [looking, setLooking] = useState<"following" | "followers" | null>(null); // (searching your following / followers: a page of its own)
   const [tab, setTab] = useState<Tab>(social.incoming.length > 0 ? "requests" : social.following.length === 0 ? "find" : "following");
   const now = useNow(renderedAt);
   // Blue dots: what's new on each tab; opening a tab is seeing it.
@@ -41,6 +42,20 @@ export default function SocialView({ social, renderedAt }: { social: Social; ren
 
   const me = social.me;
   const mine = me?.username ? `/social/${me.username}` : "/account/sharing";
+
+  // Searching the people you follow, or your followers: its own page, with a way back.
+  if (looking)
+    return (
+      <LookThrough
+        which={looking}
+        people={looking === "following" ? social.following : social.followers}
+        at={now}
+        pending={pending}
+        run={run}
+        message={message}
+        onBack={() => setLooking(null)}
+      />
+    );
   const live = [...social.following].sort((a, b) => Number(!!b.now) - Number(!!a.now));
 
   return (
@@ -127,11 +142,14 @@ export default function SocialView({ social, renderedAt }: { social: Social; ren
                 </button>
               </Empty>
             ) : (
-              <ul className="grid gap-3 sm:grid-cols-2">
-                {social.following.map((p) => (
-                  <FollowingCard key={p.id} person={p} at={now} pending={pending} run={run} />
-                ))}
-              </ul>
+              <>
+                <SearchOpener label="Search people you follow" onOpen={() => setLooking("following")} />
+                <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+                  {social.following.map((p) => (
+                    <PersonCard key={p.id} person={p} which="following" at={now} pending={pending} run={run} />
+                  ))}
+                </ul>
+              </>
             )}
             {social.blocked.length > 0 && (
               <details className="mt-8 text-sm">
@@ -155,9 +173,10 @@ export default function SocialView({ social, renderedAt }: { social: Social; ren
             <Empty>No followers yet. When someone asks to follow you, it shows under Requests.</Empty>
           ) : (
             <>
-              <ul className="divide-y divide-line rounded-card border border-line">
+              <SearchOpener label="Search your followers" onOpen={() => setLooking("followers")} />
+              <ul className="mt-4 grid gap-3 sm:grid-cols-2">
                 {social.followers.map((p) => (
-                  <FollowerRow key={p.id} person={p} pending={pending} run={run} />
+                  <PersonCard key={p.id} person={p} which="followers" at={now} pending={pending} run={run} />
                 ))}
               </ul>
             </>
@@ -203,59 +222,162 @@ export default function SocialView({ social, renderedAt }: { social: Social; ren
   );
 }
 
-// Someone you follow: picture, name, and what they're doing right now (if they share it).
-function FollowingCard({ person: p, at, pending, run }: { person: Person; at: number; pending: boolean; run: Run }) {
+// Someone you follow, or who follows you: the same card either way. Picture (a green star on it:
+// your close friend), name, and what they're doing right now (if they share it), else their
+// @username. A follower you don't follow yet: Follow back. The menu: close friends, unfollow or
+// remove, block.
+function PersonCard({ person: p, which, at, pending, run }: { person: Person; which: "following" | "followers"; at: number; pending: boolean; run: Run }) {
   const confirm = useConfirm();
   const who = p.name ?? p.username ?? "them";
   return (
     <li className="relative flex items-center gap-3 rounded-card border border-line p-3 pr-2 transition-colors hover:bg-surface/50">
       <Link href={p.username ? `/social/${p.username}` : "#"} className="flex min-w-0 flex-1 items-center gap-3">
-        <Ring color={p.now?.color} size={52}>
-          <Avatar src={p.avatar} name={p.name} size={52} />
-        </Ring>
+        <span className="relative shrink-0">
+          <Ring color={p.now?.color} size={52}>
+            <Avatar src={p.avatar} name={p.name} size={52} />
+          </Ring>
+          {p.close && <CloseStar />}
+        </span>
         <span className="min-w-0">
           <span className="block truncate font-semibold">{who}</span>
           {p.now ? <NowPill now={p.now} at={at} small /> : <span className="block truncate text-sm text-muted">{p.username ? `@${p.username}` : ""}</span>}
         </span>
       </Link>
+      {which === "followers" && !p.following && <FollowButton person={p} onAction={run} />}
       <Menu label={`Options for ${who}`}>
-        <MenuItem
-          disabled={pending}
-          onClick={async () => {
-            if (await confirm({ title: `Unfollow ${who}?`, body: "They won't be told. To follow again, you'd ask again.", confirmLabel: "Unfollow" })) run(() => unfollow(p.id));
-          }}
-        >
-          Unfollow
+        <MenuItem disabled={pending} onClick={() => run(() => setClose(p.id, !p.close))}>
+          {p.close ? "Remove from close friends" : "Add to close friends"}
+          <span className="block text-xs font-normal text-muted">
+            {p.follows_me ? "They see your map if it's set to close friends" : "They'll see your map (if it's set to close friends) once they follow you"}
+          </span>
         </MenuItem>
+        {which === "following" ? (
+          <MenuItem
+            disabled={pending}
+            onClick={async () => {
+              if (await confirm({ title: `Unfollow ${who}?`, body: "They won't be told. To follow again, you'd ask again.", confirmLabel: "Unfollow" })) run(() => unfollow(p.id));
+            }}
+          >
+            Unfollow
+          </MenuItem>
+        ) : (
+          <MenuItem
+            disabled={pending}
+            onClick={async () => {
+              if (await confirm({ title: `Remove ${who}?`, body: "They stop following you. They won't be told.", confirmLabel: "Remove" })) run(() => removeFollower(p.id));
+            }}
+          >
+            Remove follower
+          </MenuItem>
+        )}
         <BlockItem who={who} id={p.id} pending={pending} run={run} />
       </Menu>
     </li>
   );
 }
 
-// Someone who follows you: follow them back, put them on close friends, or remove them.
-function FollowerRow({ person: p, pending, run }: { person: Person; pending: boolean; run: Run }) {
-  const confirm = useConfirm();
-  const who = p.name ?? p.username ?? "them";
+// Your close friend: a green star on their picture.
+function CloseStar() {
   return (
-    <Row person={p} href={p.username ? `/social/${p.username}` : undefined} badge={p.close ? "Close friend" : undefined}>
-      <FollowButton person={p} onAction={run} />
-      <Menu label={`Options for ${who}`}>
-        <MenuItem disabled={pending} onClick={() => run(() => setClose(p.id, !p.close))}>
-          {p.close ? "Remove from close friends" : "Add to close friends"}
-          <span className="block text-xs font-normal text-muted">They see your map if it&apos;s set to close friends</span>
-        </MenuItem>
-        <MenuItem
-          disabled={pending}
-          onClick={async () => {
-            if (await confirm({ title: `Remove ${who}?`, body: "They stop following you. They won't be told.", confirmLabel: "Remove" })) run(() => removeFollower(p.id));
-          }}
-        >
-          Remove follower
-        </MenuItem>
-        <BlockItem who={who} id={p.id} pending={pending} run={run} />
-      </Menu>
-    </Row>
+    <span title="Close friend" aria-label="Close friend" className="absolute -bottom-0.5 -right-0.5 grid size-6 place-items-center rounded-full bg-[#2f9e5b] text-white ring-[3px] ring-paper">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z" />
+      </svg>
+    </span>
+  );
+}
+
+// The search box over Following / Followers (like Find people's): opens a page of its own.
+function SearchOpener({ label, onOpen }: { label: string; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="flex w-full items-center gap-3 rounded-full border border-line bg-surface/60 px-5 py-3 text-left text-muted transition-colors hover:border-ink/40"
+    >
+      <SearchGlyph />
+      {label}
+    </button>
+  );
+}
+
+function SearchGlyph() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true" className="shrink-0">
+      <circle cx="11" cy="11" r="7" />
+      <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+// Searching the people you follow, or your followers, by name or @username: a page of its own
+// (more room), with a way back.
+function LookThrough({
+  which,
+  people,
+  at,
+  pending,
+  run,
+  message,
+  onBack,
+}: {
+  which: "following" | "followers";
+  people: Person[];
+  at: number;
+  pending: boolean;
+  run: Run;
+  message: string | null;
+  onBack: () => void;
+}) {
+  const [q, setQ] = useState("");
+  const text = q.trim().toLowerCase().replace(/^@/, "");
+  const shown = text ? people.filter((p) => (p.name ?? "").toLowerCase().includes(text) || (p.username ?? "").toLowerCase().includes(text)) : people;
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && !q && onBack();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [q, onBack]);
+  return (
+    <div>
+      <div className="flex items-center gap-3">
+        <button type="button" onClick={onBack} aria-label="Back to Social" className="grid size-10 shrink-0 place-items-center rounded-full bg-surface hover:bg-line">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M15 5l-7 7 7 7" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+        <h1 className="font-display text-2xl font-semibold tracking-tight">{which === "following" ? "People you follow" : "Your followers"}</h1>
+        <span className="text-muted">{people.length}</span>
+      </div>
+      <div className="relative mt-5">
+        <span className="pointer-events-none absolute left-5 top-1/2 -translate-y-1/2 text-muted">
+          <SearchGlyph />
+        </span>
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          autoFocus
+          placeholder="Search by name or @username"
+          aria-label={which === "following" ? "Search people you follow" : "Search your followers"}
+          className="w-full rounded-full border border-line bg-surface/60 py-3 pl-12 pr-5 focus:border-ink focus:bg-paper [&::-webkit-search-cancel-button]:hidden"
+          style={{ outline: "none" }}
+        />
+      </div>
+      {message && (
+        <p role="alert" className="mt-4 rounded-control bg-surface px-4 py-2.5 text-sm text-danger">
+          {message}
+        </p>
+      )}
+      {shown.length === 0 ? (
+        <p className="mt-6 text-sm text-muted">Nobody called &ldquo;{q.trim()}&rdquo;.</p>
+      ) : (
+        <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+          {shown.map((p) => (
+            <PersonCard key={p.id} person={p} which={which} at={at} pending={pending} run={run} />
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
