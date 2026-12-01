@@ -175,16 +175,29 @@ export function splitLegs(dots: Dot[]): Leg[] {
   return joined;
 }
 
-// Where a wait was: the most accurate middle of its dots.
+// Where a wait was: the middle of where you stood. Dots well away from the rest (over 25 m from
+// their middle) are left out first: the first dots of the ride often come in with the wait, and
+// they're the most accurate ones, so they pulled the spot 60 m down the street to where the bus
+// set off (East Campus, Dec 1). Then the most accurate middle of what's left.
 export function waitSpot(leg: Leg): Spot {
+  const ds = leg.dots;
+  if (!ds.length) return { lat: 0, lng: 0 };
+  const mid = (xs: number[]) => {
+    const s = [...xs].sort((a, b) => a - b);
+    return s[Math.floor(s.length / 2)];
+  };
+  const m = { lat: mid(ds.map((d) => d.lat)), lng: mid(ds.map((d) => d.lng)) };
+  const k0 = Math.cos((m.lat * Math.PI) / 180);
+  const far = (d: Spot) => Math.hypot((d.lng - m.lng) * k0, d.lat - m.lat) * 111_320 > 25;
+  const kept = ds.filter((d) => !far(d));
   let w = 0;
   let lat = 0;
   let lng = 0;
-  for (const d of leg.dots) {
-    const k = 1 / Math.max(5, d.acc ?? 20) ** 2;
+  for (const d of kept.length ? kept : ds) {
+    const k = 1 / Math.max(10, d.acc ?? 20) ** 2;
     w += k;
     lat += d.lat * k;
     lng += d.lng * k;
   }
-  return w ? { lat: lat / w, lng: lng / w } : leg.dots[0];
+  return w ? { lat: lat / w, lng: lng / w } : m;
 }
