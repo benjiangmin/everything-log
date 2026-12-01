@@ -665,10 +665,13 @@ export async function nameBusStop(id: string, name: string, found = false, spot:
     return { ok: true };
   }
   // (Picked from the search: that stop's spot too, if it's close, 300 m at most.)
-  const at = spot && [spot.lat, spot.lng].every(Number.isFinite) ? { lat: spot.lat, lng: spot.lng, placed: true } : {};
-  let { error } = await client.from("bus_stops").update({ name: clean, ...at }).eq("id", id);
-  if (error && "lat" in at && /placed/.test(error.message)) ({ error } = await client.from("bus_stops").update({ name: clean, lat: at.lat, lng: at.lng }).eq("id", id));
-  if (error) return fail(/name/.test(error.message) ? "Run supabase/minute-by-minute/103_bus_stops.sql again (it has bus stops' names now)." : error.message);
+  const { error } = await client.from("bus_stops").update({ name: clean }).eq("id", id);
+  if (error) return fail(/column .*name/.test(error.message) ? "Run supabase/minute-by-minute/103_bus_stops.sql again (it has bus stops' names now)." : error.message);
+  if (spot && [spot.lat, spot.lng].every(Number.isFinite)) {
+    const moved = await client.from("bus_stops").update({ lat: spot.lat, lng: spot.lng }).eq("id", id);
+    if (moved.error) return fail(`Saved the name, but couldn't move it there: ${moved.error.message}`);
+    await client.from("bus_stops").update({ placed: true }).eq("id", id); // (105 not run: nothing)
+  }
   refresh();
   return { ok: true };
 }
