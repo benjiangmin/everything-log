@@ -21,6 +21,7 @@ export default function PlaceSearch(props: {
   inputClassName?: string;
   busy?: boolean;
   mineOnly?: boolean; // (just your places: e.g. merging)
+  quiet?: boolean; // (no results until you type: the phone's guess in the box doesn't search by itself)
 }) {
   return (
     <APIProvider apiKey={KEY ?? ""}>
@@ -40,6 +41,7 @@ export function Search({
   inputClassName = "w-full rounded-control border border-line bg-paper px-3 py-2.5 text-sm",
   busy = false,
   mineOnly = false,
+  quiet = false,
 }: {
   places: Mine[];
   onPick: (p: Found) => void;
@@ -50,6 +52,7 @@ export function Search({
   inputClassName?: string;
   busy?: boolean;
   mineOnly?: boolean;
+  quiet?: boolean;
 }) {
   const lib = useMapsLibrary("places");
   const token = useMemo(() => (lib ? new lib.AutocompleteSessionToken() : null), [lib]);
@@ -57,7 +60,8 @@ export function Search({
   const [google, setGoogle] = useState<{ id: string; main: string; rest: string; prediction: google.maps.places.PlacePrediction }[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const [active, setActive] = useState(0);
-  const q = text.trim().toLowerCase();
+  const [typed, setTyped] = useState(!quiet);
+  const q = typed ? text.trim().toLowerCase() : "";
   const mine = q || mineOnly ? places.filter((p) => p.name.toLowerCase().includes(q) || p.real_name?.toLowerCase().includes(q)).slice(0, mineOnly ? 8 : 4) : [];
 
   // Google's, a moment after you stop typing (near where you were first).
@@ -130,6 +134,7 @@ export function Search({
         autoFocus={autoFocus}
         onChange={(e) => {
           setText(e.target.value);
+          setTyped(true);
           setActive(0);
         }}
         onKeyDown={(e) => {

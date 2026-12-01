@@ -576,6 +576,43 @@ export async function removeStop(visitId: string): Promise<Result> {
   return { ok: true };
 }
 
+// A bus stop, not a stop (103_bus_stops.sql): the stop goes (the trips either side join into one
+// Commute) and its spot is remembered, so waiting there again is never a stop either.
+export async function markBusStop(visitId: string): Promise<Result> {
+  if (!isUuid(visitId)) return fail("That stop is gone.");
+  const client = await mbm();
+  const { data } = await client.from("visits").select("lat, lng, lk_id").eq("id", visitId).maybeSingle();
+  const v = data as { lat: number; lng: number; lk_id?: string | null } | null;
+  if (!v) return fail("That stop is gone.");
+  const { data: near } = await client.from("bus_stops").select("id, lat, lng").limit(500);
+  const known = ((near ?? []) as { lat: number; lng: number }[]).some((b) => metresApart(b, v) <= 30);
+  if (!known) {
+    const { error } = await client.from("bus_stops").insert({ lat: v.lat, lng: v.lng, lk_id: v.lk_id ?? null });
+    if (error) return fail(/bus_stops/.test(error.message) ? "Run supabase/minute-by-minute/103_bus_stops.sql first." : error.message);
+  }
+  return removeStop(visitId);
+}
+
+// Not a bus stop after all: forgotten. (The stop it was marked from comes back the next time the
+// phone sends that day, if it still does: the last day or so.)
+export async function unmarkBusStop(id: string): Promise<Result> {
+  if (!isUuid(id)) return fail("That bus stop is gone.");
+  const client = await mbm();
+  const { data } = await client.from("bus_stops").select("lk_id").eq("id", id).maybeSingle();
+  const lk = (data as { lk_id?: string | null } | null)?.lk_id;
+  const { error } = await client.from("bus_stops").delete().eq("id", id);
+  if (error) return fail(error.message);
+  if (lk) await client.from("lk_removed").delete().eq("lk_id", lk);
+  refresh();
+  return { ok: true };
+}
+
+function metresApart(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const k = Math.PI / 180;
+  const x = (b.lng - a.lng) * k * Math.cos(((a.lat + b.lat) / 2) * k);
+  return Math.hypot(x, (b.lat - a.lat) * k) * 6371000;
+}
+
 // You said where a stop really was: if the phone had you somewhere else, that spot is learned
 // as the phone misreading this place (054_learned_misreads.sql; fine if that's not run yet).
 async function learnMisread(visitId: string) {
