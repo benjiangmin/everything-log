@@ -598,6 +598,32 @@ export async function markBusStop(visitId: string): Promise<Result> {
   return removeStop(visitId);
 }
 
+// A spot where you waited for a ride, on its own (no stop there): a bus stop from now on. A stop
+// the phone made there while you waited (within 50 m, under 45 minutes) goes too.
+export async function markBusStopAt(lat: number, lng: number, from?: string, to?: string): Promise<Result> {
+  if (![lat, lng].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return fail("That spot is off the map.");
+  const client = await mbm();
+  const { data: near } = await client.from("bus_stops").select("lat, lng").limit(500);
+  if (!((near ?? []) as { lat: number; lng: number }[]).some((b) => metresApart(b, { lat, lng }) <= 10)) {
+    const { error } = await client.from("bus_stops").insert({ lat, lng });
+    if (error) return fail(/bus_stops/.test(error.message) ? "Run supabase/minute-by-minute/103_bus_stops.sql first." : error.message);
+  }
+  if (from && to && !Number.isNaN(+new Date(from)) && !Number.isNaN(+new Date(to))) {
+    const pad = 2 * 60_000;
+    const { data: there } = await client
+      .from("visits")
+      .select("id, lat, lng, arrived_at, departed_at, pinned")
+      .lt("arrived_at", new Date(+new Date(to) + pad).toISOString())
+      .gt("departed_at", new Date(+new Date(from) - pad).toISOString());
+    for (const v of (there ?? []) as { id: string; lat: number; lng: number; arrived_at: string; departed_at: string; pinned: boolean }[]) {
+      if (v.pinned || metresApart(v, { lat, lng }) > 50 || +new Date(v.departed_at) - +new Date(v.arrived_at) > 45 * 60_000) continue;
+      await removeStop(v.id);
+    }
+  }
+  refresh();
+  return { ok: true };
+}
+
 // Not a bus stop after all: forgotten, and the stop it was made from is back as it was (yours
 // now, so the phone doesn't redo it: it once came back as a stop somewhere else entirely, with no
 // route to it).
