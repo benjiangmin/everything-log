@@ -334,7 +334,7 @@ function DayMapAll({
         className="size-full"
       >
         {!follow && <FitTo spots={all} top={topCover} bottom={bottomCover} again={refit + (refitFrom ?? 0)} />}
-        {follow && <Follow spots={followSpots(lit, visits, trips, all)} cover={follow} />}
+        {follow && <Follow spots={followSpots(lit, visits, trips, all)} cover={follow} what={lit ? [...lit.trip, ...lit.stops].sort().join("|") : "all"} />}
         {walk && <Walker trips={trips} walk={walk} />}
         {gestures !== "none" && <PointerTrack trips={trips} onHit={(hit, e, guesses) => point(hit.length ? { trips: hit, stops: [], guesses, ...where(e) } : null)} />}
         {showDots && <Dots points={outdoorDots} tz={tz} />}
@@ -1638,12 +1638,22 @@ function followSpots(lit: { trip: Set<string>; stops: Set<string> } | null, visi
 
 // (Reflect) The camera glides to the spots: one place, close in (a block or so around it); several,
 // all of them, clear of the bubbles over the top and bottom of the map.
-function Follow({ spots, cover }: { spots: Spot[]; cover: { top: number; bottom: number } }) {
+// (what: which things those are. A route's line can arrive or get better while it plays, its
+// spots changing: for the same thing the camera then only ever widens, if part of it is off the
+// screen, and never zooms back in. It used to fit again every time, so it zoomed in on a route and
+// then back out halfway along it.)
+function Follow({ spots, cover, what }: { spots: Spot[]; cover: { top: number; bottom: number }; what: string }) {
   const map = useMap();
   const core = useMapsLibrary("core");
   const key = spots.length ? `${spots.length}:${spots[0].lat.toFixed(5)},${spots[0].lng.toFixed(5)}:${spots.at(-1)!.lat.toFixed(5)}` : "";
+  const shown = useRef<string | null>(null);
   useEffect(() => {
     if (!map || !core || !spots.length) return;
+    if (shown.current === what) {
+      const view = map.getBounds();
+      if (!view || spots.every((s) => view.contains(s))) return;
+    }
+    shown.current = what;
     // (Never more padding than the map has room for: Google then zooms out to the whole country.)
     const h = map.getDiv().clientHeight || 600;
     const room = Math.max(0, h - 160);
@@ -1670,7 +1680,7 @@ function Follow({ spots, cover }: { spots: Spot[]; cover: { top: number; bottom:
     });
     return () => once.remove();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when what's shown changes
-  }, [map, core, key, cover.top, cover.bottom]);
+  }, [map, core, key, what, cover.top, cover.bottom]);
   return null;
 }
 

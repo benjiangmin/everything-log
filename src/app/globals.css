@@ -422,10 +422,11 @@ select.select-field {
 }
 /* Each new thing comes in from below, out of a blur. */
 @keyframes reflect-in {
-  from { opacity: 0; transform: translateY(14px); filter: blur(6px); }
-  to { opacity: 1; transform: none; filter: none; }
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
 }
-.reflect-in { animation: reflect-in 560ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+/* (Just movement and fading, no blur: those the browser does cheaply, so it stays smooth.) */
+.reflect-in { animation: reflect-in 560ms cubic-bezier(0.2, 0.8, 0.2, 1) both; will-change: transform, opacity; }
 @keyframes reflect-dot {
   0% { transform: scale(0.2); }
   60% { transform: scale(1.25); }
@@ -440,10 +441,10 @@ select.select-field {
 .reflect-ring { animation: reflect-ring 900ms ease-out; }
 /* Words and lines rising in, one after another (the delay is set on each). */
 @keyframes reflect-word {
-  from { opacity: 0; transform: translateY(18px); filter: blur(8px); }
-  to { opacity: 1; transform: none; filter: none; }
+  from { opacity: 0; transform: translate3d(0, 18px, 0); }
+  to { opacity: 1; transform: none; }
 }
-.reflect-word { animation: reflect-word 800ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.reflect-word { animation: reflect-word 800ms cubic-bezier(0.2, 0.8, 0.2, 1) both; will-change: transform, opacity; }
 @keyframes reflect-fade {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -461,8 +462,8 @@ select.select-field {
 }
 .reflect-grow { transform-origin: left; animation: reflect-grow 1100ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 @keyframes reflect-star {
-  0%, 100% { transform: scale(1); filter: brightness(1); }
-  50% { transform: scale(0.4); filter: brightness(0.6); }
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(0.4); opacity: 0.35; }
 }
 .reflect-star { animation: reflect-star 3.6s ease-in-out infinite; }
 /* The moon rises a little and settles. */

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import type { Day } from "@/mbm/data";
 import { clock, span } from "@/mbm/time";
 import { isMoving } from "@/mbm/moving";
@@ -32,6 +32,27 @@ type Scene = {
 
 const GAP_COLOR = "#b9ab9b";
 const SPEEDS = [1, 2, 4];
+// The speed: 2× to start with, then whatever you last picked, on this browser.
+const SPEED_KEY = "mbm-reflect-speed";
+const speedListeners = new Set<() => void>();
+const readSpeed = () => {
+  try {
+    const v = Number(localStorage.getItem(SPEED_KEY));
+    return SPEEDS.includes(v) ? v : 2;
+  } catch {
+    return 2;
+  }
+};
+const saveSpeed = (v: number) => {
+  try {
+    localStorage.setItem(SPEED_KEY, String(v));
+  } catch {}
+  speedListeners.forEach((l) => l());
+};
+const onSpeed = (l: () => void) => {
+  speedListeners.add(l);
+  return () => speedListeners.delete(l);
+};
 // Smooth in, smooth out: the playhead (and anyone walking) eases between the ends of each thing.
 const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 const unease = (y: number) => {
@@ -155,7 +176,8 @@ function Player({ day, today, title, name, prev, next }: { day: Day; today: bool
 
   const [stage, setStage] = useState<"intro" | "play" | "outro">("intro");
   const [playing, setPlaying] = useState(true);
-  const [speed, setSpeed] = useState(1);
+  const speed = useSyncExternalStore(onSpeed, readSpeed, () => 2);
+  const setSpeed = saveSpeed;
   const [pos, setPos] = useState({ idx: 0, elapsed: 0 });
   const scene = scenes[pos.idx];
   const p = scene ? ease(Math.min(1, pos.elapsed / scene.ms)) : 0;
@@ -261,7 +283,9 @@ function Player({ day, today, title, name, prev, next }: { day: Day; today: bool
     <div className="reflect relative size-full" style={{ "--reflect-glow": glow } as CSSProperties}>
       {/* The map, the whole screen. Just to watch: hovering, clicking and dragging it do nothing
           (pointing at a route used to light it up and pull the camera off the walk). */}
-      <div className={`pointer-events-none absolute inset-0 flex flex-col transition-[filter] duration-700 ${stage === "play" ? "" : "blur-[2px] saturate-50"}`}>
+      {/* (No blur on the map before it starts: blurring a moving map every frame made the intro
+          stutter. The intro's own dark wash covers it instead.) */}
+      <div className="pointer-events-none absolute inset-0 flex flex-col">
         {empty ? <div className="size-full bg-[radial-gradient(circle_at_50%_40%,var(--surface),var(--paper))]" /> : <DayMap day={day} focus={focus} walk={walk} follow={follow} gestures="none" bare chrome={false} />}
       </div>
       {/* A glow in the color of what's playing, rising from the bottom. */}
@@ -292,6 +316,8 @@ function Player({ day, today, title, name, prev, next }: { day: Day; today: bool
           Done
         </Link>
       </div>
+
+      {stage === "play" && scene && <Story scenes={scenes} idx={pos.idx} p={p} tz={day.tz} />}
 
       {stage === "play" && scene && (
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 p-3 sm:p-5">
@@ -348,6 +374,57 @@ function Player({ day, today, title, name, prev, next }: { day: Day; today: bool
       {stage === "intro" && <Intro title={title} today={today} summary={summary} onBegin={begin} count={scenes.length} />}
       {stage === "outro" && <Outro name={name} today={today} title={title} summary={summary} onAgain={begin} dayKey={day.dayKey} />}
     </div>
+  );
+}
+
+// Down the side: what's played so far, one after another as the day goes on: when, what (in its
+// color, on a line that runs down the day), where (the place, or from → to for a trip), and how
+// long. The one playing now at the bottom, its time counting up. (Wide screens.)
+function Story({ scenes, idx, p, tz }: { scenes: Scene[]; idx: number; p: number; tz: string }) {
+  const box = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }, [idx]);
+  return (
+    <aside aria-label="Your day so far" className="pointer-events-none absolute bottom-[21.5rem] right-4 top-20 z-20 hidden w-80 flex-col justify-end lg:flex xl:right-6">
+      <div className="pointer-events-auto max-h-full overflow-hidden rounded-[24px] bg-paper/88 shadow-xl shadow-ink/15 ring-1 ring-ink/10 backdrop-blur-md">
+        <p className="px-5 pb-1 pt-4 text-xs font-semibold text-muted">Your day so far</p>
+        <ol ref={box} className="max-h-[calc(100dvh-29rem)] overflow-y-auto px-3 pb-3 [scrollbar-width:none]">
+          {scenes.slice(0, idx + 1).map((s, i) => {
+            const now = i === idx;
+            const gap = s.kind === "gap";
+            const ms = now ? Math.max(60_000, p * (s.end - s.start)) : s.end - s.start;
+            return (
+              <li key={s.start} className={`reflect-in relative flex gap-3 rounded-[16px] px-2 py-2.5 transition-colors ${now ? "bg-surface/80" : ""}`}>
+                {/* The line down the day, in each thing's color. */}
+                <span aria-hidden="true" className="relative flex w-3 shrink-0 justify-center">
+                  <span className="absolute inset-y-[-10px] w-[3px] rounded-full" style={{ background: gap ? "var(--line)" : `color-mix(in srgb, ${s.color} 45%, transparent)` }} />
+                  <span className="relative mt-1.5 size-3 rounded-full ring-[3px] ring-paper" style={{ background: s.color }} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-baseline justify-between gap-2">
+                    <span className={`truncate font-display text-[15px] font-semibold ${gap ? "text-muted" : ""}`}>{s.name}</span>
+                    <span className="num shrink-0 text-sm font-semibold" style={{ color: gap ? "var(--muted)" : s.color }}>
+                      {span(ms)}
+                    </span>
+                  </span>
+                  <span className="num block text-xs text-muted">
+                    {clock(new Date(s.start), tz)} – {clock(new Date(s.end), tz)}
+                  </span>
+                  {s.where && (
+                    <span className="mt-0.5 flex items-center gap-1 text-xs text-muted">
+                      {s.moving ? <RouteIcon /> : <PinIcon />}
+                      <span className="truncate">{s.where}</span>
+                    </span>
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </aside>
   );
 }
 
@@ -507,7 +584,7 @@ function Intro({ title, today, summary, onBegin, count }: { title: string; today
   }, []);
   const words = title.split(" ");
   return (
-    <div className="reflect-fade absolute inset-0 z-30 grid place-items-center bg-[radial-gradient(ellipse_at_50%_35%,rgb(62_40_27/0.72),rgb(29_20_15/0.92))] px-6 text-center text-[#faf6f0] backdrop-blur-sm">
+    <div className="reflect-fade absolute inset-0 z-30 grid place-items-center bg-[radial-gradient(ellipse_at_50%_35%,rgb(62_40_27/0.84),rgb(29_20_15/0.95))] px-6 text-center text-[#faf6f0]">
       <div className="max-w-2xl">
         <p className="reflect-word text-base opacity-75" style={{ animationDelay: "100ms" }}>
           {today ? "Let's look back on today," : "Looking back on"}
@@ -551,9 +628,6 @@ function Intro({ title, today, summary, onBegin, count }: { title: string; today
           </span>
           Begin
         </button>
-        <p className="reflect-word mt-4 text-xs opacity-55" style={{ animationDelay: "1800ms" }}>
-          Space to pause · ← → to step through · Esc when you&rsquo;re done
-        </p>
       </div>
     </div>
   );
@@ -729,6 +803,15 @@ function PinIcon() {
     <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
       <path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z" />
       <circle cx="12" cy="9.5" r="2.5" />
+    </svg>
+  );
+}
+function RouteIcon() {
+  return (
+    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+      <circle cx="6" cy="19" r="2.5" />
+      <circle cx="18" cy="5" r="2.5" />
+      <path d="M8.5 19H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5" />
     </svg>
   );
 }
