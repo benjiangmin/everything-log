@@ -641,7 +641,7 @@ function DayMapAll({
           cover={pointed.cover ?? 0}
           heading={!pointed.stops.length && pointed.trips.length > 1 ? `${pointed.trips.length} trips here` : undefined}
           rows={[
-            ...(pointed.waits ?? []).map((w) => busRow(w, tz, pointed.busName)),
+            ...(pointed.waits ?? []).map((w) => busRow(w, tz, pointed.busName, blocks, activities)),
             ...trips.filter((t) => pointed.trips.includes(t.key)).map((t) => tripRow(t, blocks, activities, tz, pointed.guesses?.includes(t.key))),
             ...(pointed.stops.length ? stopRows(visits.filter((v) => pointed.stops.includes(v.id)), blocks, activities, day, { visits, points, trips }) : []),
           ]}
@@ -2054,8 +2054,17 @@ function waitsAt(stops: BusStop[], points: RoutePoint[]): BusWait[] {
   return out;
 }
 
-function busRow(w: Span, tz: string, name?: string | null): Row {
-  return { key: `bus${w.start}`, color: "#2b1c14", title: name ? `Bus stop · ${name}` : "Bus stop", detail: `${clock(new Date(w.start), tz)} – ${clock(new Date(w.end), tz)} · waited ${span(w.end - w.start)}` };
+// (Its color: the Commute, or whatever moving entry, it's part of.)
+function busRow(w: Span, tz: string, name: string | null | undefined, blocks: Block[], activities: Activity[]): Row {
+  let color = "#7f5539";
+  let most = 0;
+  for (const b of blocks) {
+    const a = b.activity_id ? activities.find((x) => x.id === b.activity_id) : undefined;
+    if (!a || !isMoving(a.name)) continue;
+    const o = Math.min(w.end, b.ended_at ? +new Date(b.ended_at) : Date.now()) - Math.max(w.start, +new Date(b.started_at));
+    if (o > most) [color, most] = [a.color, o];
+  }
+  return { key: `bus${w.start}`, color, title: name || "Bus stop", detail: `${clock(new Date(w.start), tz)} – ${clock(new Date(w.end), tz)} · ${span(w.end - w.start)}` };
 }
 
 // Like a stop's marker (same size, the line meets it the same way), in your route's color with
@@ -2163,7 +2172,7 @@ function BusStopBox({ wait, name, tz, onRename, onDone }: { wait: BusWait; name:
       />
       {wait.waits.map((w) => (
         <p key={w.start} className="text-xs text-[#86705f]">
-          {clock(new Date(w.start), tz)} – {clock(new Date(w.end), tz)} · waited {span(w.end - w.start)}
+          {clock(new Date(w.start), tz)} – {clock(new Date(w.end), tz)} · {span(w.end - w.start)}
         </p>
       ))}
       <div className="mt-1 flex gap-1.5 border-t border-[#e2d5c4] pt-2">
