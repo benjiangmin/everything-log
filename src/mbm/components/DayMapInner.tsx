@@ -199,7 +199,20 @@ function DayMapAll({
     // isn't part of it.)
     const overlaps = (a: number, b: number) =>
       (focus.spans ?? [focus]).some((f) => Math.min(b, f.end) - Math.max(a, f.start) > Math.min(60_000, (f.end - f.start) / 2));
-    const trip = new Set(focus.kind === "still" ? [] : trips.filter((t) => overlaps(t.start, t.end)).map((t) => t.key));
+    let shown = focus.kind === "still" ? [] : trips.filter((t) => overlaps(t.start, t.end));
+    // (A stretch on the move within an entry, e.g. Grabbing Chipotle's walk on to the bus stop:
+    // the trip it's part of, however little of it, or the one just next to it, within 3 minutes.
+    // It said "No route recorded then" with the route right there.)
+    if (focus.kind === "moving" && !shown.length) {
+      const f = focus;
+      shown = trips.filter((t) => Math.min(t.end, f.end) > Math.max(t.start, f.start));
+      if (!shown.length) {
+        const gap = (t: Trip) => Math.max(0, t.start - f.end, f.start - t.end);
+        const near = [...trips].sort((a, b) => gap(a) - gap(b))[0];
+        if (near && gap(near) <= 3 * 60_000) shown = [near];
+      }
+    }
+    const trip = new Set(shown.map((t) => t.key));
     const stops = new Set(
       focus.kind === "moving"
         ? []
