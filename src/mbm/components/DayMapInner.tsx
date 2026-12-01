@@ -1034,7 +1034,7 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
             const first = head.length ? head[head.length - 1] : null;
             const lead = first && metres(first, body[0]) > 15 ? await joinTo(first, body[0]) : [];
             const tail = p.ends?.to ? await joinTo(body[body.length - 1], b) : [];
-            path = tidyEnds(despike([...head, ...lead, ...body, ...tail, ...(p.ends?.to ? [b] : [])]));
+            path = tidyEnds(arriveOnce(despike([...head, ...lead, ...body, ...tail, ...(p.ends?.to ? [b] : [])])));
           }
           if (thin) {
             // (Too few dots to check a trusted route against: still the best guess, dashed.)
@@ -1197,6 +1197,19 @@ function forgetPieces() {
 // Right by a stop, no wandering: within 30 m of either end, a line that goes a fifth further
 // than straight there (out to a corner of a path and back, a door and back to the pin) is
 // drawn straight instead. Leaving Yume on Nov 30, a little stub stuck out by the door.
+// (And a line that reaches the stop's pin and then wanders off and back, ends the first time it
+// gets there: walking home to Wisconsin Lutheran on Nov 30, the way round the building to its
+// door went on past the pin and back, a stub sticking out of the stop. Same at the start.)
+function arriveOnce(path: Spot[]): Spot[] {
+  const cut = (p: Spot[]) => {
+    const end = p[p.length - 1];
+    const k = p.findIndex((s, i) => i > 0 && i < p.length - 1 && metres(s, end) <= 3);
+    return k >= 0 ? [...p.slice(0, k), end] : p;
+  };
+  if (path.length < 3) return path;
+  return cut(cut(path).reverse()).reverse();
+}
+
 function tidyEnds(path: Spot[]): Spot[] {
   const fix = (p: Spot[]) => {
     // (Up to the last point still within 30 m: straightening further could cut across a block.)
