@@ -60,6 +60,9 @@ begin
       select vv.arrived_at, vv.departed_at from visits vv
       where vv.user_id = auth.uid()
         and (vv.id = s.visit_id or (s.visit_lk is not null and vv.lk_id = s.visit_lk))
+        -- (Still at the job's place: the phone can reuse a stop for somewhere else entirely, as it
+        -- did on Dec 1, and the job mustn't go with it.)
+        and vv.place_id = any (coalesce((select jp.places from job_prefs(b.activity_id) jp), '{}'))
       order by (vv.id = s.visit_id) desc limit 1
     ) v
     where s.user_id = auth.uid() and s.key like 'visit:%' and s.at > now() - interval '3 days'

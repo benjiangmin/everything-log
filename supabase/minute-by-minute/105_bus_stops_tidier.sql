@@ -4,6 +4,7 @@
 -- 2. A stop the phone makes while you wait counts as at the bus stop within 50 m (was 30): the
 --    phone's spot for a wait can sit across the street (an orange stop on University Ave).
 -- 3. Those stops already made, from the last 2 days: gone (the trips either side join up).
+-- None of these ever touch a stop at one of your places, or one inside a building.
 -- Run once; safe to run again. (sync_locokit_visits changes, from 103.)
 
 alter table bus_stops add column if not exists placed boolean not null default false;
@@ -12,16 +13,19 @@ insert into lk_removed (user_id, lk_id)
   select v.user_id, v.lk_id from visits v
   where v.lk_id is not null and not v.pinned and v.departed_at is not null
     and v.arrived_at > now() - interval '2 days' and v.departed_at - v.arrived_at < interval '45 minutes'
+    and v.place_id is null and v.outline is null -- (not one of your places, not in a building)
     and exists (select 1 from bus_stops b where b.user_id = v.user_id and meters_between(b.lat, b.lng, v.lat, v.lng) <= 50)
   on conflict do nothing;
 delete from day_locks dl using visits v
   where dl.user_id = v.user_id and not v.pinned and v.departed_at is not null
     and v.arrived_at > now() - interval '2 days' and v.departed_at - v.arrived_at < interval '45 minutes'
+    and v.place_id is null and v.outline is null -- (not one of your places, not in a building)
     and exists (select 1 from bus_stops b where b.user_id = v.user_id and meters_between(b.lat, b.lng, v.lat, v.lng) <= 50)
     and dl.day = (v.arrived_at at time zone 'America/Chicago')::date;
 delete from visits v
   where not v.pinned and v.departed_at is not null
     and v.arrived_at > now() - interval '2 days' and v.departed_at - v.arrived_at < interval '45 minutes'
+    and v.place_id is null and v.outline is null -- (not one of your places, not in a building)
     and exists (select 1 from bus_stops b where b.user_id = v.user_id and meters_between(b.lat, b.lng, v.lat, v.lng) <= 50);
 
 create or replace function sync_locokit_visits(p_from timestamptz, p_visits jsonb, p_gone text[] default null)
@@ -230,6 +234,10 @@ begin
     -- either side join up into one Commute. (Kept if you moved the stop yourself.)
     if x.departed is not null and x.departed - x.arrived < interval '45 minutes'
        and exists (select 1 from bus_stops b where b.user_id = auth.uid() and meters_between(b.lat, b.lng, x.lat, x.lng) <= 50)
+       -- (105) Never one of your places, or in a building: a bus stop right outside Memorial Union
+       -- mustn't swallow half an hour inside it.
+       and place_for_stop(x.lat, x.lng, x.radius) is null
+       and not exists (select 1 from visits vv where vv.user_id = auth.uid() and vv.lk_id = x.id and (vv.place_id is not null or vv.outline is not null))
        and not exists (select 1 from visits vv where vv.user_id = auth.uid() and vv.lk_id = x.id and vv.pinned) then
       delete from visits where user_id = auth.uid() and lk_id = x.id;
       continue;

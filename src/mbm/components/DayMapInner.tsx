@@ -139,7 +139,6 @@ function DayMapAll({
   const [openWait, setOpenWait] = useState<RideWait | null>(null);
   // (103) Waiting at one of your bus stops this day: each time your dots stayed by it (35 m) a
   // minute or more. Not a stop: a dot on the route, in your route's color.
-  const busWaits = useMemo(() => waitsAt(busStops, points), [busStops, points]);
   const [busNames, setBusNames] = useState<Record<string, string>>({}); // (found just now: BusNamer)
   const box = useRef<HTMLDivElement>(null);
   // A stop whose building is known but whose spot is out on the street (GPS wanders indoors): it's
@@ -149,6 +148,7 @@ function DayMapAll({
     () => joinSameBuilding(phoneVisits, points).map((v) => (v.outline && !nearOutline(v.outline, v.lat, v.lng, 0) ? { ...v, ...middleOf(v.outline) } : v)),
     [phoneVisits, points],
   );
+  const busWaits = useMemo(() => waitsAt(busStops, points, visits), [busStops, points, visits]);
   const day = useMemo(() => {
     if (!dayKey) return null;
     const r = dayRange(dayKey, tz);
@@ -2100,14 +2100,23 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
 type BusWait = { stop: BusStop; waits: Span[] };
 
 // Each time your dots stayed by one of your bus stops (within 35 m) for a minute or more.
-function waitsAt(stops: BusStop[], points: RoutePoint[]): BusWait[] {
+// Not while you were at a stop (sitting in Memorial Union next to its bus stop isn't waiting for
+// a bus), and never over 45 minutes.
+function waitsAt(stops: BusStop[], points: RoutePoint[], visits: Visit[]): BusWait[] {
   if (!stops.length || !points.length) return [];
+  const at = visits.map((v) => [+new Date(v.arrived_at), v.departed_at ? +new Date(v.departed_at) : Infinity] as const);
   const out: BusWait[] = [];
   for (const stop of stops) {
     const waits: Span[] = [];
     let run: Span | null = null;
     for (const p of points) {
       if ((p.accuracy_m ?? 0) > 65) continue;
+      const pt = +new Date(p.at);
+      if (at.some(([a, b]) => pt >= a && pt <= b)) {
+        if (run && run.end - run.start >= 60_000) waits.push(run);
+        run = null;
+        continue;
+      }
       const t = +new Date(p.at);
       if (metres(p, stop) <= 35) {
         if (run && t - run.end <= 5 * 60_000) run.end = t;
@@ -2128,7 +2137,8 @@ function waitsAt(stops: BusStop[], points: RoutePoint[]): BusWait[] {
         waits.splice(i, 1);
       }
     }
-    if (waits.length) out.push({ stop, waits });
+    const fair = waits.filter((w) => w.end - w.start <= 45 * 60_000);
+    if (fair.length) out.push({ stop, waits: fair });
   }
   return out;
 }
