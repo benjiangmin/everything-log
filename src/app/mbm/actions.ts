@@ -592,8 +592,8 @@ export async function markBusStop(visitId: string, official: OfficialStop | null
   const known = ((near ?? []) as { lat: number; lng: number }[]).some((b) => metresApart(b, v) <= 10);
   if (!known) {
     const row = { ...spotOf(official, v), lk_id: v.lk_id ?? null };
-    let { error } = await client.from("bus_stops").insert({ ...row, ...extra(official), from_visit: v });
-    if (error && /from_visit|name|placed/.test(error.message)) ({ error } = await client.from("bus_stops").insert(row));
+    let { error } = await client.from("bus_stops").insert({ ...row, ...extra(official), from_visit: v, stood_lat: v.lat, stood_lng: v.lng });
+    if (error && /from_visit|name|placed|stood/.test(error.message)) ({ error } = await client.from("bus_stops").insert(row));
     if (error) return fail(/bus_stops/.test(error.message) ? "Run supabase/minute-by-minute/103_bus_stops.sql first." : error.message);
   }
   return removeStop(visitId);
@@ -604,11 +604,15 @@ export async function markBusStop(visitId: string, official: OfficialStop | null
 export async function markBusStopAt(lat: number, lng: number, from?: string, to?: string, official: OfficialStop | null = null): Promise<Result> {
   if (![lat, lng].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return fail("That spot is off the map.");
   const client = await mbm();
-  const { data: near } = await client.from("bus_stops").select("lat, lng").limit(500);
+  const { data: near } = await client.from("bus_stops").select("id, lat, lng").limit(500);
   const put = spotOf(official, { lat, lng });
-  if (!((near ?? []) as { lat: number; lng: number }[]).some((b) => metresApart(b, put) <= 10)) {
-    let { error } = await client.from("bus_stops").insert({ ...put, ...extra(official) });
-    if (error && /name|placed/.test(error.message)) ({ error } = await client.from("bus_stops").insert(put));
+  const same = ((near ?? []) as { id?: string; lat: number; lng: number }[]).find((b) => metresApart(b, put) <= 10);
+  // (Already a bus stop there, e.g. Google's stop marked before: where you stood this time is
+  // kept with it, if it has none yet.)
+  if (same?.id) await client.from("bus_stops").update({ stood_lat: lat, stood_lng: lng }).eq("id", same.id).is("stood_lat", null);
+  if (!same) {
+    let { error } = await client.from("bus_stops").insert({ ...put, ...extra(official), stood_lat: lat, stood_lng: lng });
+    if (error && /name|placed|stood/.test(error.message)) ({ error } = await client.from("bus_stops").insert(put));
     if (error) return fail(/bus_stops/.test(error.message) ? "Run supabase/minute-by-minute/103_bus_stops.sql first." : error.message);
   }
   if (from && to && !Number.isNaN(+new Date(from)) && !Number.isNaN(+new Date(to))) {
@@ -662,6 +666,7 @@ export async function nameBusStop(id: string, name: string, found = false, spot:
   if (found) {
     const ok = spot && [spot.lat, spot.lng].every(Number.isFinite) ? { lat: spot.lat, lng: spot.lng } : {};
     // (Placed once: wrong, or none found, and it stays where it is.)
+    if ("lat" in ok) await keepStood(client, id);
     await client.from("bus_stops").update({ ...ok, placed: true }).eq("id", id).eq("placed", false); // (105 not run: nothing)
     if (clean) await client.from("bus_stops").update({ name: clean }).eq("id", id).is("name", null);
     if ("lat" in ok) refresh();
@@ -671,6 +676,7 @@ export async function nameBusStop(id: string, name: string, found = false, spot:
   const { error } = await client.from("bus_stops").update({ name: clean }).eq("id", id);
   if (error) return fail(/column .*name/.test(error.message) ? "Run supabase/minute-by-minute/103_bus_stops.sql again (it has bus stops' names now)." : error.message);
   if (spot && [spot.lat, spot.lng].every(Number.isFinite)) {
+    await keepStood(client, id);
     const moved = await client.from("bus_stops").update({ lat: spot.lat, lng: spot.lng }).eq("id", id);
     if (moved.error) return fail(`Saved the name, but couldn't move it there: ${moved.error.message}`);
     await client.from("bus_stops").update({ placed: true }).eq("id", id); // (105 not run: nothing)
@@ -679,10 +685,18 @@ export async function nameBusStop(id: string, name: string, found = false, spot:
   return { ok: true };
 }
 
+// Before a bus stop moves onto Google's stop: where it was (where you stood) is kept, if it isn't
+// yet, so your waits there are still found (107; not run: nothing).
+async function keepStood(client: Awaited<ReturnType<typeof mbm>>, id: string) {
+  const { data } = await client.from("bus_stops").select("lat, lng").eq("id", id).maybeSingle();
+  const b = data as { lat: number; lng: number } | null;
+  if (b) await client.from("bus_stops").update({ stood_lat: b.lat, stood_lng: b.lng }).eq("id", id).is("stood_lat", null);
+}
+
 export type OfficialStop = { lat: number; lng: number; name: string };
 // Google's stop, if it's a real spot within 100 m of where you waited; else where you waited.
 function spotOf(o: OfficialStop | null, at: { lat: number; lng: number }) {
-  return o && [o.lat, o.lng].every(Number.isFinite) && metresApart(o, at) <= 100 ? { lat: o.lat, lng: o.lng } : { lat: at.lat, lng: at.lng };
+  return o && [o.lat, o.lng].every(Number.isFinite) && metresApart(o, at) <= 150 ? { lat: o.lat, lng: o.lng } : { lat: at.lat, lng: at.lng };
 }
 function extra(o: OfficialStop | null) {
   const name = o ? String(o.name ?? "").replace(/\s+/g, " ").trim().slice(0, 80) : "";

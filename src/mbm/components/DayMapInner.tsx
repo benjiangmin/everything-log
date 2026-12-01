@@ -182,7 +182,7 @@ function DayMapAll({
         ? []
         : trips.flatMap((t) =>
             (t.waits ?? [])
-              .filter((w) => w.end - w.start >= 60_000 && !busStops.some((b) => metres(b, w.at) <= 40))
+              .filter((w) => w.end - w.start >= 60_000 && !busStops.some((b) => fromStop(w.at, b) <= 40))
               .map((w) => ({
                 key: `${t.key}:${w.start}`,
                 at: w.at,
@@ -519,6 +519,9 @@ function DayMapAll({
               wait={openBus}
               name={busNames[openBus.stop.id] ?? openBus.stop.name ?? null}
               tz={tz}
+              route={trips
+                .filter((t) => openBus.waits.some((w) => t.start <= w.end + 60_000 && t.end >= w.start - 60_000))
+                .flatMap((t) => t.pieces.filter((p) => !p.missing).map((p) => p.path))}
               onRename={(name) => setBusNames((n) => ({ ...n, [openBus.stop.id]: name }))}
               onDone={() => setOpenBus(null)}
             />
@@ -2117,7 +2120,7 @@ function waitsAt(stops: BusStop[], points: RoutePoint[], visits: Visit[]): BusWa
   if (!stops.length || !points.length) return [];
   const at = visits.map((v) => [+new Date(v.arrived_at), v.departed_at ? +new Date(v.departed_at) : Infinity] as const);
   const good = points.filter((p) => (p.accuracy_m ?? 0) <= 65).map((p) => ({ t: +new Date(p.at), lat: p.lat, lng: p.lng }));
-  const near = (p: Spot) => stops.some((b) => metres(p, b) <= 50);
+  const near = (p: Spot) => stops.some((b) => fromStop(p, b) <= 50);
   const runs: { start: number; end: number; dots: Spot[] }[] = [];
   let run: { start: number; end: number; dots: Spot[] } | null = null;
   const close = () => {
@@ -2143,7 +2146,7 @@ function waitsAt(stops: BusStop[], points: RoutePoint[], visits: Visit[]): BusWa
   for (const r of runs) {
     const mid = { lat: r.dots.reduce((x, d) => x + d.lat, 0) / r.dots.length, lng: r.dots.reduce((x, d) => x + d.lng, 0) / r.dots.length };
     const next = good.find((p) => p.t > r.end && p.t <= r.end + 3 * 60_000 && metres(p, mid) >= 60);
-    const stop = pickStop(stops.filter((b) => metres(b, mid) <= 50), mid, next ?? null);
+    const stop = pickStop(stops.filter((b) => fromStop(mid, b) <= 50), mid, next ?? null);
     if (!stop) continue;
     by.set(stop.id, [...(by.get(stop.id) ?? []), { start: r.start, end: r.end }]);
     if (!nexts.has(stop.id)) nexts.set(stop.id, next ?? null);
@@ -2162,6 +2165,17 @@ function waitsAt(stops: BusStop[], points: RoutePoint[], visits: Visit[]): BusWa
     if (fair.length) out.push({ stop, waits: fair, next: nexts.get(stop.id) ?? null });
   }
   return out;
+}
+
+// Where you actually stood at a bus stop (107), when it's kept: the dot sits on Google's stop,
+// which can be further off (over 50 m at East Campus), and your waits are still found by where
+// you stood.
+function stoodOf(b: BusStop): Spot | null {
+  return b.stood_lat != null && b.stood_lng != null ? { lat: b.stood_lat, lng: b.stood_lng } : null;
+}
+function fromStop(p: Spot, b: BusStop): number {
+  const s = stoodOf(b);
+  return Math.min(metres(p, b), s ? metres(p, s) : Infinity);
 }
 
 // Of a few stops close together, the one you were at: with somewhere you went next, the one on
@@ -2312,7 +2326,7 @@ function WaitBox({ wait, tz, onDone }: { wait: RideWait; tz: string; onDone: () 
   );
 }
 
-function BusStopBox({ wait, name, onRename, onDone }: { wait: BusWait; name: string | null; tz?: string; onRename: (name: string) => void; onDone: () => void }) {
+function BusStopBox({ wait, name, route, onRename, onDone }: { wait: BusWait; name: string | null; tz?: string; route: Spot[][]; onRename: (name: string) => void; onDone: () => void }) {
   const [menu, setMenu] = useState(false);
   const [text, setText] = useState(name ?? "");
   const [pick, setPick] = useState<Spot | null>(null); // (a stop picked from the search: its spot too)
@@ -2352,6 +2366,16 @@ function BusStopBox({ wait, name, onRename, onDone }: { wait: BusWait; name: str
           </button>
         </MoreMenu>
       </div>
+      <StopMap
+        stop={pick ?? wait.stop}
+        stood={stoodOf(wait.stop)}
+        next={wait.next ?? null}
+        route={route}
+        onPick={(p) => {
+          setText(p.name);
+          setPick({ lat: p.lat, lng: p.lng });
+        }}
+      />
       <StopSearch
         near={wait.stop}
         next={wait.next ?? null}
@@ -2376,6 +2400,110 @@ function BusStopBox({ wait, name, onRename, onDone }: { wait: BusWait; name: str
       {message && <p className="text-xs text-[#a3473a]">{message}</p>}
     </form>
   );
+}
+
+// A little map of just the bus stops around: Google's stops (named), the one this is (in your
+// route's color), where you actually stood (a faint ring) and your route through, faint. Tap a
+// stop to make it this one.
+const STOP_MAP_STYLE: google.maps.MapTypeStyle[] = [
+  { featureType: "poi", stylers: [{ visibility: "off" }] },
+  { featureType: "transit", stylers: [{ visibility: "off" }] },
+  { featureType: "administrative", stylers: [{ visibility: "off" }] },
+  { featureType: "landscape", elementType: "labels", stylers: [{ visibility: "off" }] },
+  { elementType: "labels.icon", stylers: [{ visibility: "off" }] },
+  { featureType: "road", elementType: "labels", stylers: [{ visibility: "simplified" }] },
+];
+function StopMap({ stop, stood, next, route, onPick }: { stop: Spot; stood: Spot | null; next: Spot | null; route: Spot[][]; onPick: (p: Spot & { name: string }) => void }) {
+  const lib = useMapsLibrary("places");
+  const paint = useContext(PaintOf);
+  const [stops, setStops] = useState<(Spot & { name: string })[] | null>(null);
+  const center = stood ?? stop;
+  useEffect(() => {
+    if (!lib) return;
+    let live = true;
+    const look = (types: string[]) =>
+      lib.Place.searchNearby({
+        fields: ["displayName", "location"],
+        locationRestriction: { center, radius: 150 },
+        includedPrimaryTypes: types,
+        maxResultCount: 12,
+        rankPreference: lib.SearchNearbyRankPreference.DISTANCE,
+      });
+    look(["bus_stop", "bus_station", "transit_station"])
+      .catch(() => look(["bus_station", "transit_station"]))
+      .then(({ places }) => {
+        if (live) setStops(places.filter((x) => x.location && x.displayName).map((x) => ({ lat: x.location!.lat(), lng: x.location!.lng(), name: x.displayName!.trim() })));
+      })
+      .catch(() => live && setStops([]));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per stop
+  }, [lib, center.lat, center.lng]);
+  void next;
+  const here = (s: Spot) => metres(s, stop) < 3;
+  return (
+    <div className="h-40 overflow-hidden rounded-[10px] ring-1 ring-[#e2d5c4]">
+      <Map defaultCenter={center} defaultZoom={18} disableDefaultUI clickableIcons={false} gestureHandling="greedy" styles={STOP_MAP_STYLE} backgroundColor="#f4f1ec">
+        {route.map((p, i) => (
+          <FaintLine key={i} path={p} color={paint.route} />
+        ))}
+        <FitStops spots={[center, stop, ...(stops ?? []).filter((s) => metres(s, center) <= 120)]} />
+        {stood && (
+          <HtmlMarker position={stood} zIndex={1} passive>
+            <span className="block size-3 translate-y-1/2 rounded-full border-2 border-[#86705f]/60 bg-transparent" />
+          </HtmlMarker>
+        )}
+        {!(stops ?? []).some(here) && (
+          <HtmlMarker position={stop} zIndex={3} passive>
+            <span className="block size-3.5 translate-y-1/2 rounded-full border-2 border-[#3e281b]" style={{ background: paint.route }} />
+          </HtmlMarker>
+        )}
+        {(stops ?? []).map((s) => (
+          <HtmlMarker key={`${s.name}${s.lat}`} position={s} zIndex={here(s) ? 3 : 2}>
+            <button type="button" onClick={() => onPick(s)} title={`Make it ${s.name}`} className="flex translate-y-[calc(50%-0px)] flex-col items-center">
+              <span className="mb-0.5 max-w-28 truncate whitespace-nowrap rounded-full bg-[#faf6f0]/95 px-1.5 text-[10px] font-semibold text-[#3e281b] shadow-sm ring-1 ring-[#3e281b]/20">
+                {s.name}
+              </span>
+              <span
+                className="block size-3.5 rounded-full border-2 border-[#3e281b]"
+                style={{ background: here(s) ? paint.route : "#faf6f0" }}
+              />
+            </button>
+          </HtmlMarker>
+        ))}
+      </Map>
+    </div>
+  );
+}
+
+function FaintLine({ path, color }: { path: Spot[]; color: string }) {
+  const map = useMap();
+  const maps = useMapsLibrary("maps");
+  useEffect(() => {
+    if (!map || !maps) return;
+    const line = new maps.Polyline({ path, map, clickable: false, strokeColor: color, strokeOpacity: 0.35, strokeWeight: 4 });
+    return () => line.setMap(null);
+  }, [map, maps, path, color]);
+  return null;
+}
+
+function FitStops({ spots }: { spots: Spot[] }) {
+  const map = useMap();
+  const core = useMapsLibrary("core");
+  const key = spots.map((s) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`).join("|");
+  useEffect(() => {
+    if (!map || !core || spots.length < 2) return;
+    const b = new core.LatLngBounds();
+    for (const s of spots) b.extend(s);
+    map.fitBounds(b, 28);
+    const once = core.event.addListenerOnce(map, "idle", () => {
+      if ((map.getZoom() ?? 18) > 19) map.setZoom(19);
+    });
+    return () => once.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- when the stops found change
+  }, [map, core, key]);
+  return null;
 }
 
 // The name box, with the bus stops around it as you type (Google's, within 300 m, nearest first;

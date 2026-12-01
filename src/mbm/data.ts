@@ -57,7 +57,7 @@ export type Day = {
 };
 
 // A spot you marked as a bus stop (103_bus_stops.sql).
-export type BusStop = { id: string; lat: number; lng: number; name?: string | null; placed?: boolean };
+export type BusStop = { id: string; lat: number; lng: number; name?: string | null; placed?: boolean; stood_lat?: number | null; stood_lng?: number | null };
 
 // A route saved with a finished day (see Trip in trips.ts, without the dots).
 export type LockedTrip = {
@@ -144,10 +144,8 @@ export async function getDay(dayKey: string): Promise<Day> {
       .limit(3000),
     client
       .from("bus_stops")
-      .select("id, lat, lng, name, placed")
-      .limit(500)
-      .then((r) => (r.error ? client.from("bus_stops").select("id, lat, lng, name").limit(500) : r))
-      .then((r) => (r.error ? client.from("bus_stops").select("id, lat, lng").limit(500) : r)), // (103 not run yet: none; or without its name)
+      .select("*") // (whichever of its columns are there: 103, 105, 107)
+      .limit(500), // (103 not run yet: none; or without its name)
   ]);
   const visitRows = firstVisits.error ? await visitsOn("id, arrived_at, departed_at, lat, lng, places(name)") : firstVisits; // 006 not run yet
   type PlaceRow = { id?: string; name: string; lat?: number; lng?: number; outline?: Outline | null; outline_checked?: boolean; own_name?: string | null; real_name?: string | null; real_address?: string | null };
@@ -204,7 +202,9 @@ export async function getDay(dayKey: string): Promise<Day> {
     finished,
     locked,
     named,
-    busStops: busRows.error ? [] : (busRows.data as BusStop[]),
+    busStops: busRows.error
+      ? []
+      : (busRows.data as BusStop[]).map((b) => ({ id: b.id, lat: b.lat, lng: b.lng, name: b.name ?? null, placed: b.placed, stood_lat: b.stood_lat ?? null, stood_lng: b.stood_lng ?? null })),
   };
 }
 
