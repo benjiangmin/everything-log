@@ -39,7 +39,50 @@ export async function snapLeg(dots: Dot[], mode: "walk" | "bike" | "ride", unrea
     return null;
   }
   if (!matched) return null;
+  // Your dots went out of the way and back where the match cuts straight through (Dec 1: over to
+  // the crosswalk and back, the match crossing 30 m sooner). Asked again, holding the dots
+  // closer to where the phone put them; if that one follows them, it's the one. Otherwise the
+  // match, with your dots for that bit.
+  const off = detours(raw, matched);
+  if (off.some(Boolean)) {
+    const strict = await matchOnce(shape, mode, true);
+    if (strict && strict !== "later") {
+      const fits = judge(raw, strict, length);
+      if (fits && !detours(raw, strict).some(Boolean)) return fits;
+    }
+    return judge(raw, matched, length, off);
+  }
   return judge(raw, matched, length);
+}
+
+// Dots that go their own way where the match doesn't: a few in a row (2+) well off it (20 m+,
+// one 25 m+, further than they say they could be off by, one of them sure to 15 m), along a
+// smooth way (not GPS jumping about), and no shorter than the match there (going round, not a
+// shortcut: blend() has those). On Dec 1 the dots went over to the crosswalk on the far side of
+// Park St and crossed there; the match crossed on this side, about as far.
+export function detours(raw: Dot[], matched: Spot[]): boolean[] {
+  const out = raw.map(() => false);
+  const at = raw.map((d) => project(d, matched));
+  for (let i = 0; i < raw.length; i++) {
+    if (at[i].dist < 20) continue;
+    let j = i;
+    while (j + 1 < raw.length && at[j + 1].dist >= 20) j++;
+    const run = raw.slice(i, j + 1);
+    const before = i - 1;
+    const after = j + 1;
+    if (run.length >= 2 && before >= 0 && after < raw.length) {
+      const far = Math.max(...at.slice(i, j + 1).map((p) => p.dist));
+      const acc = [...run.map(accOf)].sort((x, y) => x - y)[Math.floor(run.length / 2)];
+      let dotLen = 0;
+      for (let k = before + 1; k <= after; k++) dotLen += metres(raw[k - 1], raw[k]);
+      const matchLen = Math.abs(at[after].along - at[before].along);
+      const fk = i + at.slice(i, j + 1).findIndex((p) => p.dist === far);
+      const smooth = dotLen <= (metres(raw[before], raw[fk]) + metres(raw[fk], raw[after])) * 1.3;
+      if (far >= 25 && far > acc * 1.2 && acc <= 25 && Math.min(...run.map(accOf)) <= 15 && smooth && dotLen >= matchLen * 0.7) for (let k = i; k <= j; k++) out[k] = true;
+    }
+    i = j;
+  }
+  return out;
 }
 
 // How far off the phone said a dot could be.
@@ -47,34 +90,34 @@ const accOf = (d: Dot) => Math.min(50, Math.max(5, d.acc ?? 15));
 
 // Whether (and where) to use the match. Worked out fresh every time from the server's answer, so
 // improving these rules never needs the server asked again.
-function judge(raw: Dot[], matched: Spot[], length: number): Spot[] | null {
+function judge(raw: Dot[], matched: Spot[], length: number, off?: boolean[]): Spot[] | null {
   let len = 0;
   for (let i = 1; i < matched.length; i++) len += metres(matched[i - 1], matched[i]);
   if (len > length * 1.6 + 150) return null; // a long detour: not your route
   const near = raw.map((d) => project(d, matched).dist <= Math.max(25, accOf(d) * 2.5));
   if (near.filter(Boolean).length < raw.length * 0.4) return null; // mostly somewhere else
-  return blend(raw, matched, near);
+  return blend(raw, matched, near, off);
 }
 
 // The server's match for a shape, kept in this browser (only its raw answer: the rules above are
 // applied each time). Requests go one at a time, a little apart, and are retried when the
 // server is busy: the public server turns away bursts, and a turned-away request used to mean
 // a day of wobbly lines.
-async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride"): Promise<Spot[] | null | "later"> {
+async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride", strict = false): Promise<Spot[] | null | "later"> {
   tidyOldAnswers();
-  const id = `mbm-match:v1:${mode}:${hash(shape.map((s) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`).join(";"))}`;
+  const id = `mbm-match:v1:${mode}${strict ? ":strict" : ""}:${hash(shape.map((s) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`).join(";"))}`;
   try {
     const kept = localStorage.getItem(id);
     if (kept) return kept === "none" ? null : decodePolyline(kept, 6);
   } catch {}
   const typical = [...shape.map(accOf)].sort((a, b) => a - b)[Math.floor(shape.length / 2)];
   const body = JSON.stringify({
-    shape: shape.map((s) => ({ lat: s.lat, lon: s.lng, time: Math.round(s.t / 1000), radius: Math.round(accOf(s) * 2) })),
+    shape: shape.map((s) => ({ lat: s.lat, lon: s.lng, time: Math.round(s.t / 1000), radius: Math.round(accOf(s) * (strict ? 1 : 2)) })),
     ...COSTING[mode],
     shape_match: "map_snap",
     use_timestamps: true,
     directions_type: "none",
-    trace_options: { search_radius: Math.round(Math.min(60, typical * 2.5)), gps_accuracy: Math.round(typical), breakage_distance: 400, turn_penalty_factor: 300 },
+    trace_options: { search_radius: Math.round(Math.min(60, typical * (strict ? 1.2 : 2.5))), gps_accuracy: Math.round(typical), breakage_distance: 400, turn_penalty_factor: 300 },
   });
   for (let attempt = 0; attempt < 4; attempt++) {
     let res: Response;
@@ -167,8 +210,8 @@ export function encodePolyline(path: Spot[], precision: number) {
 // The match, except where your dots clearly show a shortcut it doesn't know (cutting across a
 // lawn, where the map goes the long way round). Compared between where the dots leave the match
 // and where they rejoin it. Dots drifting off and back (common near buildings) stay on the match.
-function blend(raw: Dot[], matched: Spot[], near: boolean[]): Spot[] {
-  const ok = near.map((n, i) => n || (i > 0 && i < near.length - 1 && near[i - 1] && near[i + 1]));
+function blend(raw: Dot[], matched: Spot[], near: boolean[], off?: boolean[]): Spot[] {
+  const ok = near.map((n, i) => !off?.[i] && (n || (i > 0 && i < near.length - 1 && near[i - 1] && near[i + 1])));
   for (let i = 0; i < raw.length; i++) {
     if (ok[i]) continue;
     let j = i;
@@ -187,7 +230,7 @@ function blend(raw: Dot[], matched: Spot[], near: boolean[]): Spot[] {
       const run = raw.slice(i, j + 1);
       const sure = [...run.map(accOf)].sort((x, y) => x - y)[Math.floor(run.length / 2)] <= 15;
       const shortcut = run.length >= 3 && run[run.length - 1].t - run[0].t >= 25_000 && sure && matchLen > dotLen * 1.3 + 25;
-      if (!shortcut) for (let k = i; k <= j; k++) ok[k] = true;
+      if (!shortcut && !off?.slice(i, j + 1).some(Boolean)) for (let k = i; k <= j; k++) ok[k] = true;
     }
     i = j;
   }
