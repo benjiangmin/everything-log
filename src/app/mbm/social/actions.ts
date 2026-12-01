@@ -27,7 +27,7 @@ export type Person = {
   at?: string;
   now?: Now | null;
 };
-export type Share = { now: string; bar: string; stats: string; days: string; map: string; map_names?: "on" | "off"; map_routes?: "on" | "off" };
+export type Share = { now: string; bar: string; stats: string; days: string; pins?: string; map: string; map_names?: "on" | "off"; map_routes?: "on" | "off" };
 export type Social = {
   me: { id?: string; username: string | null; name: string | null; avatar: string | null; share: Partial<Share>; now?: Now | null } | null;
   following: Person[];
@@ -38,8 +38,16 @@ export type Social = {
   pinned: string[];
 };
 export type Slice = { start: string; end: string; name: string; color: string };
+// A stat pinned to a profile (100): time on a job or category, or visits to / time at a place,
+// for today, this week, month or year, or all time. value: seconds, or a number of visits.
+// buckets: the same, hour by hour / day by day / month by month, for a little chart.
+export type StatKind = "job" | "category" | "place_visits" | "place_time";
+export type StatSpan = "day" | "week" | "month" | "year" | "all";
+export type PinnedStat = { id: string; kind: StatKind; ref: string; span: StatSpan; name: string; color: string | null; outline: [number, number][] | null; value: number; buckets: number[] };
+
 export type Profile = Person & {
   banner?: string | null; // (098) the background behind their picture and name
+  pinnedStats?: PinnedStat[] | null; // (100) null: none they let you see
   day: string;
   today: boolean;
   pinned: string[];
@@ -87,11 +95,12 @@ export async function loadProfile(username: string, day?: string): Promise<Profi
   const same = (p: { username: string | null }) => p.username?.toLowerCase() === username.toLowerCase();
   const id = person?.id ?? [...(mine?.following ?? []), ...(mine?.followers ?? [])].find(same)?.id ?? (mine?.me && same(mine.me) ? mine.me.id : undefined);
   if (!id) return null;
-  const [{ data }, banner] = await Promise.all([
+  const [{ data }, banner, stats] = await Promise.all([
     client.rpc("social_profile", { p_user: id, p_day: day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null, p_tz: mbmTz() }),
     client.rpc("social_banner", { p_user: id }), // (098; before it: none)
+    client.rpc("social_pinned_stats", { p_user: id, p_tz: mbmTz() }), // (100; before it: none)
   ]);
-  return data ? { ...(data as Profile), banner: (banner.data as string | null) ?? null } : null;
+  return data ? { ...(data as Profile), banner: (banner.data as string | null) ?? null, pinnedStats: (stats.data as PinnedStat[] | null) ?? null } : null;
 }
 
 // Your own profile, everything on it (for What others see's preview, which takes away what each
@@ -100,8 +109,12 @@ export async function myProfile(): Promise<Profile | null> {
   const client = await mbm();
   const { data: u } = await client.auth.getUser();
   if (!u.user) return null;
-  const [{ data }, banner] = await Promise.all([client.rpc("social_profile", { p_user: u.user.id, p_day: null, p_tz: mbmTz() }), client.rpc("social_banner", { p_user: u.user.id })]);
-  return data ? { ...(data as Profile), banner: (banner.data as string | null) ?? null } : null;
+  const [{ data }, banner, stats] = await Promise.all([
+    client.rpc("social_profile", { p_user: u.user.id, p_day: null, p_tz: mbmTz() }),
+    client.rpc("social_banner", { p_user: u.user.id }),
+    client.rpc("social_pinned_stats", { p_user: u.user.id, p_tz: mbmTz() }),
+  ]);
+  return data ? { ...(data as Profile), banner: (banner.data as string | null) ?? null, pinnedStats: (stats.data as PinnedStat[] | null) ?? null } : null;
 }
 
 export async function setUsername(username: string): Promise<Done> {
@@ -175,4 +188,40 @@ export async function socialNews(): Promise<News> {
   const newest = (xs: { at?: string }[] | null | undefined) => (xs ?? []).map((x) => x.at ?? "").filter(Boolean).sort().at(-1) ?? null;
   const r = recent.data as { accepted?: { at?: string }[]; followers?: { at?: string }[] } | null;
   return { followers: newest(r?.followers), requests: newest(incoming.data as { at?: string }[] | null), following: newest(r?.accepted) };
+}
+
+// ---------- Pinned stats (100) ----------
+// What you can pin: your jobs and categories (not private ones: they'd say Busy), and your places.
+export async function pinOptions(): Promise<{ jobs: { id: string; name: string; color: string }[]; categories: { id: string; name: string; color: string }[]; places: { id: string; name: string }[] }> {
+  const client = await mbm();
+  const [j, c, p] = await Promise.all([
+    client.from("activities").select("id, name, color").eq("private", false).order("name"),
+    client.from("categories").select("id, name, color").eq("private", false).order("name"),
+    client.from("places").select("id, name").order("name"),
+  ]);
+  return {
+    jobs: (j.data ?? []) as { id: string; name: string; color: string }[],
+    categories: (c.data ?? []) as { id: string; name: string; color: string }[],
+    places: (p.data ?? []) as { id: string; name: string }[],
+  };
+}
+
+const KINDS = ["job", "category", "place_visits", "place_time"];
+const SPANS = ["day", "week", "month", "year", "all"];
+const PIN_NEEDS = "Run supabase/minute-by-minute/100_pinned_stats.sql in Supabase first.";
+
+export async function addPinnedStat(kind: StatKind, ref: string, span: StatSpan): Promise<Done> {
+  if (!KINDS.includes(kind) || !SPANS.includes(span) || !isId(ref)) return { ok: false, message: "Pick what to show." };
+  const { error } = await (await mbm()).from("profile_stats").insert({ kind, ref, span });
+  if (error) return { ok: false, message: /profile_stats/.test(error.message) && /exist/.test(error.message) ? PIN_NEEDS : /up to 6/.test(error.message) ? "You can pin up to 6 stats." : error.message };
+  revalidatePath("/mbm/social", "layout");
+  return { ok: true };
+}
+
+export async function removePinnedStat(id: string): Promise<Done> {
+  if (!isId(id)) return { ok: false, message: "Not found." };
+  const { error } = await (await mbm()).from("profile_stats").delete().eq("id", id);
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/mbm/social", "layout");
+  return { ok: true };
 }

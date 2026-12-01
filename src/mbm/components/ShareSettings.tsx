@@ -5,7 +5,8 @@ import { useMemo, useRef, useState, useTransition, type ReactNode } from "react"
 import { saveBanner } from "@/app/mbm/actions";
 import { useRouter } from "next/navigation";
 import FriendProfile from "./FriendProfile";
-import { pinDay, setShare, setUsername, type Profile, type Share } from "@/app/mbm/social/actions";
+import { addPinnedStat, pinDay, removePinnedStat, setShare, setUsername, type Profile, type Share, type StatKind, type StatSpan } from "@/app/mbm/social/actions";
+import { SPAN_TEXT, statText } from "./PinnedStatCards";
 
 // Settings → What others see: your username, then who sees what, in groups (your day, your map),
 // each a row of buttons. Beside it, your profile as someone would see it (pick who: anyone, a
@@ -69,6 +70,7 @@ function asSeenBy(p: Profile, share: Share, who: Who): Profile {
     stops: map ? p.stops?.map((s) => (names ? s : { ...s, name: null, outline: null })) : undefined,
     route: map && routes ? p.route : undefined,
     locked: map && routes ? p.locked : undefined,
+    pinnedStats: sees(share.pins ?? "nobody", who) ? p.pinnedStats : null,
   };
 }
 
@@ -80,7 +82,9 @@ export default function ShareSettings({
   me,
   tz,
   renderedAt,
+  options,
 }: {
+  options: { jobs: { id: string; name: string; color: string }[]; categories: { id: string; name: string; color: string }[]; places: { id: string; name: string }[] };
   username: string | null;
   share: Partial<Share>;
   pinned: string[];
@@ -92,7 +96,7 @@ export default function ShareSettings({
   const router = useRouter();
   const [pending, start] = useTransition();
   const [name, setName] = useState(username ?? "");
-  const [value, setValue] = useState<Share>({ now: "nobody", bar: "nobody", stats: "nobody", days: "nobody", map: "nobody", map_names: "on", map_routes: "on", ...share } as Share);
+  const [value, setValue] = useState<Share>({ now: "nobody", bar: "nobody", stats: "nobody", days: "nobody", pins: "nobody", map: "nobody", map_names: "on", map_routes: "on", ...share } as Share);
   const [day, setDay] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [who, setWho] = useState<Who>("follower");
@@ -188,7 +192,7 @@ export default function ShareSettings({
           <Setting icon={<BarIcon />} label="Your day bar" note="Today's jobs, start to finish.">
             <Buttons label="Your day bar" options={PEOPLE} value={value.bar} disabled={pending} onPick={(v) => change("bar", v)} />
           </Setting>
-          <Setting icon={<PinIcon />} label="Days you pin" note="Past days you choose, with their bar and map.">
+          <Setting icon={<PinIcon />} label="Days you pin" note="Past days you choose (before today), with their bar and map.">
             <Buttons label="Days you pin" options={PEOPLE} value={value.days} disabled={pending} onPick={(v) => change("days", v)} />
             <div className="mt-4 flex flex-wrap items-center gap-2">
               {pinned.map((d) => (
@@ -199,7 +203,7 @@ export default function ShareSettings({
                   </span>
                 </button>
               ))}
-              <DatePicker value={day} max={today} onChange={setDay} label="A day to pin" className="w-52" />
+              <DatePicker value={day} max={yesterday(today)} onChange={setDay} label="A day to pin" className="w-52" />
               <button
                 type="button"
                 disabled={pending || !day}
@@ -213,6 +217,13 @@ export default function ShareSettings({
               </button>
             </div>
           </Setting>
+        </Group>
+
+        <Group icon={<StatIcon />} title="Pinned stats" note="Up to 6 numbers on your profile, like your time eating this week or your visits to a place this year.">
+          <Setting icon={<PeopleIcon />} label="Who sees them">
+            <Buttons label="Who sees your pinned stats" options={PEOPLE} value={value.pins ?? "nobody"} disabled={pending} onPick={(v) => change("pins", v)} />
+          </Setting>
+          <PinBuilder options={options} pinned={me?.pinnedStats ?? []} pending={pending} run={run} />
         </Group>
 
         <Group icon={<MapIcon />} title="Your map" note="Where you went that day. Close friends are picked from your followers on Social.">
@@ -307,6 +318,127 @@ function Buttons<T extends string>({
   );
 }
 
+const yesterday = (d: string) => {
+  const t = new Date(`${d}T12:00:00Z`);
+  t.setUTCDate(t.getUTCDate() - 1);
+  return t.toISOString().slice(0, 10);
+};
+
+// (Pictures as functions: the icons are defined further down the file.)
+const STAT_KINDS: { id: StatKind; label: string; icon: () => ReactNode }[] = [
+  { id: "job", label: "Time on a job", icon: () => <ClockIcon /> },
+  { id: "category", label: "Time on a category", icon: () => <FolderIcon /> },
+  { id: "place_visits", label: "Visits to a place", icon: () => <NameIcon /> },
+  { id: "place_time", label: "Time at a place", icon: () => <TimerPinIcon /> },
+];
+const STAT_SPANS: { id: StatSpan; label: string }[] = [
+  { id: "day", label: "Today" },
+  { id: "week", label: "This week" },
+  { id: "month", label: "This month" },
+  { id: "year", label: "This year" },
+  { id: "all", label: "All time" },
+];
+
+// Your pinned stats (each with a ×), then a stat to add: what kind, which one, which time frame.
+function PinBuilder({
+  options,
+  pinned,
+  pending,
+  run,
+}: {
+  options: { jobs: { id: string; name: string; color: string }[]; categories: { id: string; name: string; color: string }[]; places: { id: string; name: string }[] };
+  pinned: NonNullable<Profile["pinnedStats"]>;
+  pending: boolean;
+  run: (f: () => Promise<{ ok: true } | { ok: false; message: string }>) => void;
+}) {
+  const [kind, setKind] = useState<StatKind>("job");
+  const [ref, setRef] = useState("");
+  const [span, setSpan] = useState<StatSpan>("week");
+  const list = kind === "job" ? options.jobs : kind === "category" ? options.categories : options.places;
+  const full = pinned.length >= 6;
+  return (
+    <div className="grid gap-5">
+      {pinned.length > 0 && (
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {pinned.map((s) => {
+            const t = statText(s);
+            const k = STAT_KINDS.find((x) => x.id === s.kind)!;
+            return (
+              <li key={s.id} className="flex items-center gap-3 rounded-[14px] bg-surface/70 py-2.5 pl-3 pr-2">
+                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-paper" style={{ color: s.color ?? "#4b7f76" }}>
+                  {k.icon()}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold">{t.title}</span>
+                  <span className="block truncate text-xs text-muted">
+                    {k.label} · {SPAN_TEXT[s.span]}
+                  </span>
+                </span>
+                <button type="button" disabled={pending} onClick={() => run(() => removePinnedStat(s.id))} aria-label={`Unpin ${t.title}`} className="grid size-8 place-items-center rounded-full text-muted hover:bg-paper hover:text-ink">
+                  ×
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {full ? (
+        <p className="text-sm text-muted">That&apos;s 6, the most. Unpin one to add another.</p>
+      ) : (
+        <div className="grid gap-4 rounded-[16px] border border-dashed border-line p-4">
+          <p className="text-sm font-semibold">Pin a stat</p>
+          <div role="radiogroup" aria-label="What kind" className="grid grid-cols-2 gap-2">
+            {STAT_KINDS.map((k) => (
+              <button
+                key={k.id}
+                type="button"
+                role="radio"
+                aria-checked={kind === k.id}
+                onClick={() => {
+                  setKind(k.id);
+                  setRef("");
+                }}
+                className={`flex items-center gap-2 rounded-[12px] px-3 py-2.5 text-left text-sm font-semibold transition-colors ${kind === k.id ? "bg-ink text-paper" : "bg-surface text-muted hover:text-ink"}`}
+              >
+                {k.icon()}
+                {k.label}
+              </button>
+            ))}
+          </div>
+          <select
+            value={ref}
+            onChange={(e) => setRef(e.target.value)}
+            aria-label={kind === "job" ? "Which job" : kind === "category" ? "Which category" : "Which place"}
+            className="w-full rounded-full border border-line bg-paper px-4 py-2.5 text-sm"
+          >
+            <option value="">{kind === "job" ? "Pick a job" : kind === "category" ? "Pick a category" : "Pick a place"}</option>
+            {list.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+          <Buttons label="Time frame" options={STAT_SPANS} value={span} onPick={setSpan} />
+          <button
+            type="button"
+            disabled={pending || !ref}
+            onClick={() =>
+              run(async () => {
+                const res = await addPinnedStat(kind, ref, span);
+                if (res.ok) setRef("");
+                return res;
+              })
+            }
+            className="justify-self-start rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink disabled:opacity-40"
+          >
+            Pin it
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // A picture shrunk in the browser for your background: the middle of it, 1200 × 500, as a JPEG.
 function wide(f: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -338,6 +470,10 @@ const icon = (d: ReactNode) => (
   </svg>
 );
 const AtIcon = () => icon(<><circle cx="12" cy="12" r="4" /><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" /></>);
+const StatIcon = () => icon(<><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>);
+const ClockIcon = () => icon(<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>);
+const FolderIcon = () => icon(<><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></>);
+const TimerPinIcon = () => icon(<><path d="M12 21s-6-5.4-6-10a6 6 0 0 1 12 0c0 4.6-6 10-6 10z" /><path d="M12 8v3l2 1" /></>);
 const PhotoIcon = () => icon(<><rect x="3" y="5" width="18" height="14" rx="3" /><circle cx="9" cy="10" r="2" /><path d="m21 16-5-5-8 8" /></>);
 const DayIcon = () => icon(<><rect x="3" y="4" width="18" height="17" rx="3" /><path d="M3 9h18M8 2v4M16 2v4" /></>);
 const NowIcon = () => icon(<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>);

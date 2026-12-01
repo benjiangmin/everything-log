@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition, type RefObject } from "react";
 import type { Focus } from "./DayMapInner";
+import PinnedStatCards from "./PinnedStatCards";
 import { isMoving } from "@/mbm/moving";
 import { useRouter } from "next/navigation";
 import Avatar from "./Avatar";
@@ -110,19 +111,36 @@ export default function FriendProfile({ profile: p, tz, renderedAt, preview = fa
       </div>
       {message && <p className="mt-3 text-sm text-danger">{message}</p>}
 
-      {/* Which day: today, or one they pinned. */}
-      {!preview && (p.pinned.length > 0 || !p.today) && (
-        <div className="mt-6 flex flex-wrap gap-2">
-          <Chip href={`/social/${p.username}`} on={p.today}>
-            Today
-          </Chip>
-          {p.pinned.map((d) => (
-            <Chip key={d} href={`/social/${p.username}?day=${d}`} on={p.day === d}>
-              {dayTitle(d)}
-            </Chip>
-          ))}
+      {/* Their pinned stats (100), right under the top. */}
+      {p.pinnedStats && p.pinnedStats.length > 0 && (
+        <div className={preview ? "mt-4" : "mt-6"}>
+          <PinnedStatCards stats={p.pinnedStats} compact={preview} />
         </div>
       )}
+
+      {/* Which day: today, or one they pinned. (In the preview: just shown, nothing to open.) */}
+      {(p.pinned.length > 0 || !p.today) &&
+        (preview ? (
+          <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-muted">Pinned days</span>
+            {p.pinned.map((d) => (
+              <span key={d} className="rounded-full bg-surface px-3 py-1 font-semibold">
+                {dayTitle(d)}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <div className="mt-6 flex flex-wrap gap-2">
+            <Chip href={`/social/${p.username}`} on={p.today}>
+              Today
+            </Chip>
+            {p.pinned.map((d) => (
+              <Chip key={d} href={`/social/${p.username}?day=${d}`} on={p.day === d}>
+                {dayTitle(d)}
+              </Chip>
+            ))}
+          </div>
+        ))}
 
       {/* Nothing running: Untracked, and for how long (since their last entry ended). */}
       {!p.now && p.today && p.sees.now && <Untracked since={p.idle_since ?? lastEnd(p.bar, now)} now={now} />}

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import ShareSettings from "@/mbm/components/ShareSettings";
 import { Card, SubPage } from "@/mbm/components/AccountView";
-import { loadSocial, myProfile } from "../../social/actions";
+import { loadSocial, myProfile, pinOptions } from "../../social/actions";
 import { mbmTz } from "@/mbm/data";
 import { dayKeyOf } from "@/mbm/time";
 import AccountShell from "../shell";
@@ -14,7 +14,7 @@ export default function SharingPage() {
       path="/account/sharing"
       wide
       render={async () => {
-        const [social, me] = await Promise.all([loadSocial(), myProfile().catch(() => null)]);
+        const [social, me, options] = await Promise.all([loadSocial(), myProfile().catch(() => null), pinOptions().catch(() => ({ jobs: [], categories: [], places: [] }))]);
         const today = dayKeyOf(new Date(), mbmTz());
         const mine = social.ok ? social.social.me : null;
         return (
@@ -31,7 +31,7 @@ export default function SharingPage() {
             }
           >
             {social.ok ? (
-              <ShareSettings username={mine?.username ?? null} share={mine?.share ?? {}} pinned={mine ? social.social.pinned : []} today={today} me={me} tz={mbmTz()} renderedAt={await loadedAt()} />
+              <ShareSettings username={mine?.username ?? null} share={mine?.share ?? {}} pinned={mine ? social.social.pinned : []} today={today} me={me} tz={mbmTz()} renderedAt={await loadedAt()} options={options} />
             ) : (
               <Card>
                 <p className="text-sm text-muted">{social.message}</p>
