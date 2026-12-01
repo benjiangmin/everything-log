@@ -293,9 +293,9 @@ function Player({ day, today, title, name, prev, next }: { day: Day; today: bool
 
       {/* Top: where you are, and the way out. */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-3 p-4 sm:p-5">
-        <div className="pointer-events-auto flex items-center gap-1 rounded-full bg-paper/85 p-1 pl-4 shadow-lg shadow-ink/10 ring-1 ring-ink/10 backdrop-blur-md">
+        <div className="pointer-events-auto flex items-center gap-1 rounded-full bg-paper/85 p-1 pl-4 shadow-lg lg:w-80 shadow-ink/10 ring-1 ring-ink/10 backdrop-blur-md">
           <MoonIcon />
-          <span className="ml-1.5 mr-2 font-display text-sm font-semibold">{title}</span>
+          <span className="ml-1.5 mr-2 font-display text-sm font-semibold lg:mr-auto">{title}</span>
           <Link href={`/reflect?day=${prev}`} aria-label="The day before" className="grid size-8 place-items-center rounded-full text-muted transition-colors hover:bg-surface hover:text-ink">
             <Chevron left />
           </Link>
@@ -317,11 +317,12 @@ function Player({ day, today, title, name, prev, next }: { day: Day; today: bool
         </Link>
       </div>
 
-      {stage === "play" && scene && <Story scenes={scenes} idx={pos.idx} p={p} tz={day.tz} />}
-
+      {/* Bottom: your day so far on the left (growing upwards as it plays, the width of the date
+          above it), the player on the right. Side by side, so the list never runs into the bar. */}
       {stage === "play" && scene && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 p-3 sm:p-5">
-          <div className="pointer-events-auto mx-auto max-w-5xl rounded-[28px] bg-paper/90 p-4 shadow-2xl shadow-ink/25 ring-1 ring-ink/10 backdrop-blur-xl sm:p-5">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 top-20 z-20 flex items-end gap-4 p-3 sm:p-5">
+          <Story scenes={scenes} idx={pos.idx} p={p} tz={day.tz} />
+          <div className="pointer-events-auto mx-auto min-w-0 max-w-5xl flex-1 rounded-[28px] bg-paper/90 p-4 shadow-2xl shadow-ink/25 ring-1 ring-ink/10 backdrop-blur-xl sm:p-5">
             <Caption key={pos.idx} scene={scene} p={p} n={pos.idx + 1} of={scenes.length} tz={day.tz} />
             <Bar placed={placed} scenes={scenes} idx={pos.idx} playT={playT} from={barFrom} to={barTo} dayStart={dayStart} tz={day.tz} byId={byId} onSeek={seek} />
             <div className="mt-3 flex items-center justify-between gap-3">
@@ -387,10 +388,10 @@ function Story({ scenes, idx, p, tz }: { scenes: Scene[]; idx: number; p: number
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }, [idx]);
   return (
-    <aside aria-label="Your day so far" className="pointer-events-none absolute bottom-[21.5rem] right-4 top-20 z-20 hidden w-80 flex-col justify-end lg:flex xl:right-6">
+    <aside aria-label="Your day so far" className="pointer-events-none hidden max-h-full w-80 shrink-0 flex-col justify-end self-stretch lg:flex">
       <div className="pointer-events-auto max-h-full overflow-hidden rounded-[24px] bg-paper/88 shadow-xl shadow-ink/15 ring-1 ring-ink/10 backdrop-blur-md">
         <p className="px-5 pb-1 pt-4 text-xs font-semibold text-muted">Your day so far</p>
-        <ol ref={box} className="max-h-[calc(100dvh-29rem)] overflow-y-auto px-3 pb-3 [scrollbar-width:none]">
+        <ol ref={box} className="max-h-[calc(100dvh-12rem)] overflow-y-auto px-3 pb-3 [scrollbar-width:none]">
           {scenes.slice(0, idx + 1).map((s, i) => {
             const now = i === idx;
             const gap = s.kind === "gap";
