@@ -5,6 +5,7 @@ import { readDark, readDarkServer, subscribeDark } from "@/components/ui/theme";
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import { APIProvider, InfoWindow, Map, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
 import { useRouter } from "next/navigation";
+import { createPortal } from "react-dom";
 import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutline, moveStop, myPlaces, pastDrawings, rememberedRoute, removeStop, markBusStop, markBusStopAt, unmarkBusStop, nameBusStop, reportRoute, saveDrawing, savedDrawings, trustedRoutes, saveBlock, setPlaceOutline, setStopOutline, setStopPlace, trailCells, type PlaceLite, type PlacePick } from "@/app/mbm/actions";
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
@@ -475,14 +476,16 @@ function DayMapAll({
                 point(null);
                 setOpenWait(w);
               }}
-              onEnter={(el) => gestures !== "none" && openWait?.key !== w.key && point({ trips: [], stops: [], waits: [w], busName: "Waited for a ride", ...overStop(el) })}
+              onEnter={(el) => gestures !== "none" && openWait?.key !== w.key && point({ trips: [], stops: [], waits: [w], busName: "Wait", ...overStop(el) })}
               onLeave={() => point(null)}
             />
           </HtmlMarker>
         ))}
         {openWait && (
           <InfoWindow position={openWait.at} pixelOffset={[0, -8]} onCloseClick={() => setOpenWait(null)} headerDisabled>
-            <WaitBox wait={openWait} tz={tz} onDone={() => setOpenWait(null)} />
+            <KeepInView>
+              <WaitBox wait={openWait} tz={tz} onDone={() => setOpenWait(null)} />
+            </KeepInView>
           </InfoWindow>
         )}
         <BusNamer waits={busWaits} onName={(id, name) => setBusNames((n) => ({ ...n, [id]: name }))} />
@@ -504,6 +507,7 @@ function DayMapAll({
         ))}
         {openBus && (
           <InfoWindow position={{ lat: openBus.stop.lat, lng: openBus.stop.lng }} pixelOffset={[0, -14]} onCloseClick={() => setOpenBus(null)} headerDisabled>
+            <KeepInView>
             <BusStopBox
               wait={openBus}
               name={busNames[openBus.stop.id] ?? openBus.stop.name ?? null}
@@ -511,6 +515,7 @@ function DayMapAll({
               onRename={(name) => setBusNames((n) => ({ ...n, [openBus.stop.id]: name }))}
               onDone={() => setOpenBus(null)}
             />
+            </KeepInView>
           </InfoWindow>
         )}
         {open && (
@@ -2116,6 +2121,13 @@ function waitsAt(stops: BusStop[], points: RoutePoint[]): BusWait[] {
       }
     }
     if (run && run.end - run.start >= 60_000) waits.push(run);
+    // (One wait, even if you stepped away from it for a bit: 9:32–9:33 and 9:35–9:38 on Dec 1.)
+    for (let i = waits.length - 1; i > 0; i--) {
+      if (waits[i].start - waits[i - 1].end <= 3 * 60_000) {
+        waits[i - 1].end = waits[i].end;
+        waits.splice(i, 1);
+      }
+    }
     if (waits.length) out.push({ stop, waits });
   }
   return out;
@@ -2201,7 +2213,7 @@ function WaitRing({ dim, onClick, onEnter, onLeave }: { dim: boolean; onClick: (
     <span className="block translate-y-1/2">
       <button
         type="button"
-        aria-label="Waited for a ride here"
+        aria-label="Wait"
         onClick={onClick}
         onMouseEnter={(e) => onEnter(e.currentTarget)}
         onMouseLeave={onLeave}
@@ -2218,16 +2230,16 @@ function WaitBox({ wait, tz, onDone }: { wait: RideWait; tz: string; onDone: () 
   const [message, setMessage] = useState<string | null>(null);
   const [pending, run] = useTransition();
   return (
-    <div className="flex w-60 flex-col gap-1 p-1 pr-4 font-sans">
+    <div className="flex w-72 flex-col gap-2 p-1 pr-4 font-sans">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-[#2b1c14]">Waited for a ride</p>
+        <p className="text-[11px] font-semibold text-[#86705f]">Wait</p>
         <MoreMenu open={menu} setOpen={setMenu}>
           <button
             type="button"
             disabled={pending}
             onClick={() =>
               run(async () => {
-                const res = await markBusStopAt(wait.at.lat, wait.at.lng);
+                const res = await markBusStopAt(wait.at.lat, wait.at.lng, new Date(wait.start).toISOString(), new Date(wait.end).toISOString());
                 if (res.ok) onDone();
                 else setMessage(res.message);
               })
@@ -2238,15 +2250,20 @@ function WaitBox({ wait, tz, onDone }: { wait: RideWait; tz: string; onDone: () 
           </button>
         </MoreMenu>
       </div>
-      <p className="text-xs text-[#86705f]">
+      <p className="text-sm text-[#2b1c14]">
         {clock(new Date(wait.start), tz)} – {clock(new Date(wait.end), tz)} · {span(wait.end - wait.start)}
       </p>
       {message && <p className="text-xs text-[#a3473a]">{message}</p>}
+      <div className="mt-1 flex gap-1.5 border-t border-[#e2d5c4] pt-2">
+        <IconButton label="Close" onClick={onDone} className="text-[#86705f] hover:bg-[#f0e7db]">
+          <path d="M6 6l12 12M18 6L6 18" />
+        </IconButton>
+      </div>
     </div>
   );
 }
 
-function BusStopBox({ wait, name, tz, onRename, onDone }: { wait: BusWait; name: string | null; tz: string; onRename: (name: string) => void; onDone: () => void }) {
+function BusStopBox({ wait, name, onRename, onDone }: { wait: BusWait; name: string | null; tz?: string; onRename: (name: string) => void; onDone: () => void }) {
   const [menu, setMenu] = useState(false);
   const [text, setText] = useState(name ?? "");
   const [message, setMessage] = useState<string | null>(null);
@@ -2264,7 +2281,7 @@ function BusStopBox({ wait, name, tz, onRename, onDone }: { wait: BusWait; name:
           onDone();
         });
       }}
-      className="flex w-64 flex-col gap-1.5 p-1 pr-4 font-sans"
+      className="flex w-72 flex-col gap-2 p-1 pr-4 font-sans"
     >
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] font-semibold text-[#86705f]">Bus stop</p>
@@ -2292,11 +2309,6 @@ function BusStopBox({ wait, name, tz, onRename, onDone }: { wait: BusWait; name:
         maxLength={80}
         className="rounded-[10px] border border-[#e2d5c4] bg-[#faf6f0] px-2.5 py-2 text-sm text-[#2b1c14] outline-none focus:border-[#2b1c14]"
       />
-      {wait.waits.map((w) => (
-        <p key={w.start} className="text-xs text-[#86705f]">
-          {clock(new Date(w.start), tz)} – {clock(new Date(w.end), tz)} · {span(w.end - w.start)}
-        </p>
-      ))}
       <div className="mt-1 flex gap-1.5 border-t border-[#e2d5c4] pt-2">
         <IconButton label="Close" onClick={onDone} className="text-[#86705f] hover:bg-[#f0e7db]">
           <path d="M6 6l12 12M18 6L6 18" />
@@ -2319,7 +2331,7 @@ function BusNamer({ waits, onName }: { waits: BusWait[]; onName: (id: string, na
     if (!lib) return;
     for (const w of waits) {
       const id = w.stop.id;
-      if (w.stop.name || asked.current.has(id)) continue;
+      if ((w.stop.name && w.stop.placed !== false) || asked.current.has(id)) continue;
       asked.current.add(id);
       const look = (types: string[]) =>
         lib.Place.searchNearby({
@@ -2332,10 +2344,14 @@ function BusNamer({ waits, onName }: { waits: BusWait[]; onName: (id: string, na
       look(["bus_stop", "bus_station", "transit_station"])
         .catch(() => look(["bus_station", "transit_station"]))
         .then(({ places }) => {
-          const name = places[0]?.displayName?.trim();
-          if (!name) return;
-          onName(id, name);
-          void nameBusStop(id, name, true).catch(() => undefined);
+          const p = places[0];
+          const name = p?.displayName?.trim();
+          const spot = p?.location ? { lat: p.location.lat(), lng: p.location.lng() } : null;
+          // (Its spot too: the stop itself, by the curb, not the middle of where you stood.)
+          const there = spot && metres(spot, w.stop) <= 40 ? spot : null;
+          if (!name && !there) return void nameBusStop(id, "", true, null).catch(() => undefined);
+          if (name && !w.stop.name) onName(id, name);
+          void nameBusStop(id, name ?? "", true, there).catch(() => undefined);
         })
         .catch(() => undefined);
     }
@@ -2343,17 +2359,39 @@ function BusNamer({ waits, onName }: { waits: BusWait[]; onName: (id: string, na
   return null;
 }
 
-// "•••": a few rarely needed things, out of the way.
+// "•••": a few rarely needed things, out of the way. (Its list opens over the page, not inside
+// the map's popup: in there it was cut off, cramped under the popup's edge.)
 function MoreMenu({ open, setOpen, children }: { open: boolean; setOpen: (o: boolean) => void; children: ReactNode }) {
+  const btn = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<{ top: number; right: number } | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const r = btn.current?.getBoundingClientRect();
+    if (r) setAt({ top: r.bottom + 6, right: window.innerWidth - r.right });
+    const away = (e: PointerEvent) => {
+      if (!btn.current?.contains(e.target as Node) && !list.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const close = () => setOpen(false);
+    document.addEventListener("pointerdown", away, true);
+    window.addEventListener("wheel", close, { passive: true });
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("wheel", close);
+      window.removeEventListener("resize", close);
+    };
+  }, [open, setOpen]);
   return (
-    <span className="relative -my-1">
+    <>
       <button
+        ref={btn}
         type="button"
         aria-label="More"
         aria-expanded={open}
         title="More"
         onClick={() => setOpen(!open)}
-        className="grid size-7 place-items-center rounded-full text-[#86705f] hover:bg-[#f0e7db] hover:text-[#2b1c14]"
+        className="-my-1 grid size-7 place-items-center rounded-full text-[#86705f] hover:bg-[#f0e7db] hover:text-[#2b1c14]"
       >
         <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden="true">
           <circle cx="5" cy="12" r="1.8" />
@@ -2361,8 +2399,15 @@ function MoreMenu({ open, setOpen, children }: { open: boolean; setOpen: (o: boo
           <circle cx="19" cy="12" r="1.8" />
         </svg>
       </button>
-      {open && <span className="absolute right-0 top-8 z-10 block rounded-[10px] bg-[#faf6f0] p-1 shadow-lg ring-1 ring-[#e2d5c4]">{children}</span>}
-    </span>
+      {open &&
+        at &&
+        createPortal(
+          <div ref={list} style={{ top: at.top, right: at.right }} className="fixed z-[60] min-w-44 rounded-[12px] bg-[#faf6f0] p-1 font-sans shadow-xl ring-1 ring-[#e2d5c4]">
+            {children}
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
 
