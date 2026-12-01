@@ -242,7 +242,11 @@ export function buildTrips(visits: Visit[], points: RoutePoint[]): Trip[] {
       end: to ? said : dots[dots.length - 1].t, // (its times stay the stops'; only its line takes in the walk-up dots)
       pieces: kept,
       pace: pace(dots),
-      waits: kept.flatMap((p) => (p.dots ? splitLegs(p.dots).filter((l) => l.mode === "wait").map((l) => ({ at: waitSpot(l), start: l.start, end: l.end })) : [])),
+      // (From all of the trip's dots together: a wait is the still bit right before a ride, and
+      // when the ride is its own piece, a piece at a time never saw one: East Campus, Dec 1.)
+      waits: splitLegs(kept.flatMap((p) => p.dots ?? []).sort((a, b) => a.t - b.t))
+        .filter((l) => l.mode === "wait")
+        .map((l) => ({ at: waitSpot(l), start: l.start, end: l.end })),
       looseStart: from ? null : spot(dots[0]),
       looseEnd: to ? null : spot(dots[dots.length - 1]),
     });
