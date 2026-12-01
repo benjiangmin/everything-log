@@ -2097,40 +2097,52 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
 }
 
 // ---------- Bus stops (103) ----------
-type BusWait = { stop: BusStop; waits: Span[] };
+type BusWait = { stop: BusStop; waits: Span[]; next?: Spot | null }; // (next: where you went after its first wait)
 
-// Each time your dots stayed by one of your bus stops (within 35 m) for a minute or more.
-// Not while you were at a stop (sitting in Memorial Union next to its bus stop isn't waiting for
-// a bus), and never over 45 minutes.
+// Each time your dots stayed by your bus stops (within 50 m) a minute or more: not while you were
+// at a stop (sitting in Memorial Union next to its bus stop isn't waiting for a bus), never over
+// 45 minutes, and one wait even if you stepped away for a bit (9:32–9:33 and 9:35–9:38, Dec 1).
+// Each wait is at one stop only: the nearest, or, with stops on both sides of the street (one
+// each way), the one on the right of where you went next (buses drive on the right).
 function waitsAt(stops: BusStop[], points: RoutePoint[], visits: Visit[]): BusWait[] {
   if (!stops.length || !points.length) return [];
   const at = visits.map((v) => [+new Date(v.arrived_at), v.departed_at ? +new Date(v.departed_at) : Infinity] as const);
+  const good = points.filter((p) => (p.accuracy_m ?? 0) <= 65).map((p) => ({ t: +new Date(p.at), lat: p.lat, lng: p.lng }));
+  const near = (p: Spot) => stops.some((b) => metres(p, b) <= 50);
+  const runs: { start: number; end: number; dots: Spot[] }[] = [];
+  let run: { start: number; end: number; dots: Spot[] } | null = null;
+  const close = () => {
+    if (run && run.end - run.start >= 60_000) runs.push(run);
+    run = null;
+  };
+  for (const p of good) {
+    if (at.some(([a, b]) => p.t >= a && p.t <= b) || !near(p)) {
+      close();
+      continue;
+    }
+    if (run && p.t - run.end <= 5 * 60_000) {
+      run.end = p.t;
+      run.dots.push(p);
+    } else {
+      close();
+      run = { start: p.t, end: p.t, dots: [p] };
+    }
+  }
+  close();
+  const by = new globalThis.Map<string, Span[]>();
+  const nexts = new globalThis.Map<string, Spot | null>();
+  for (const r of runs) {
+    const mid = { lat: r.dots.reduce((x, d) => x + d.lat, 0) / r.dots.length, lng: r.dots.reduce((x, d) => x + d.lng, 0) / r.dots.length };
+    const next = good.find((p) => p.t > r.end && p.t <= r.end + 3 * 60_000 && metres(p, mid) >= 60);
+    const stop = pickStop(stops.filter((b) => metres(b, mid) <= 50), mid, next ?? null);
+    if (!stop) continue;
+    by.set(stop.id, [...(by.get(stop.id) ?? []), { start: r.start, end: r.end }]);
+    if (!nexts.has(stop.id)) nexts.set(stop.id, next ?? null);
+  }
   const out: BusWait[] = [];
   for (const stop of stops) {
-    const waits: Span[] = [];
-    let run: Span | null = null;
-    for (const p of points) {
-      if ((p.accuracy_m ?? 0) > 65) continue;
-      const pt = +new Date(p.at);
-      if (at.some(([a, b]) => pt >= a && pt <= b)) {
-        if (run && run.end - run.start >= 60_000) waits.push(run);
-        run = null;
-        continue;
-      }
-      const t = +new Date(p.at);
-      if (metres(p, stop) <= 35) {
-        if (run && t - run.end <= 5 * 60_000) run.end = t;
-        else {
-          if (run && run.end - run.start >= 60_000) waits.push(run);
-          run = { start: t, end: t };
-        }
-      } else if (run) {
-        if (run.end - run.start >= 60_000) waits.push(run);
-        run = null;
-      }
-    }
-    if (run && run.end - run.start >= 60_000) waits.push(run);
-    // (One wait, even if you stepped away from it for a bit: 9:32–9:33 and 9:35–9:38 on Dec 1.)
+    const waits = by.get(stop.id);
+    if (!waits) continue;
     for (let i = waits.length - 1; i > 0; i--) {
       if (waits[i].start - waits[i - 1].end <= 3 * 60_000) {
         waits[i - 1].end = waits[i].end;
@@ -2138,12 +2150,28 @@ function waitsAt(stops: BusStop[], points: RoutePoint[], visits: Visit[]): BusWa
       }
     }
     const fair = waits.filter((w) => w.end - w.start <= 45 * 60_000);
-    if (fair.length) out.push({ stop, waits: fair });
+    if (fair.length) out.push({ stop, waits: fair, next: nexts.get(stop.id) ?? null });
   }
   return out;
 }
 
-// (Its color: the Commute, or whatever moving entry, it's part of.)
+// Of a few stops close together, the one you were at: with somewhere you went next, the one on
+// the right of that way (from the middle of them all); else the nearest.
+function pickStop<T extends Spot>(cands: T[], mid: Spot, next: Spot | null): T | null {
+  if (!cands.length) return null;
+  const nearest = [...cands].sort((a, b) => metres(a, mid) - metres(b, mid))[0];
+  if (cands.length === 1 || !next) return nearest;
+  const k = Math.cos((mid.lat * Math.PI) / 180);
+  const hx = (next.lng - mid.lng) * k, hy = next.lat - mid.lat;
+  const cx = cands.reduce((x, c) => x + c.lng, 0) / cands.length, cy = cands.reduce((x, c) => x + c.lat, 0) / cands.length;
+  const side = (c: Spot) => hx * (c.lat - cy) - hy * ((c.lng - cx) * k); // (< 0: on the right)
+  const right = cands.filter((c) => side(c) < 0);
+  // (Only a clear call: the stops really are on different sides, a few metres apart at least.)
+  const spread = Math.max(...cands.map((c) => metres(c, { lat: cy, lng: cx })));
+  if (!right.length || right.length === cands.length || spread < 5) return nearest;
+  return right.sort((a, b) => metres(a, mid) - metres(b, mid))[0];
+}
+
 function busRow(w: Span, tz: string, name: string | null | undefined, blocks: Block[], activities: Activity[]): Row {
   let color = "#7f5539";
   let most = 0;
@@ -2276,16 +2304,17 @@ function WaitBox({ wait, tz, onDone }: { wait: RideWait; tz: string; onDone: () 
 function BusStopBox({ wait, name, onRename, onDone }: { wait: BusWait; name: string | null; tz?: string; onRename: (name: string) => void; onDone: () => void }) {
   const [menu, setMenu] = useState(false);
   const [text, setText] = useState(name ?? "");
+  const [pick, setPick] = useState<Spot | null>(null); // (a stop picked from the search: its spot too)
   const [message, setMessage] = useState<string | null>(null);
   const [pending, run] = useTransition();
-  const changed = text.trim() !== (name ?? "") && !!text.trim();
+  const changed = (text.trim() !== (name ?? "") || !!pick) && !!text.trim();
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
         if (!changed) return onDone();
         run(async () => {
-          const res = await nameBusStop(wait.stop.id, text);
+          const res = await nameBusStop(wait.stop.id, text, false, pick);
           if (!res.ok) return setMessage(res.message);
           onRename(text.trim());
           onDone();
@@ -2312,12 +2341,18 @@ function BusStopBox({ wait, name, onRename, onDone }: { wait: BusWait; name: str
           </button>
         </MoreMenu>
       </div>
-      <input
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        placeholder="Its name (University & Park…)"
-        maxLength={80}
-        className="rounded-[10px] border border-[#e2d5c4] bg-[#faf6f0] px-2.5 py-2 text-sm text-[#2b1c14] outline-none focus:border-[#2b1c14]"
+      <StopSearch
+        near={wait.stop}
+        next={wait.next ?? null}
+        text={text}
+        onText={(t) => {
+          setText(t);
+          setPick(null);
+        }}
+        onPick={(p) => {
+          setText(p.name);
+          setPick({ lat: p.lat, lng: p.lng });
+        }}
       />
       <div className="mt-1 flex gap-1.5 border-t border-[#e2d5c4] pt-2">
         <IconButton label="Close" onClick={onDone} className="text-[#86705f] hover:bg-[#f0e7db]">
@@ -2329,6 +2364,82 @@ function BusStopBox({ wait, name, onRename, onDone }: { wait: BusWait; name: str
       </div>
       {message && <p className="text-xs text-[#a3473a]">{message}</p>}
     </form>
+  );
+}
+
+// The name box, with the bus stops around it as you type (Google's, within 300 m, nearest first;
+// the one on the right of where you went next, first, when it's one of a pair). Nothing until you
+// type: what's there is its name already.
+function StopSearch({ near, next, text, onText, onPick }: { near: Spot; next: Spot | null; text: string; onText: (t: string) => void; onPick: (p: Spot & { name: string }) => void }) {
+  const lib = useMapsLibrary("places");
+  const [typed, setTyped] = useState(false);
+  const [all, setAll] = useState<(Spot & { name: string })[] | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!lib || !typed || all) return;
+    let live = true;
+    const look = (types: string[]) =>
+      lib.Place.searchNearby({
+        fields: ["displayName", "location"],
+        locationRestriction: { center: near, radius: 300 },
+        includedPrimaryTypes: types,
+        maxResultCount: 20,
+        rankPreference: lib.SearchNearbyRankPreference.DISTANCE,
+      });
+    look(["bus_stop", "bus_station", "transit_station"])
+      .catch(() => look(["bus_station", "transit_station"]))
+      .then(({ places }) => {
+        if (!live) return;
+        const found = places
+          .filter((x) => x.location && x.displayName)
+          .map((x) => ({ lat: x.location!.lat(), lng: x.location!.lng(), name: x.displayName!.trim() }));
+        const first = pickStop(found.filter((x) => metres(x, near) <= 50), near, next);
+        setAll(first ? [first, ...found.filter((x) => x !== first)] : found);
+      })
+      .catch(() => live && setAll([]));
+    return () => {
+      live = false;
+    };
+  }, [lib, typed, all, near, next]);
+  const q = text.trim().toLowerCase();
+  const shown = typed && open && all ? all.filter((x) => !q || x.name.toLowerCase().includes(q)).slice(0, 6) : [];
+  return (
+    <div className="flex flex-col gap-1">
+      <input
+        value={text}
+        onChange={(e) => {
+          onText(e.target.value);
+          setTyped(true);
+          setOpen(true);
+        }}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onFocus={() => typed && setOpen(true)}
+        placeholder="Search bus stops, or name it"
+        maxLength={80}
+        className="rounded-[10px] border border-[#e2d5c4] bg-[#faf6f0] px-2.5 py-2 text-sm text-[#2b1c14] outline-none focus:border-[#2b1c14]"
+      />
+      {typed && open && all === null && <p className="px-1 text-xs text-[#86705f]">Looking for stops nearby…</p>}
+      {shown.length > 0 && (
+        <ul className="flex flex-col overflow-hidden rounded-[10px] ring-1 ring-[#e2d5c4]">
+          {shown.map((x) => (
+            <li key={`${x.name}${x.lat}`}>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  onPick(x);
+                  setOpen(false);
+                }}
+                className="flex w-full items-baseline justify-between gap-2 bg-[#faf6f0] px-2.5 py-2 text-left text-sm text-[#2b1c14] hover:bg-[#f0e7db]"
+              >
+                <span className="truncate">{x.name}</span>
+                <span className="shrink-0 text-xs text-[#86705f]">{Math.round(metres(x, near))} m</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -2346,19 +2457,22 @@ function BusNamer({ waits, onName }: { waits: BusWait[]; onName: (id: string, na
       const look = (types: string[]) =>
         lib.Place.searchNearby({
           fields: ["displayName", "location"],
-          locationRestriction: { center: { lat: w.stop.lat, lng: w.stop.lng }, radius: 40 },
+          locationRestriction: { center: { lat: w.stop.lat, lng: w.stop.lng }, radius: 50 },
           includedPrimaryTypes: types,
-          maxResultCount: 1,
+          maxResultCount: 5,
           rankPreference: lib.SearchNearbyRankPreference.DISTANCE,
         });
       look(["bus_stop", "bus_station", "transit_station"])
         .catch(() => look(["bus_station", "transit_station"]))
         .then(({ places }) => {
-          const p = places[0];
-          const name = p?.displayName?.trim();
-          const spot = p?.location ? { lat: p.location.lat(), lng: p.location.lng() } : null;
-          // (Its spot too: the stop itself, by the curb, not the middle of where you stood.)
-          const there = spot && metres(spot, w.stop) <= 40 ? spot : null;
+          // (Stops each way, across the street from each other: the one on the right of where you
+          // went next. Its spot too: the stop itself, by the curb, not the middle of where you stood.)
+          const cands = places
+            .filter((x) => x.location && x.displayName)
+            .map((x) => ({ lat: x.location!.lat(), lng: x.location!.lng(), name: x.displayName!.trim() }));
+          const p = pickStop(cands, w.stop, w.next ?? null);
+          const name = p?.name;
+          const there = p && metres(p, w.stop) <= 50 ? { lat: p.lat, lng: p.lng } : null;
           if (!name && !there) return void nameBusStop(id, "", true, null).catch(() => undefined);
           if (name && !w.stop.name) onName(id, name);
           void nameBusStop(id, name ?? "", true, there).catch(() => undefined);

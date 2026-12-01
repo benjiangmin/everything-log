@@ -577,61 +577,51 @@ export async function removeStop(visitId: string): Promise<Result> {
 }
 
 // A bus stop, not a stop (103_bus_stops.sql): the stop goes (the trips either side join into one
-// Commute) and its spot is remembered, so waiting there again is never a stop either.
+// Commute) and its spot is remembered, so waiting there again is never a stop either. The stop is
+// kept with it (106), so "Not a bus stop" can put it back just as it was. (Only the very same spot,
+// within 10 m, is the same bus stop: the stops each way across a street stay two.)
 export async function markBusStop(visitId: string): Promise<Result> {
   if (!isUuid(visitId)) return fail("That stop is gone.");
   const client = await mbm();
-  const { data } = await client.from("visits").select("lat, lng, lk_id").eq("id", visitId).maybeSingle();
-  const v = data as { lat: number; lng: number; lk_id?: string | null } | null;
+  const { data } = await client.from("visits").select("arrived_at, departed_at, lat, lng, accuracy_m, place_id, auto_name, lk_id").eq("id", visitId).maybeSingle();
+  const v = data as { arrived_at: string; departed_at: string | null; lat: number; lng: number; accuracy_m: number | null; place_id: string | null; auto_name: string | null; lk_id?: string | null } | null;
   if (!v) return fail("That stop is gone.");
+  if (!v.departed_at) return fail("You're still there: once you've left, it can be a bus stop.");
   const { data: near } = await client.from("bus_stops").select("id, lat, lng").limit(500);
-  const known = ((near ?? []) as { lat: number; lng: number }[]).some((b) => metresApart(b, v) <= 50);
+  const known = ((near ?? []) as { lat: number; lng: number }[]).some((b) => metresApart(b, v) <= 10);
   if (!known) {
-    const { error } = await client.from("bus_stops").insert({ lat: v.lat, lng: v.lng, lk_id: v.lk_id ?? null });
+    const row = { lat: v.lat, lng: v.lng, lk_id: v.lk_id ?? null };
+    let { error } = await client.from("bus_stops").insert({ ...row, from_visit: v });
+    if (error && /from_visit/.test(error.message)) ({ error } = await client.from("bus_stops").insert(row));
     if (error) return fail(/bus_stops/.test(error.message) ? "Run supabase/minute-by-minute/103_bus_stops.sql first." : error.message);
   }
   return removeStop(visitId);
 }
 
-// A spot where you waited for a ride, on its own (no stop there): a bus stop from now on. A stop
-// the phone made there while you waited (within 50 m, under 45 minutes) goes too.
-export async function markBusStopAt(lat: number, lng: number, from?: string, to?: string): Promise<Result> {
-  if (![lat, lng].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return fail("That spot is off the map.");
+// Not a bus stop after all: forgotten, and the stop it was made from is back as it was (yours
+// now, so the phone doesn't redo it: it once came back as a stop somewhere else entirely, with no
+// route to it).
+export async function unmarkBusStop(id: string): Promise<Result> {
+  if (!isUuid(id)) return fail("That bus stop is gone.");
   const client = await mbm();
-  const { data: near } = await client.from("bus_stops").select("lat, lng").limit(500);
-  if (!((near ?? []) as { lat: number; lng: number }[]).some((b) => metresApart(b, { lat, lng }) <= 50)) {
-    const { error } = await client.from("bus_stops").insert({ lat, lng });
-    if (error) return fail(/bus_stops/.test(error.message) ? "Run supabase/minute-by-minute/103_bus_stops.sql first." : error.message);
-  }
-  if (from && to && !Number.isNaN(+new Date(from)) && !Number.isNaN(+new Date(to))) {
-    const pad = 2 * 60_000;
-    const { data: there } = await client
-      .from("visits")
-      .select("id, lat, lng, arrived_at, departed_at, pinned")
-      .lt("arrived_at", new Date(+new Date(to) + pad).toISOString())
-      .gt("departed_at", new Date(+new Date(from) - pad).toISOString());
-    for (const v of (there ?? []) as { id: string; lat: number; lng: number; arrived_at: string; departed_at: string; pinned: boolean }[]) {
-      if (v.pinned || metresApart(v, { lat, lng }) > 50 || +new Date(v.departed_at) - +new Date(v.arrived_at) > 45 * 60_000) continue;
-      await removeStop(v.id);
-    }
+  let r = await client.from("bus_stops").select("lk_id, from_visit").eq("id", id).maybeSingle();
+  if (r.error) r = (await client.from("bus_stops").select("lk_id").eq("id", id).maybeSingle()) as typeof r;
+  const row = r.data as { lk_id?: string | null; from_visit?: Record<string, unknown> | null } | null;
+  const { error } = await client.from("bus_stops").delete().eq("id", id);
+  if (error) return fail(error.message);
+  const was = row?.from_visit;
+  if (was && typeof was.arrived_at === "string") {
+    const { lk_id: _lk, ...keep } = was as { lk_id?: string };
+    void _lk;
+    const { data: back } = await client.from("visits").insert({ ...keep, source: "locokit", pinned: true }).select("id").maybeSingle();
+    if (back) await unlockDaysOf(client, (back as { id: string }).id);
+  } else if (row?.lk_id) {
+    await client.from("lk_removed").delete().eq("lk_id", row.lk_id);
   }
   refresh();
   return { ok: true };
 }
 
-// Not a bus stop after all: forgotten. (The stop it was marked from comes back the next time the
-// phone sends that day, if it still does: the last day or so.)
-export async function unmarkBusStop(id: string): Promise<Result> {
-  if (!isUuid(id)) return fail("That bus stop is gone.");
-  const client = await mbm();
-  const { data } = await client.from("bus_stops").select("lk_id").eq("id", id).maybeSingle();
-  const lk = (data as { lk_id?: string | null } | null)?.lk_id;
-  const { error } = await client.from("bus_stops").delete().eq("id", id);
-  if (error) return fail(error.message);
-  if (lk) await client.from("lk_removed").delete().eq("lk_id", lk);
-  refresh();
-  return { ok: true };
-}
 
 // A bus stop's name: yours, or Google's nearest stop (found: only if it has none yet; and then
 // its spot too, Google's stop by the curb, when that's within 40 m: 105).
@@ -648,7 +638,10 @@ export async function nameBusStop(id: string, name: string, found = false, spot:
     if ("lat" in ok) refresh();
     return { ok: true };
   }
-  const { error } = await client.from("bus_stops").update({ name: clean }).eq("id", id);
+  // (Picked from the search: that stop's spot too, if it's close, 300 m at most.)
+  const at = spot && [spot.lat, spot.lng].every(Number.isFinite) ? { lat: spot.lat, lng: spot.lng, placed: true } : {};
+  let { error } = await client.from("bus_stops").update({ name: clean, ...at }).eq("id", id);
+  if (error && "lat" in at && /placed/.test(error.message)) ({ error } = await client.from("bus_stops").update({ name: clean, lat: at.lat, lng: at.lng }).eq("id", id));
   if (error) return fail(/name/.test(error.message) ? "Run supabase/minute-by-minute/103_bus_stops.sql again (it has bus stops' names now)." : error.message);
   refresh();
   return { ok: true };
