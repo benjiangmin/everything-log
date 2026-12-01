@@ -32,7 +32,7 @@ export default function FriendProfile({ profile: p, tz, renderedAt, preview = fa
       setMessage(res.ok ? null : res.message);
       router.refresh();
     });
-  const nothing = !p.now && !p.bar && !p.stops;
+  const nothing = !p.now && !p.bar && !p.stops && !p.pinned.length && !p.pinnedStats?.length;
   const [focus, setFocus] = useState<Focus | null>(null); // (pointing at the bar → the map)
   const [marks, setMarks] = useState<{ start: number; end: number }[] | null>(null); // (pointing at the map → the bar)
   const shape = useMemo(() => asBlocks(p.bar ?? []), [p.bar]);
@@ -121,14 +121,23 @@ export default function FriendProfile({ profile: p, tz, renderedAt, preview = fa
       {/* Which day: today, or one they pinned. (In the preview: just shown, nothing to open.) */}
       {(p.pinned.length > 0 || !p.today) &&
         (preview ? (
-          <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-muted">Pinned days</span>
-            {p.pinned.map((d) => (
-              <span key={d} className="rounded-full bg-surface px-3 py-1 font-semibold">
-                {dayTitle(d)}
-              </span>
-            ))}
-          </div>
+          <section className="mt-5">
+            <h3 className="font-display text-base font-semibold">Pinned days</h3>
+            <ul className="mt-2 grid gap-2">
+              {p.pinned.map((d) => (
+                <li key={d} className="flex items-center gap-2.5 rounded-[14px] bg-surface/70 px-3 py-2.5">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" className="shrink-0 text-muted">
+                    <rect x="3" y="4" width="18" height="17" rx="3" />
+                    <path d="M3 9h18M8 2v4M16 2v4" />
+                  </svg>
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-semibold">{dayTitle(d)}</span>
+                    <span className="block text-xs text-muted">Its bar and map</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
         ) : (
           <div className="mt-6 flex flex-wrap gap-2">
             <Chip href={`/social/${p.username}`} on={p.today}>

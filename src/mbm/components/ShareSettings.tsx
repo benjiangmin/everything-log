@@ -5,6 +5,7 @@ import { useMemo, useRef, useState, useTransition, type ReactNode } from "react"
 import { saveBanner } from "@/app/mbm/actions";
 import { useRouter } from "next/navigation";
 import FriendProfile from "./FriendProfile";
+import Select from "./Select";
 import { addPinnedStat, pinDay, removePinnedStat, setShare, setUsername, type Profile, type Share, type StatKind, type StatSpan } from "@/app/mbm/social/actions";
 import { SPAN_TEXT, statText } from "./PinnedStatCards";
 
@@ -192,31 +193,29 @@ export default function ShareSettings({
           <Setting icon={<BarIcon />} label="Your day bar" note="Today's jobs, start to finish.">
             <Buttons label="Your day bar" options={PEOPLE} value={value.bar} disabled={pending} onPick={(v) => change("bar", v)} />
           </Setting>
-          <Setting icon={<PinIcon />} label="Days you pin" note="Past days you choose (before today), with their bar and map.">
-            <Buttons label="Days you pin" options={PEOPLE} value={value.days} disabled={pending} onPick={(v) => change("days", v)} />
-            <div className="mt-4 flex flex-wrap items-center gap-2">
+          {/* Pinned days: their own part, with who sees them, the days, and a day to add. */}
+          <Section icon={<PinIcon />} title="Pinned days" note="Past days you choose, with their bar and map, for people to look back on.">
+            <Buttons label="Who sees your pinned days" options={PEOPLE} value={value.days} disabled={pending} onPick={(v) => change("days", v)} />
+            <ItemList empty="No days pinned yet.">
               {pinned.map((d) => (
-                <button key={d} type="button" disabled={pending} onClick={() => run(() => pinDay(d, false))} className="flex items-center gap-1.5 rounded-full bg-surface py-1.5 pl-3.5 pr-2.5 text-sm font-semibold" title="Stop sharing this day">
-                  {d}
-                  <span aria-hidden="true" className="text-muted">
-                    ×
-                  </span>
-                </button>
+                <Item key={d} icon={<DayIcon />} title={longDay(d)} detail={agoText(d, today)} onRemove={() => run(() => pinDay(d, false))} disabled={pending} />
               ))}
-              <DatePicker value={day} max={yesterday(today)} onChange={setDay} label="A day to pin" className="w-52" />
+            </ItemList>
+            <AddRow label="Pin a day">
+              <DatePicker value={day} max={yesterday(today)} onChange={setDay} label="A day to pin" className="w-56" />
               <button
                 type="button"
-                disabled={pending || !day}
+                disabled={pending || !day || pinned.includes(day)}
                 onClick={() => {
                   run(() => pinDay(day, true));
                   setDay("");
                 }}
-                className="rounded-full px-4 py-2 text-sm font-semibold ring-1 ring-line hover:bg-surface disabled:opacity-40"
+                className="rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink disabled:opacity-40"
               >
                 Pin day
               </button>
-            </div>
-          </Setting>
+            </AddRow>
+          </Section>
         </Group>
 
         <Group icon={<StatIcon />} title="Pinned stats" note="Up to 6 numbers on your profile, like your time eating this week or your visits to a place this year.">
@@ -300,7 +299,7 @@ function Buttons<T extends string>({
   small?: boolean;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className={`inline-flex max-w-full flex-wrap rounded-control bg-surface p-1 ${small ? "text-xs" : "text-sm"}`}>
+    <div role="radiogroup" aria-label={label} className={`inline-flex w-fit max-w-full flex-wrap rounded-control bg-surface p-1 ${small ? "text-xs" : "text-sm"}`}>
       {options.map((o) => (
         <button
           key={o.id}
@@ -357,87 +356,123 @@ function PinBuilder({
   const list = kind === "job" ? options.jobs : kind === "category" ? options.categories : options.places;
   const full = pinned.length >= 6;
   return (
-    <div className="grid gap-5">
-      {pinned.length > 0 && (
-        <ul className="grid gap-2 sm:grid-cols-2">
+    <>
+      <Section icon={<StatIcon />} title="Your pinned stats" note={`${pinned.length} of 6, in this order on your profile.`}>
+        <ItemList empty="Nothing pinned yet.">
           {pinned.map((s) => {
             const t = statText(s);
             const k = STAT_KINDS.find((x) => x.id === s.kind)!;
-            return (
-              <li key={s.id} className="flex items-center gap-3 rounded-[14px] bg-surface/70 py-2.5 pl-3 pr-2">
-                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-paper" style={{ color: s.color ?? "#4b7f76" }}>
-                  {k.icon()}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold">{t.title}</span>
-                  <span className="block truncate text-xs text-muted">
-                    {k.label} · {SPAN_TEXT[s.span]}
-                  </span>
-                </span>
-                <button type="button" disabled={pending} onClick={() => run(() => removePinnedStat(s.id))} aria-label={`Unpin ${t.title}`} className="grid size-8 place-items-center rounded-full text-muted hover:bg-paper hover:text-ink">
-                  ×
-                </button>
-              </li>
-            );
+            return <Item key={s.id} icon={k.icon()} color={s.color ?? "#4b7f76"} title={t.title} detail={`${k.label}, ${SPAN_TEXT[s.span]}`} onRemove={() => run(() => removePinnedStat(s.id))} disabled={pending} />;
           })}
-        </ul>
-      )}
-      {full ? (
-        <p className="text-sm text-muted">That&apos;s 6, the most. Unpin one to add another.</p>
-      ) : (
-        <div className="grid gap-4 rounded-[16px] border border-dashed border-line p-4">
-          <p className="text-sm font-semibold">Pin a stat</p>
-          <div role="radiogroup" aria-label="What kind" className="grid grid-cols-2 gap-2">
-            {STAT_KINDS.map((k) => (
-              <button
-                key={k.id}
-                type="button"
-                role="radio"
-                aria-checked={kind === k.id}
-                onClick={() => {
-                  setKind(k.id);
-                  setRef("");
-                }}
-                className={`flex items-center gap-2 rounded-[12px] px-3 py-2.5 text-left text-sm font-semibold transition-colors ${kind === k.id ? "bg-ink text-paper" : "bg-surface text-muted hover:text-ink"}`}
-              >
-                {k.icon()}
-                {k.label}
-              </button>
-            ))}
+        </ItemList>
+      </Section>
+      <Section icon={<PlusIcon />} title="Pin a stat" note={full ? "That's 6, the most. Unpin one to add another." : "What to count, which one, and over what time."}>
+        {!full && (
+          <div className="grid gap-4">
+            <div role="radiogroup" aria-label="What kind" className="grid grid-cols-2 gap-2">
+              {STAT_KINDS.map((k) => (
+                <button
+                  key={k.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={kind === k.id}
+                  onClick={() => {
+                    setKind(k.id);
+                    setRef("");
+                  }}
+                  className={`flex items-center gap-2 rounded-[12px] px-3 py-2.5 text-left text-sm font-semibold transition-colors ${kind === k.id ? "bg-ink text-paper" : "bg-surface text-muted hover:text-ink"}`}
+                >
+                  {k.icon()}
+                  {k.label}
+                </button>
+              ))}
+            </div>
+            <Select
+              value={ref}
+              onChange={setRef}
+              label={kind === "job" ? "Which job" : kind === "category" ? "Which category" : "Which place"}
+              options={[{ value: "", label: kind === "job" ? "Pick a job" : kind === "category" ? "Pick a category" : "Pick a place" }, ...list.map((o) => ({ value: o.id, label: o.name }))]}
+            />
+            <Buttons label="Time frame" options={STAT_SPANS} value={span} onPick={setSpan} />
+            <button
+              type="button"
+              disabled={pending || !ref}
+              onClick={() =>
+                run(async () => {
+                  const res = await addPinnedStat(kind, ref, span);
+                  if (res.ok) setRef("");
+                  return res;
+                })
+              }
+              className="justify-self-start rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink disabled:opacity-40"
+            >
+              Pin it
+            </button>
           </div>
-          <select
-            value={ref}
-            onChange={(e) => setRef(e.target.value)}
-            aria-label={kind === "job" ? "Which job" : kind === "category" ? "Which category" : "Which place"}
-            className="w-full rounded-full border border-line bg-paper px-4 py-2.5 text-sm"
-          >
-            <option value="">{kind === "job" ? "Pick a job" : kind === "category" ? "Pick a category" : "Pick a place"}</option>
-            {list.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.name}
-              </option>
-            ))}
-          </select>
-          <Buttons label="Time frame" options={STAT_SPANS} value={span} onPick={setSpan} />
-          <button
-            type="button"
-            disabled={pending || !ref}
-            onClick={() =>
-              run(async () => {
-                const res = await addPinnedStat(kind, ref, span);
-                if (res.ok) setRef("");
-                return res;
-              })
-            }
-            className="justify-self-start rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink disabled:opacity-40"
-          >
-            Pin it
-          </button>
+        )}
+      </Section>
+    </>
+  );
+}
+
+// A part of its own inside a setting (pinned days, pinned stats): a line above, a heading with
+// its icon, then what it holds.
+function Section({ icon, title, note, children }: { icon: ReactNode; title: string; note?: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-4 border-t border-line pt-6">
+      <div className="flex items-start gap-3">
+        <span className="mt-0.5 grid size-8 shrink-0 place-items-center text-muted">{icon}</span>
+        <div>
+          <p className="font-semibold">{title}</p>
+          {note && <p className="text-sm text-muted">{note}</p>}
         </div>
-      )}
+      </div>
+      <div className="grid gap-4 sm:pl-11">{children}</div>
     </div>
   );
 }
+
+// What's been added, one row each, in a box of its own.
+function ItemList({ empty, children }: { empty: string; children: ReactNode[] }) {
+  return children.length ? (
+    <ul className="divide-y divide-line overflow-hidden rounded-[16px] bg-paper ring-1 ring-line">{children}</ul>
+  ) : (
+    <p className="rounded-[16px] bg-surface/60 px-4 py-4 text-sm text-muted">{empty}</p>
+  );
+}
+
+function Item({ icon, color, title, detail, onRemove, disabled }: { icon: ReactNode; color?: string; title: string; detail: string; onRemove: () => void; disabled: boolean }) {
+  return (
+    <li className="flex items-center gap-3 px-4 py-3">
+      <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-surface" style={color ? { color } : undefined}>
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-semibold">{title}</span>
+        <span className="block truncate text-sm text-muted">{detail}</span>
+      </span>
+      <button type="button" disabled={disabled} onClick={onRemove} className="rounded-full px-3 py-1.5 text-sm font-semibold text-muted transition-colors hover:bg-surface hover:text-ink disabled:opacity-40">
+        Unpin
+      </button>
+    </li>
+  );
+}
+
+// Adding one: a soft panel with what to add and its button.
+function AddRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-[16px] bg-surface/60 p-3 pl-4">
+      <span className="text-sm font-semibold text-muted">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+const longDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+const agoText = (d: string, today: string) => {
+  const days = Math.round((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${d}T12:00:00Z`)) / 86400000);
+  return days === 1 ? "Yesterday" : days < 7 ? `${days} days ago` : days < 60 ? `${Math.round(days / 7)} weeks ago` : `${Math.round(days / 30)} months ago`;
+};
 
 // A picture shrunk in the browser for your background: the middle of it, 1200 × 500, as a JPEG.
 function wide(f: File): Promise<string> {
@@ -470,6 +505,7 @@ const icon = (d: ReactNode) => (
   </svg>
 );
 const AtIcon = () => icon(<><circle cx="12" cy="12" r="4" /><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" /></>);
+const PlusIcon = () => icon(<><path d="M12 5v14M5 12h14" /></>);
 const StatIcon = () => icon(<><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>);
 const ClockIcon = () => icon(<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>);
 const FolderIcon = () => icon(<><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></>);
