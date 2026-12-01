@@ -207,7 +207,7 @@ const PEDRO_NAMES = (names: google.maps.MapTypeStyle[]): google.maps.MapTypeStyl
 ];
 
 // The Benjamin Special: Pedromap, softer. Zoomed out, grey roads (not near-black) on its light
-// grey. In close (street level), every building outlined in dark grey and the streets washed in
+// grey. In close (street level), buildings as Google Maps draws them and the streets washed in
 // your route's color: blue routes, bluish streets; orange, orangey. By night the same, dark.
 const mix = (a: string, b: string, t: number) => {
   const n = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -217,7 +217,7 @@ const mix = (a: string, b: string, t: number) => {
 const benjaminLook = (tint: string, dark: boolean, tier: 0 | 1 | 2): google.maps.MapTypeStyle[] => {
   const ground = GROUNDS.benjamin[dark ? "night" : "day"];
   const near = tier === 2;
-  const grey = dark ? ["#454240", "#4d4a47", "#56524e"] : ["#bdbab5", "#b2afaa", "#a8a5a0"];
+  const grey = dark ? ["#454240", "#4d4a47", "#56524e"] : ["#4a4e57", "#40444d", "#383b43"];
   // (In close: the route color, mostly washed out into the ground, a little stronger for bigger streets.)
   const tinted = dark ? [mix(tint, ground, 0.62), mix(tint, ground, 0.55), mix(tint, ground, 0.48)] : [mix(tint, "#ffffff", 0.72), mix(tint, "#ffffff", 0.64), mix(tint, "#ffffff", 0.56)];
   const [local, arterial, highway] = near ? tinted : grey;
@@ -228,11 +228,12 @@ const benjaminLook = (tint: string, dark: boolean, tier: 0 | 1 | 2): google.maps
     { featureType: "poi", stylers: [{ visibility: "off" }] },
     { featureType: "transit", stylers: [{ visibility: "off" }] },
     { featureType: "landscape", elementType: "geometry", stylers: [{ color: ground }] },
-    { featureType: "landscape.man_made", elementType: "geometry.fill", stylers: [{ color: ground }] },
+    // (Buildings in close as Google Maps draws them: a pale fill and a soft grey edge.)
+    { featureType: "landscape.man_made", elementType: "geometry.fill", stylers: [{ color: near ? (dark ? "#353331" : "#f1f1f2") : ground }] },
     {
       featureType: "landscape.man_made",
       elementType: "geometry.stroke",
-      stylers: near ? [{ visibility: "on" }, { color: dark ? "#8f8a84" : "#5e5b57" }, { weight: 1 }] : [{ visibility: "off" }],
+      stylers: near ? [{ visibility: "on" }, { color: dark ? "#4a4744" : "#d3d4d8" }, { weight: 1 }] : [{ visibility: "off" }],
     },
     { featureType: "road", elementType: "geometry.stroke", stylers: [{ visibility: "off" }] },
     { featureType: "road.local", elementType: "geometry.fill", stylers: [{ color: local }] },
