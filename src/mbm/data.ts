@@ -57,7 +57,7 @@ export type Day = {
 };
 
 // A spot you marked as a bus stop (103_bus_stops.sql).
-export type BusStop = { id: string; lat: number; lng: number };
+export type BusStop = { id: string; lat: number; lng: number; name?: string | null };
 
 // A route saved with a finished day (see Trip in trips.ts, without the dots).
 export type LockedTrip = {
@@ -142,7 +142,11 @@ export async function getDay(dayKey: string): Promise<Day> {
       .or(`ended_at.is.null,ended_at.gt.${start.toISOString()}`)
       .order("started_at")
       .limit(3000),
-    client.from("bus_stops").select("id, lat, lng").limit(500), // (103 not run yet: none)
+    client
+      .from("bus_stops")
+      .select("id, lat, lng, name")
+      .limit(500)
+      .then((r) => (r.error ? client.from("bus_stops").select("id, lat, lng").limit(500) : r)), // (103 not run yet: none; or without its name)
   ]);
   const visitRows = firstVisits.error ? await visitsOn("id, arrived_at, departed_at, lat, lng, places(name)") : firstVisits; // 006 not run yet
   type PlaceRow = { id?: string; name: string; lat?: number; lng?: number; outline?: Outline | null; outline_checked?: boolean; own_name?: string | null; real_name?: string | null; real_address?: string | null };

@@ -607,6 +607,19 @@ export async function unmarkBusStop(id: string): Promise<Result> {
   return { ok: true };
 }
 
+// A bus stop's name: yours, or Google's nearest stop (found: only if it has none yet).
+export async function nameBusStop(id: string, name: string, found = false): Promise<Result> {
+  if (!isUuid(id)) return fail("That bus stop is gone.");
+  const clean = String(name ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+  if (!clean) return fail("What's it called?");
+  let q = (await mbm()).from("bus_stops").update({ name: clean }).eq("id", id);
+  if (found) q = q.is("name", null);
+  const { error } = await q;
+  if (error) return fail(/name/.test(error.message) ? "Run supabase/minute-by-minute/103_bus_stops.sql again (it has bus stops' names now)." : error.message);
+  if (!found) refresh();
+  return { ok: true };
+}
+
 function metresApart(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
   const k = Math.PI / 180;
   const x = (b.lng - a.lng) * k * Math.cos(((a.lat + b.lat) / 2) * k);

@@ -13,6 +13,7 @@ create table if not exists bus_stops (
   lk_id text, -- (the phone's stop it was marked from: so "Not a bus stop" can bring it back)
   created_at timestamptz not null default now()
 );
+alter table bus_stops add column if not exists name text; -- (Google's nearest stop, or yours)
 create index if not exists bus_stops_user on bus_stops (user_id);
 alter table bus_stops enable row level security;
 drop policy if exists "own bus_stops" on bus_stops;

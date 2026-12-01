@@ -5,7 +5,7 @@ import { readDark, readDarkServer, subscribeDark } from "@/components/ui/theme";
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import { APIProvider, InfoWindow, Map, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
 import { useRouter } from "next/navigation";
-import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutline, moveStop, myPlaces, pastDrawings, rememberedRoute, removeStop, markBusStop, unmarkBusStop, reportRoute, saveDrawing, savedDrawings, trustedRoutes, saveBlock, setPlaceOutline, setStopOutline, setStopPlace, trailCells, type PlaceLite, type PlacePick } from "@/app/mbm/actions";
+import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutline, moveStop, myPlaces, pastDrawings, rememberedRoute, removeStop, markBusStop, unmarkBusStop, nameBusStop, reportRoute, saveDrawing, savedDrawings, trustedRoutes, saveBlock, setPlaceOutline, setStopOutline, setStopPlace, trailCells, type PlaceLite, type PlacePick } from "@/app/mbm/actions";
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
 // Which version of the path engine drew a route (saved with "Route looks wrong" reports).
@@ -133,11 +133,12 @@ function DayMapAll({
   // map (another day) never flashes white, at night especially.
   const [painted, setPainted] = useState(false);
   // What the pointer is on: trips under it (several, where paths overlap) or a stop.
-  const [pointed, setPointed] = useState<{ trips: string[]; stops: string[]; guesses?: string[]; waits?: Span[]; x: number; y: number; cover?: number; under?: number; gap?: number } | null>(null);
+  const [pointed, setPointed] = useState<{ trips: string[]; stops: string[]; guesses?: string[]; waits?: Span[]; busName?: string | null; x: number; y: number; cover?: number; under?: number; gap?: number } | null>(null);
   const [openBus, setOpenBus] = useState<BusWait | null>(null);
   // (103) Waiting at one of your bus stops this day: each time your dots stayed by it (35 m) a
   // minute or more. Not a stop: a dot on the route, in your route's color.
   const busWaits = useMemo(() => waitsAt(busStops, points), [busStops, points]);
+  const [busNames, setBusNames] = useState<Record<string, string>>({}); // (found just now: BusNamer)
   const box = useRef<HTMLDivElement>(null);
   // A stop whose building is known but whose spot is out on the street (GPS wanders indoors): it's
   // drawn in the middle of the building, and its routes go there.
@@ -164,7 +165,11 @@ function DayMapAll({
   }, [stale, dayKey]);
   const built = useMemo(() => (lockedNow ? [] : fitToEntries(buildTrips(visits, points), blocks)), [visits, points, blocks, lockedNow]);
   const filled = useFilledTrips(built, points);
-  const trips: Trip[] = useMemo(() => toStops(lockedNow ? reattach(lockedNow as unknown as Trip[], visits) : filled.trips, visits), [lockedNow, filled.trips, visits]);
+  // (Through your bus stops' dots, the way a line goes into a stop's: shown only, never saved.)
+  const trips: Trip[] = useMemo(
+    () => throughBus(toStops(lockedNow ? reattach(lockedNow as unknown as Trip[], visits) : filled.trips, visits), busWaits),
+    [lockedNow, filled.trips, visits, busWaits],
+  );
   // A finished day, all drawn: save its routes, so it's never redrawn differently later.
   const saved = useRef(false);
   useEffect(() => {
@@ -205,7 +210,7 @@ function DayMapAll({
   const lit = pointed ? { trip: new Set(pointed.trips), stops: new Set(pointed.stops) } : barLit;
 
   // Pointing at something on the map: light it up here, and tell the day bar its times.
-  const point = (p: { trips: string[]; stops: string[]; guesses?: string[]; waits?: Span[]; x: number; y: number; under?: number; gap?: number } | null) => {
+  const point = (p: { trips: string[]; stops: string[]; guesses?: string[]; waits?: Span[]; busName?: string | null; x: number; y: number; under?: number; gap?: number } | null) => {
     // (Just to look at: no bubbles. Someone's profile still lights up what you point at, and tells
     // their bar: onPointer.)
     if (p && viewOnly && !onPointer) return;
@@ -432,9 +437,11 @@ function DayMapAll({
             </HtmlMarker>
           );
         })}
+        <BusNamer waits={busWaits} onName={(id, name) => setBusNames((n) => ({ ...n, [id]: name }))} />
         {busWaits.map((w) => (
           <HtmlMarker key={w.stop.id} position={{ lat: w.stop.lat, lng: w.stop.lng }} zIndex={2}>
             <BusDot
+              name={busNames[w.stop.id] ?? w.stop.name ?? null}
               dim={dimming && pointed?.waits !== w.waits}
               on={pointed?.waits === w.waits}
               onClick={() => {
@@ -442,14 +449,20 @@ function DayMapAll({
                 point(null);
                 setOpenBus(w);
               }}
-              onEnter={(el) => gestures !== "none" && openBus?.stop.id !== w.stop.id && point({ trips: [], stops: [], waits: w.waits, ...overStop(el) })}
+              onEnter={(el) => gestures !== "none" && openBus?.stop.id !== w.stop.id && point({ trips: [], stops: [], waits: w.waits, busName: busNames[w.stop.id] ?? w.stop.name ?? null, ...overStop(el) })}
               onLeave={() => point(null)}
             />
           </HtmlMarker>
         ))}
         {openBus && (
           <InfoWindow position={{ lat: openBus.stop.lat, lng: openBus.stop.lng }} pixelOffset={[0, -14]} onCloseClick={() => setOpenBus(null)} headerDisabled>
-            <BusStopBox wait={openBus} tz={tz} onDone={() => setOpenBus(null)} />
+            <BusStopBox
+              wait={openBus}
+              name={busNames[openBus.stop.id] ?? openBus.stop.name ?? null}
+              tz={tz}
+              onRename={(name) => setBusNames((n) => ({ ...n, [openBus.stop.id]: name }))}
+              onDone={() => setOpenBus(null)}
+            />
           </InfoWindow>
         )}
         {open && (
@@ -628,7 +641,7 @@ function DayMapAll({
           cover={pointed.cover ?? 0}
           heading={!pointed.stops.length && pointed.trips.length > 1 ? `${pointed.trips.length} trips here` : undefined}
           rows={[
-            ...(pointed.waits ?? []).map((w) => busRow(w, tz)),
+            ...(pointed.waits ?? []).map((w) => busRow(w, tz, pointed.busName)),
             ...trips.filter((t) => pointed.trips.includes(t.key)).map((t) => tripRow(t, blocks, activities, tz, pointed.guesses?.includes(t.key))),
             ...(pointed.stops.length ? stopRows(visits.filter((v) => pointed.stops.includes(v.id)), blocks, activities, day, { visits, points, trips }) : []),
           ]}
@@ -2041,37 +2054,89 @@ function waitsAt(stops: BusStop[], points: RoutePoint[]): BusWait[] {
   return out;
 }
 
-function busRow(w: Span, tz: string): Row {
-  return { key: `bus${w.start}`, color: "#2b1c14", title: "Bus stop", detail: `${clock(new Date(w.start), tz)} – ${clock(new Date(w.end), tz)} · waited ${span(w.end - w.start)}` };
+function busRow(w: Span, tz: string, name?: string | null): Row {
+  return { key: `bus${w.start}`, color: "#2b1c14", title: name ? `Bus stop · ${name}` : "Bus stop", detail: `${clock(new Date(w.start), tz)} – ${clock(new Date(w.end), tz)} · waited ${span(w.end - w.start)}` };
 }
 
-// In your route's color, with the stops' dark outline: part of the route, not a stop.
-function BusDot({ dim, on, onClick, onEnter, onLeave }: { dim: boolean; on: boolean; onClick: () => void; onEnter: (el: HTMLElement) => void; onLeave: () => void }) {
+// Like a stop's marker (same size, the line meets it the same way), in your route's color with
+// the stops' dark outline: part of the route, not a stop. Its name above, like an unnamed stop's.
+function BusDot({ name, dim, on, onClick, onEnter, onLeave }: { name: string | null; dim: boolean; on: boolean; onClick: () => void; onEnter: (el: HTMLElement) => void; onLeave: () => void }) {
   const paint = useContext(PaintOf);
   return (
-    <span className="block translate-y-1/2">
     <button
       type="button"
-      aria-label="Bus stop"
+      aria-label={name ? `Bus stop: ${name}` : "Bus stop"}
       onClick={onClick}
       onMouseEnter={(e) => onEnter(e.currentTarget)}
       onMouseLeave={onLeave}
-      className={`grid cursor-pointer place-items-center p-1 transition-[opacity,transform] duration-150 ${dim ? "opacity-35" : ""} ${on ? "scale-125" : ""}`}
+      className={`flex cursor-pointer flex-col items-center transition-[opacity,transform] duration-150 ${dim ? "opacity-35" : ""} ${on ? "scale-125" : ""}`}
+      style={{ transformOrigin: "bottom center" }}
     >
-      <span className="block size-3 rounded-full border-2 border-[#2b1c14] shadow" style={{ background: paint.route }} />
+      {name && (
+        <span className={`mb-1 whitespace-nowrap rounded-full bg-[#faf6f0] px-2 py-0.5 text-[11px] font-semibold text-[#3e281b] shadow-sm ring-1 ring-[#3e281b]/30 ${on ? "invisible" : ""}`}>
+          {name}
+        </span>
+      )}
+      <span className="block size-4 rounded-full border-2 border-[#3e281b] shadow" style={{ background: paint.route }} />
     </button>
-    </span>
   );
 }
 
-function BusStopBox({ wait, tz, onDone }: { wait: BusWait; tz: string; onDone: () => void }) {
+// A trip that waited at a bus stop: its line goes through the stop's dot (the nearest bit of it,
+// within 40 m, bends to it), so it meets the dot the way it meets a stop's.
+function throughBus(trips: Trip[], waits: BusWait[]): Trip[] {
+  if (!waits.length) return trips;
+  return trips.map((t) => {
+    const here = waits.filter((w) => w.waits.some((x) => x.start < t.end + 60_000 && x.end > t.start - 60_000));
+    if (!here.length) return t;
+    let pieces = t.pieces;
+    for (const w of here) {
+      let best: { i: number; j: number; m: number } | null = null;
+      pieces.forEach((p, i) => {
+        if (p.missing) return;
+        for (let j = 0; j + 1 < p.path.length; j++) {
+          const m = toSegment(w.stop, p.path[j], p.path[j + 1]);
+          if (!best || m < best.m) best = { i, j, m };
+        }
+      });
+      const b = best as { i: number; j: number; m: number } | null;
+      if (!b || b.m > 40) continue;
+      pieces = pieces.map((p, i) => (i === b.i ? { ...p, path: [...p.path.slice(0, b.j + 1), { lat: w.stop.lat, lng: w.stop.lng }, ...p.path.slice(b.j + 1)] } : p));
+    }
+    return pieces === t.pieces ? t : { ...t, pieces };
+  });
+}
+
+function toSegment(p: Spot, a: Spot, b: Spot): number {
+  const k = Math.cos((p.lat * Math.PI) / 180);
+  const ax = (a.lng - p.lng) * k, ay = a.lat - p.lat, bx = (b.lng - p.lng) * k, by = b.lat - p.lat;
+  const len = (bx - ax) ** 2 + (by - ay) ** 2;
+  const u = len ? Math.max(0, Math.min(1, -(ax * (bx - ax) + ay * (by - ay)) / len)) : 0;
+  return metres(p, { lat: p.lat + ay + u * (by - ay), lng: p.lng + (ax + u * (bx - ax)) / k });
+}
+
+function BusStopBox({ wait, name, tz, onRename, onDone }: { wait: BusWait; name: string | null; tz: string; onRename: (name: string) => void; onDone: () => void }) {
   const [menu, setMenu] = useState(false);
+  const [text, setText] = useState(name ?? "");
   const [message, setMessage] = useState<string | null>(null);
   const [pending, run] = useTransition();
+  const changed = text.trim() !== (name ?? "") && !!text.trim();
   return (
-    <div className="flex w-60 flex-col gap-1.5 p-1 pr-4 font-sans">
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!changed) return onDone();
+        run(async () => {
+          const res = await nameBusStop(wait.stop.id, text);
+          if (!res.ok) return setMessage(res.message);
+          onRename(text.trim());
+          onDone();
+        });
+      }}
+      className="flex w-64 flex-col gap-1.5 p-1 pr-4 font-sans"
+    >
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-[#2b1c14]">Bus stop</p>
+        <p className="text-[11px] font-semibold text-[#86705f]">Bus stop</p>
         <MoreMenu open={menu} setOpen={setMenu}>
           <button
             type="button"
@@ -2089,14 +2154,62 @@ function BusStopBox({ wait, tz, onDone }: { wait: BusWait; tz: string; onDone: (
           </button>
         </MoreMenu>
       </div>
+      <input
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="Its name (University & Park…)"
+        maxLength={80}
+        className="rounded-[10px] border border-[#e2d5c4] bg-[#faf6f0] px-2.5 py-2 text-sm text-[#2b1c14] outline-none focus:border-[#2b1c14]"
+      />
       {wait.waits.map((w) => (
         <p key={w.start} className="text-xs text-[#86705f]">
           {clock(new Date(w.start), tz)} – {clock(new Date(w.end), tz)} · waited {span(w.end - w.start)}
         </p>
       ))}
+      <div className="mt-1 flex gap-1.5 border-t border-[#e2d5c4] pt-2">
+        <IconButton label="Close" onClick={onDone} className="text-[#86705f] hover:bg-[#f0e7db]">
+          <path d="M6 6l12 12M18 6L6 18" />
+        </IconButton>
+        <IconButton label={pending ? "Saving…" : "Save"} submit disabled={pending || !changed} className="bg-[#3e281b] text-[#faf6f0] disabled:opacity-50">
+          <path d="M5 12.5l4.5 4.5L19 7.5" />
+        </IconButton>
+      </div>
       {message && <p className="text-xs text-[#a3473a]">{message}</p>}
-    </div>
+    </form>
   );
+}
+
+// A bus stop with no name yet: Google's nearest bus or transit stop (within 40 m) names it, once,
+// and it's saved. (Wrong, or none found: name it yourself in its box.)
+function BusNamer({ waits, onName }: { waits: BusWait[]; onName: (id: string, name: string) => void }) {
+  const lib = useMapsLibrary("places");
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    if (!lib) return;
+    for (const w of waits) {
+      const id = w.stop.id;
+      if (w.stop.name || asked.current.has(id)) continue;
+      asked.current.add(id);
+      const look = (types: string[]) =>
+        lib.Place.searchNearby({
+          fields: ["displayName", "location"],
+          locationRestriction: { center: { lat: w.stop.lat, lng: w.stop.lng }, radius: 40 },
+          includedPrimaryTypes: types,
+          maxResultCount: 1,
+          rankPreference: lib.SearchNearbyRankPreference.DISTANCE,
+        });
+      look(["bus_stop", "bus_station", "transit_station"])
+        .catch(() => look(["bus_station", "transit_station"]))
+        .then(({ places }) => {
+          const name = places[0]?.displayName?.trim();
+          if (!name) return;
+          onName(id, name);
+          void nameBusStop(id, name, true).catch(() => undefined);
+        })
+        .catch(() => undefined);
+    }
+  }, [lib, waits, onName]);
+  return null;
 }
 
 // "•••": a few rarely needed things, out of the way.
