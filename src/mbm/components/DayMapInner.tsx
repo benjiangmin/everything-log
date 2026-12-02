@@ -1398,14 +1398,17 @@ function byTheFront(path: Spot[], stop: Visit, dots?: { lat: number; lng: number
   const way = path.slice(0, k);
   if (way.length < 1) return path;
   // The point on the way (its last stretch) closest to the building, and the wall facing it.
+  // (From the end back: a point further back only wins if it's much closer, a quarter. Going
+  // up State St and back past Target, the pass back in front of it was as close as the first,
+  // and won: the walk up and back was cut off.)
   let best: { i: number; at: Spot; door: Spot; m: number } | null = null;
-  for (let i = Math.max(0, way.length - 12); i < way.length; i++) {
-    const cands = [way[i], ...(i + 1 < way.length ? [{ lat: (way[i].lat + way[i + 1].lat) / 2, lng: (way[i].lng + way[i + 1].lng) / 2 }] : [])];
+  for (let i = way.length - 1; i >= Math.max(0, way.length - 12); i--) {
+    const cands = [...(i + 1 < way.length ? [{ lat: (way[i].lat + way[i + 1].lat) / 2, lng: (way[i].lng + way[i + 1].lng) / 2 }] : []), way[i]];
     for (const c of cands) {
       const [la, ln] = closestOnOutline(o, c.lat, c.lng);
       const door = { lat: la, lng: ln };
       const m = metres(c, door);
-      if (!best || m < best.m - 0.5) best = { i, at: c, door, m };
+      if (!best || m < best.m * 0.75) best = { i, at: c, door, m };
     }
   }
   if (!best) return path;
