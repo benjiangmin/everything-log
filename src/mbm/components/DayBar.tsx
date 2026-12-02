@@ -665,6 +665,25 @@ export default function DayBar({
         </>
       )}
 
+      {/* A little "v" over each, pointing down at it: a sliver, or one the same color as the
+          outline, is easy to miss. */}
+      {marks?.map((m, i) => {
+        const left = at(Math.max(m.start, dayStart));
+        const right = at(Math.min(m.end, dayEnd));
+        if (right <= 0 || left >= 100) return null;
+        return (
+          <svg
+            key={`v-${i}`}
+            aria-hidden="true"
+            viewBox="0 0 12 8"
+            className="pointer-events-none absolute top-0 z-30 h-2 w-3 -translate-x-1/2 -translate-y-[calc(100%+3px)] overflow-visible text-ink"
+            style={{ left: `${(Math.max(0, left) + Math.min(100, right)) / 2}%` }}
+          >
+            <path d="M1.5 1.5 6 6.5l4.5-5" fill="none" className="stroke-paper" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M1.5 1.5 6 6.5l4.5-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        );
+      })}
       <div
         ref={barRef}
         className={`relative overflow-hidden rounded-control bg-paper ring-1 ring-line ${zoomed ? "cursor-grab touch-pan-y active:cursor-grabbing" : ""}`}
