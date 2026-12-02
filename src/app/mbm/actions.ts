@@ -1015,7 +1015,10 @@ export async function saveDrawing(d: {
 
 // Earlier trips' lines between the places of these two stops (either way round), not guesses,
 // for a new trip to be drawn the same way if its dots fit one. Most dots first (the best seen).
-export async function pastDrawings(fromId: string, toId: string): Promise<{ line: Line; reversed: boolean; spread: number | null }[]> {
+// (engine: only lines drawn by this way of drawing (the start of PATH_ENGINE, as in the keys). An
+// older drawing kept coming back: Morgridge to Noland, Dec 1, along the far side of Johnson St and
+// round by Mills St, when your dots took the path across; redrawn, it fit, so it stayed.)
+export async function pastDrawings(fromId: string, toId: string, engine?: string): Promise<{ line: Line; reversed: boolean; spread: number | null }[]> {
   if (!isUuid(fromId) || !isUuid(toId)) return [];
   const client = await mbm();
   const { data: vs } = await client.from("visits").select("id, place_id").in("id", [fromId, toId]);
@@ -1028,6 +1031,7 @@ export async function pastDrawings(fromId: string, toId: string): Promise<{ line
     .select("path, from_place, spread_m, dots")
     .eq("guess", false)
     .or(`and(from_place.eq.${a},to_place.eq.${b}),and(from_place.eq.${b},to_place.eq.${a})`)
+    .like("key", typeof engine === "string" && engine.length <= 60 ? `${engine.replace(/[%_\\]/g, "")}%` : "%")
     .order("dots", { ascending: false })
     .limit(15);
   if (error || !data) return [];

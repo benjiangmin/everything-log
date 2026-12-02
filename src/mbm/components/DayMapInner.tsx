@@ -1096,7 +1096,7 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
         const trusted = whole
           ? [
               ...(await io.trustedRoutes(t.fromId!, t.toId!).catch(() => [])),
-              ...(fromScratch.current.has(t.key) ? [] : await io.pastDrawings(t.fromId!, t.toId!).catch(() => [])),
+              ...(fromScratch.current.has(t.key) ? [] : await io.pastDrawings(t.fromId!, t.toId!, PATH_ENGINE.slice(0, 24)).catch(() => [])),
             ].map((r) => ({ ...r, line: r.reversed ? [...r.line].reverse() : r.line }))
           : [];
         // Your dots fit one (by their own accuracy, both ways round: routefit.ts): drawn that way.
