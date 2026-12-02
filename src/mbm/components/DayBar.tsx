@@ -666,24 +666,38 @@ export default function DayBar({
       )}
 
       {/* A little "v" over each, pointing down at it: a sliver, or one the same color as the
-          outline, is easy to miss. */}
-      {marks?.map((m, i) => {
-        const left = at(Math.max(m.start, dayStart));
-        const right = at(Math.min(m.end, dayEnd));
-        if (right <= 0 || left >= 100) return null;
-        return (
-          <svg
-            key={`v-${i}`}
-            aria-hidden="true"
-            viewBox="0 0 12 8"
-            className="pointer-events-none absolute top-0 z-30 h-2 w-3 -translate-x-1/2 -translate-y-[calc(100%+3px)] overflow-visible text-ink"
-            style={{ left: `${(Math.max(0, left) + Math.min(100, right)) / 2}%` }}
-          >
-            <path d="M1.5 1.5 6 6.5l4.5-5" fill="none" className="stroke-paper" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M1.5 1.5 6 6.5l4.5-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        );
-      })}
+          outline, is easy to miss. Centred on what's outlined (marks back to back are one
+          outline, so one "v" over the middle of them all). */}
+      {(() => {
+        const spans = (marks ?? [])
+          .map((m) => ({ start: Math.max(m.start, dayStart), end: Math.min(m.end, dayEnd) }))
+          .filter((m) => m.end > m.start)
+          .sort((x, y) => x.start - y.start);
+        const groups: { start: number; end: number }[] = [];
+        for (const m of spans) {
+          const g = groups[groups.length - 1];
+          if (g && m.start <= g.end + 60_000) g.end = Math.max(g.end, m.end);
+          else groups.push({ ...m });
+        }
+        return groups.map((g, i) => {
+          const left = at(g.start);
+          const right = at(g.end);
+          if (right <= 0 || left >= 100) return null;
+          return (
+            <svg
+              key={`v-${i}`}
+              aria-hidden="true"
+              viewBox="0 0 12 8"
+              className="pointer-events-none absolute top-0 z-30 h-2 w-3 -translate-x-1/2 -translate-y-[calc(100%+3px)] overflow-visible text-ink"
+              // (The middle of the part you can see, when it runs off an end.)
+              style={{ left: `${(Math.max(0, left) + Math.min(100, right)) / 2}%` }}
+            >
+              <path d="M1.5 1.5 6 6.5l4.5-5" fill="none" className="stroke-paper" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M1.5 1.5 6 6.5l4.5-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          );
+        });
+      })()}
       <div
         ref={barRef}
         className={`relative overflow-hidden rounded-control bg-paper ring-1 ring-line ${zoomed ? "cursor-grab touch-pan-y active:cursor-grabbing" : ""}`}
