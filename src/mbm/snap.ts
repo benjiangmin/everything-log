@@ -75,7 +75,10 @@ export function stillAsOne(raw: Dot[]): Dot[] {
     for (const d of run) { const k = 1 / Math.max(accOf(d), 5) ** 2; w += k; lat += d.lat * k; lng += d.lng * k; }
     const mid = { ...run[0], lat: lat / w, lng: lng / w, acc: Math.min(...run.map(accOf)) };
     if (run.length >= 3 && raw[j].t - raw[i].t >= 45_000 && run.every((d) => metres(d, mid) < 50)) out.push(mid);
-    else out.push(raw[i]), (j = i);
+    else {
+      out.push(raw[i]);
+      j = i;
+    }
     i = j;
   }
   return out;
