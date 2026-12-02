@@ -330,3 +330,53 @@ export async function entrancesOf(o: Outline): Promise<[number, number, boolean]
     return undefined;
   }
 }
+
+// The streets round a building (60 m out, OpenStreetMap's, kept in this browser for 30 days):
+// the roads cars drive on, as lines, and where the crosswalks are. So the way into a stop across
+// the street goes by the crosswalk, not straight over mid-block (Lake St to the Book Store, Dec 2).
+export type Streets = { roads: [number, number][][]; crossings: [number, number][] };
+const DRIVEN = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link", "busway"]);
+export async function streetsAround(o: Outline): Promise<Streets | undefined> {
+  if (!o || o.length < 3) return { roads: [], crossings: [] };
+  const key = `mbm-streets:v1:${o.length}:${o[0][0].toFixed(6)},${o[0][1].toFixed(6)}`;
+  try {
+    const kept = localStorage.getItem(key);
+    if (kept) {
+      const k = JSON.parse(kept) as { at: number; s: Streets };
+      if (Date.now() - k.at < 30 * 86400_000) return k.s;
+    }
+  } catch {}
+  const lats = o.map((p) => p[0]);
+  const lngs = o.map((p) => p[1]);
+  const pad = 0.0007;
+  const box = [Math.min(...lngs) - pad, Math.min(...lats) - pad * 0.75, Math.max(...lngs) + pad, Math.max(...lats) + pad * 0.75].map((x) => x.toFixed(6)).join(",");
+  try {
+    const res = await fetch(`https://api.openstreetmap.org/api/0.6/map.json?bbox=${box}`, { signal: AbortSignal.timeout(15000), cache: "no-store" });
+    if (!res.ok) return undefined;
+    type E = { type: string; id: number; lat?: number; lon?: number; nodes?: number[]; tags?: Record<string, string> };
+    const els = ((await res.json()) as { elements?: E[] }).elements ?? [];
+    const nodes = new Map<number, [number, number]>();
+    for (const e of els) if (e.type === "node" && e.lat != null && e.lon != null) nodes.set(e.id, [e.lat, e.lon]);
+    const roads: [number, number][][] = [];
+    const crossings: [number, number][] = [];
+    for (const e of els) {
+      if (e.type === "node" && e.lat != null && e.lon != null && (e.tags?.highway === "crossing" || e.tags?.crossing)) crossings.push([e.lat, e.lon]);
+      if (e.type !== "way" || !e.nodes) continue;
+      const line = e.nodes.map((n) => nodes.get(n)).filter((p): p is [number, number] => !!p);
+      if (line.length < 2) continue;
+      if (e.tags?.highway && DRIVEN.has(e.tags.highway)) roads.push(line.map(([a, b]) => [+a.toFixed(6), +b.toFixed(6)] as [number, number]));
+      // (A crosswalk drawn as its own little way: its middle.)
+      else if (e.tags?.footway === "crossing" || e.tags?.cycleway === "crossing") {
+        const m = line[Math.floor(line.length / 2)];
+        crossings.push([+m[0].toFixed(6), +m[1].toFixed(6)]);
+      }
+    }
+    const s = { roads, crossings };
+    try {
+      localStorage.setItem(key, JSON.stringify({ at: Date.now(), s }));
+    } catch {}
+    return s;
+  } catch {
+    return undefined;
+  }
+}

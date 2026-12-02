@@ -10,14 +10,14 @@ import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutl
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
 // Which version of the path engine drew a route (saved with "Route looks wrong" reports).
-const PATH_ENGINE = "legs+trails+match-v8 (2026-12-02: no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
+const PATH_ENGINE = "legs+trails+match-v8 (2026-12-02: into stops from the spot in front, across by the crosswalk, out-and-backs you walked kept; no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import type { Activity, Block, BusStop, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";
 import { groundFor, HtmlMarker, KEY, stylesFor, type MapLook } from "./mapBits";
 import { useMapLook, useRouteColor } from "@/mbm/mapLook";
 import { paintOf, type Paint, type RouteColor } from "@/mbm/mapLooks";
-import { closestOnOutline, contains, entrancesOf } from "@/mbm/buildings";
+import { closestOnOutline, contains, entrancesOf, streetsAround, type Streets } from "@/mbm/buildings";
 import { fitToEntries, buildTrips, decodePolyline, joinSameBuilding, metres, type Piece, type Spot, type Trip } from "@/mbm/trips";
 import { encodePolyline, snapLeg } from "@/mbm/snap";
 import { splitLegs, waitSpot, type Dot } from "@/mbm/legs";
@@ -173,6 +173,7 @@ function DayMapAll({
   // Your stops' buildings' doors (OpenStreetMap's, kept in this browser): routes go in and out
   // by them.
   const [doors, setDoors] = useState<Doors>({});
+  const [streets, setStreets] = useState<Record<string, Streets>>({});
   useEffect(() => {
     let live = true;
     const want = new globalThis.Map<string, [number, number][]>();
@@ -183,6 +184,8 @@ function DayMapAll({
         if (doors[k]) continue;
         const d = await entrancesOf(o).catch(() => undefined);
         if (live && d) setDoors((m) => (m[k] ? m : { ...m, [k]: d }));
+        const st = await streetsAround(o).catch(() => undefined);
+        if (live && st) setStreets((m) => (m[k] ? m : { ...m, [k]: st }));
       }
     })();
     return () => {
@@ -191,8 +194,8 @@ function DayMapAll({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- (once per set of stops)
   }, [visits]);
   const trips: Trip[] = useMemo(
-    () => throughBus(toStops(lockedNow ? reattach(lockedNow as unknown as Trip[], visits) : filled.trips, visits, doors), busWaits),
-    [lockedNow, filled.trips, visits, busWaits, doors],
+    () => throughBus(toStops(lockedNow ? reattach(lockedNow as unknown as Trip[], visits) : filled.trips, visits, doors, streets), busWaits),
+    [lockedNow, filled.trips, visits, busWaits, doors, streets],
   );
   // Waiting for a ride somewhere that isn't one of your bus stops (yet): a small ring on the route,
   // with "Make this a bus stop" tucked in its •••. (Dec 1: 4½ minutes at the stop by Memorial
@@ -1359,6 +1362,13 @@ function noOvershoot(path: Spot[], p: Piece): Spot[] {
       if (!best || m < best.m) best = { j, q, m };
     }
     if (!best || best.m > 20) return line;
+    // (Unless your dots went that way too: up State St a bit from Target and back, Dec 2, was cut
+    // out and drawn as a triangle. Two dots or more on the bit it would cut, 25 m+ from where it
+    // turns in, and it was really walked.)
+    const cutOff = line.slice(best.j + 1);
+    const q0 = best.q;
+    const walked = d.filter((x) => metres(x, q0) > 25 && cutOff.some((s, i) => i > 0 && toSegment(x, cutOff[i - 1], s) <= 15)).length >= 2;
+    if (walked) return line;
     let rest = metres(best.q, line[best.j + 1]);
     for (let i = best.j + 1; i + 1 < line.length; i++) rest += metres(line[i], line[i + 1]);
     return rest > metres(best.q, end) * 1.5 + 15 ? [...line.slice(0, best.j + 1), best.q, end] : line;
@@ -1386,7 +1396,7 @@ function tidyEnds(path: Spot[]): Spot[] {
 type Doors = Record<string, [number, number, boolean][]>;
 const doorKey = (o: [number, number][]) => `${o.length}:${o[0][0].toFixed(6)},${o[0][1].toFixed(6)}`;
 
-function toStops(trips: Trip[], visits: Visit[], doors: Doors = {}): Trip[] {
+function toStops(trips: Trip[], visits: Visit[], doors: Doors = {}, streets: Record<string, Streets> = {}): Trip[] {
   const byId = new globalThis.Map(visits.map((v) => [v.id, v]));
   return trips.map((t) => {
     const from = t.fromId ? byId.get(t.fromId) : undefined;
@@ -1394,8 +1404,9 @@ function toStops(trips: Trip[], visits: Visit[], doors: Doors = {}): Trip[] {
     if (!t.pieces.length || (!from && !to)) return t;
     const pieces = t.pieces.map((p) => ({ ...p, path: [...p.path] }));
     const doorsOf = (v: Visit) => (v.outline && v.outline.length >= 3 ? doors[doorKey(v.outline)] : undefined);
-    if (to) pieces[pieces.length - 1].path = byTheFront(pieces[pieces.length - 1].path, to, pieces[pieces.length - 1].dots, doorsOf(to));
-    if (from) pieces[0].path = byTheFront([...pieces[0].path].reverse(), from, pieces[0].dots && [...pieces[0].dots].reverse(), doorsOf(from)).reverse();
+    const streetsOf = (v: Visit) => (v.outline && v.outline.length >= 3 ? streets[doorKey(v.outline)] : undefined);
+    if (to) pieces[pieces.length - 1].path = byTheFront(pieces[pieces.length - 1].path, to, pieces[pieces.length - 1].dots, doorsOf(to), streetsOf(to));
+    if (from) pieces[0].path = byTheFront([...pieces[0].path].reverse(), from, pieces[0].dots && [...pieces[0].dots].reverse(), doorsOf(from), streetsOf(from)).reverse();
     const first = pieces[0].path;
     const last = pieces[pieces.length - 1].path;
     if (from && first.length && metres(first[0], from) > 2) first.unshift({ lat: from.lat, lng: from.lng });
@@ -1409,7 +1420,7 @@ function toStops(trips: Trip[], visits: Visit[], doors: Doors = {}): Trip[] {
 // through the building next door into Target, Dec 2). Unless your dots say clearly you went in
 // another side: the last one sure enough of itself (within its own accuracy of the wall), and
 // that door well apart from the front one. (path ends at the stop; reversed for leaving.)
-function byTheFront(path: Spot[], stop: Visit, dots?: { lat: number; lng: number; acc?: number | null }[], doors?: [number, number, boolean][]): Spot[] {
+function byTheFront(path: Spot[], stop: Visit, dots?: { lat: number; lng: number; acc?: number | null }[], doors?: [number, number, boolean][], streets?: Streets): Spot[] {
   const o = stop.outline;
   if (!o || o.length < 3 || path.length < 2) return path;
   const onWall = (p: Spot) => {
@@ -1421,21 +1432,55 @@ function byTheFront(path: Spot[], stop: Visit, dots?: { lat: number; lng: number
   while (k > 1 && onWall(path[k - 1])) k--;
   const way = path.slice(0, k);
   if (way.length < 1) return path;
-  // The point on the way (its last stretch) closest to the building, and the wall facing it.
-  // (From the end back: a point further back only wins if it's much closer, a quarter. Going
-  // up State St and back past Target, the pass back in front of it was as close as the first,
-  // and won: the walk up and back was cut off.)
-  let best: { i: number; at: Spot; door: Spot; m: number } | null = null;
+  // Spots along the way's last stretch, every few metres, from the end back: (segment, spot).
+  // (Not only its corners: a long straight bit of State St had none in front of Target, so the
+  // line went in from 50 m down the street, a long diagonal; Dec 2.)
+  const along: { i: number; at: Spot }[] = [];
   for (let i = way.length - 1; i >= Math.max(0, way.length - 12); i--) {
-    const cands = [...(i + 1 < way.length ? [{ lat: (way[i].lat + way[i + 1].lat) / 2, lng: (way[i].lng + way[i + 1].lng) / 2 }] : []), way[i]];
-    for (const c of cands) {
-      const [la, ln] = closestOnOutline(o, c.lat, c.lng);
-      const door = { lat: la, lng: ln };
-      const m = metres(c, door);
-      if (!best || m < best.m * 0.75) best = { i, at: c, door, m };
+    const nxt = way[i + 1];
+    if (nxt) {
+      const n = Math.min(40, Math.floor(metres(way[i], nxt) / 3));
+      for (let j = n; j >= 1; j--) along.push({ i, at: { lat: way[i].lat + ((nxt.lat - way[i].lat) * j) / (n + 1), lng: way[i].lng + ((nxt.lng - way[i].lng) * j) / (n + 1) } });
     }
+    along.push({ i, at: way[i] });
+  }
+  // The point on the way closest to the building, and the wall facing it. (From the end back: a
+  // point further back only wins if it's much closer, a quarter. Going up State St and back past
+  // Target, the pass back in front of it was as close as the first, and won: the walk up and
+  // back was cut off.)
+  let best: { i: number; at: Spot; door: Spot; m: number } | null = null;
+  for (const c of along) {
+    const [la, ln] = closestOnOutline(o, c.at.lat, c.at.lng);
+    const door = { lat: la, lng: ln };
+    const m = metres(c.at, door);
+    if (!best || m < best.m * 0.75) best = { i: c.i, at: c.at, door, m };
   }
   if (!best) return path;
+  // In from the way: straight to the wall, unless that's across a street (the way stayed on the
+  // far side). Then by the nearest crosswalk, the way you'd cross: along to it, over, and to the
+  // wall from there. (Lake St to the Book Store, Dec 2: straight over mid-block.)
+  const goIn = (i: number, at: Spot, door: Spot): Spot[] => {
+    const head = [...way.slice(0, i + 1), ...(metres(way[i], at) > 0.5 ? [at] : [])];
+    if (!streets?.roads.length || !acrossRoad(at, door, streets.roads)) return [...head, door];
+    let pick: { i: number; q: Spot; c: Spot; wall: Spot; cost: number } | null = null;
+    for (const [la, ln] of streets.crossings) {
+      const c = { lat: la, lng: ln };
+      if (metres(c, door) > 90) continue;
+      const [wa, wn] = closestOnOutline(o, la, ln);
+      const wall = { lat: wa, lng: wn };
+      if (acrossRoad(c, wall, streets.roads, 4)) continue; // (the crosswalk's on another street)
+      let q: { i: number; at: Spot; m: number } | null = null;
+      for (const x of along) {
+        const m = metres(x.at, c);
+        if (!q || m < q.m) q = { i: x.i, at: x.at, m };
+      }
+      if (!q || q.m > 30) continue;
+      const cost = q.m + metres(c, wall);
+      if (!pick || cost < pick.cost) pick = { i: q.i, q: q.at, c, wall, cost };
+    }
+    if (!pick || pick.cost > metres(at, door) * 3 + 60) return [...head, door];
+    return [...way.slice(0, pick.i + 1), ...(metres(way[pick.i], pick.q) > 0.5 ? [pick.q] : []), pick.c, pick.wall];
+  };
   // Its doors, where OpenStreetMap has them: the one closest to your way (the main door if it's
   // about as close), else the one your last dot is clearly at.
   if (doors?.length) {
@@ -1444,15 +1489,15 @@ function byTheFront(path: Spot[], stop: Visit, dots?: { lat: number; lng: number
     let pick: { i: number; at: Spot; door: Spot; m: number } | null = null;
     for (const d of sure ? [sure] : doors) {
       const door = { lat: d[0], lng: d[1] };
-      for (let i = way.length - 1; i >= Math.max(0, way.length - 12); i--) {
-        const m = metres(way[i], door) * (d[2] ? 0.8 : 1);
-        if (!pick || m < pick.m * 0.75) pick = { i, at: way[i], door, m };
+      for (const c of along) {
+        const m = metres(c.at, door) * (d[2] ? 0.8 : 1);
+        if (!pick || m < pick.m * 0.75) pick = { i: c.i, at: c.at, door, m };
       }
     }
     // (Only a door about as near as the nearest wall: Morgridge Hall's one mapped door is round
     // the back, 60 m from where you went in on University Ave, and the line cut across the lawn
     // to it. A door more than 25 m further than the wall is some other door.)
-    if (pick && pick.m <= best.m + 25) return [...way.slice(0, pick.i + 1), pick.door];
+    if (pick && pick.m <= best.m + 25) return goIn(pick.i, pick.at, pick.door);
   }
   // Your dots say another side?
   const d = dots?.[dots.length - 1];
@@ -1462,7 +1507,31 @@ function byTheFront(path: Spot[], stop: Visit, dots?: { lat: number; lng: number
     const acc = d.acc ?? 30;
     if (metres(d, theirs) <= acc && metres(theirs, best.door) > 2 * acc) return path;
   }
-  return [...way.slice(0, best.i + 1), ...(metres(way[best.i], best.at) > 0.5 ? [best.at] : []), best.door];
+  return goIn(best.i, best.at, best.door);
+}
+
+// Does the straight line from a to b cross one of these roads? (Ends trimmed by `trim` metres:
+// a crosswalk sits on the road it crosses.)
+function acrossRoad(a: Spot, b: Spot, roads: [number, number][][], trim = 0): boolean {
+  const len = metres(a, b);
+  if (len <= 2 * trim + 1) return false;
+  const f = trim / len;
+  const p = { lat: a.lat + (b.lat - a.lat) * f, lng: a.lng + (b.lng - a.lng) * f };
+  const q = { lat: b.lat + (a.lat - b.lat) * f, lng: b.lng + (a.lng - b.lng) * f };
+  const k = Math.cos((a.lat * Math.PI) / 180);
+  const X = (s: { lat: number; lng: number }) => [s.lng * k, s.lat] as const;
+  const [px, py] = X(p), [qx, qy] = X(q);
+  const side = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  for (const r of roads) {
+    for (let i = 1; i < r.length; i++) {
+      const [ux, uy] = X({ lat: r[i - 1][0], lng: r[i - 1][1] });
+      const [vx, vy] = X({ lat: r[i][0], lng: r[i][1] });
+      const d1 = side(px, py, qx, qy, ux, uy), d2 = side(px, py, qx, qy, vx, vy);
+      const d3 = side(ux, uy, vx, vy, px, py), d4 = side(ux, uy, vx, vy, qx, qy);
+      if (d1 * d2 < 0 && d3 * d4 < 0) return true;
+    }
+  }
+  return false;
 }
 
 // A piece as saved (061): the way routes are drawn, and its own dots (first, last, how many),
