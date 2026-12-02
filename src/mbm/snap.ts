@@ -1,3 +1,4 @@
+import { sidewalks, type Edge } from "./sidewalks";
 import type { Dot } from "./legs";
 import { decodePolyline, metres, type Spot } from "./trips";
 
@@ -9,6 +10,9 @@ import { decodePolyline, metres, type Spot } from "./trips";
 // OpenStreetMap community's public server (free, no account; it knows campus footpaths).
 // The server's answers are kept in this browser, so each stretch is only sent once.
 const SERVER = "https://valhalla1.openstreetmap.de/trace_route";
+// (Walks: the same match, with what each bit of it is (a street, a footway…) and the street's lanes,
+// so the line can go on the sidewalk on your side: sidewalks.ts.)
+const ATTRS = "https://valhalla1.openstreetmap.de/trace_attributes";
 const MAX_POINTS = 300;
 
 // How each kind of leg is matched (legs.ts): walks prefer footpaths and walkways over the
@@ -103,12 +107,20 @@ function judge(raw: Dot[], matched: Spot[], length: number, off?: boolean[]): Sp
 // applied each time). Requests go one at a time, a little apart, and are retried when the
 // server is busy: the public server turns away bursts, and a turned-away request used to mean
 // a day of wobbly lines.
-async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride", strict = false): Promise<Spot[] | null | "later"> {
+async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride", strict = false, plain = false): Promise<Spot[] | null | "later"> {
   tidyOldAnswers();
-  const id = `mbm-match:v1:${mode}${strict ? ":strict" : ""}:${hash(shape.map((s) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`).join(";"))}`;
+  const walk = mode === "walk" && !plain; // (plain: the server wouldn't do a walk's details; the plain match)
+  const id = `mbm-match:${walk ? "v2" : "v1"}:${mode}${strict ? ":strict" : ""}:${hash(shape.map((s) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`).join(";"))}`;
   try {
     const kept = localStorage.getItem(id);
-    if (kept) return kept === "none" ? null : decodePolyline(kept, 6);
+    if (kept) {
+      if (kept === "none") return null;
+      if (kept.startsWith("{")) {
+        const k = JSON.parse(kept) as { s: string; e: Edge[] };
+        return sidewalks(decodePolyline(k.s, 6), k.e, shape);
+      }
+      return decodePolyline(kept, 6);
+    }
   } catch {}
   const typical = [...shape.map(accOf)].sort((a, b) => a - b)[Math.floor(shape.length / 2)];
   const body = JSON.stringify({
@@ -116,15 +128,27 @@ async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride", strict = 
     ...COSTING[mode],
     shape_match: "map_snap",
     use_timestamps: true,
-    directions_type: "none",
+    ...(walk
+      ? { filters: { attributes: ["edge.use", "edge.road_class", "edge.lane_count", "edge.begin_shape_index", "edge.end_shape_index", "shape"], action: "include" } }
+      : { directions_type: "none" }),
     trace_options: { search_radius: Math.round(Math.min(60, typical * (strict ? 1.2 : 2.5))), gps_accuracy: Math.round(typical), breakage_distance: 400, turn_penalty_factor: 300 },
   });
   for (let attempt = 0; attempt < 4; attempt++) {
     let res: Response;
     try {
-      res = await queued(() => fetch(SERVER, { method: "POST", headers: { "Content-Type": "application/json" }, body }));
+      res = await queued(() => fetch(walk ? ATTRS : SERVER, { method: "POST", headers: { "Content-Type": "application/json" }, body }));
     } catch {
       return "later"; // offline: next time
+    }
+    if (res.ok && walk) {
+      const answer = (await res.json().catch(() => ({}))) as { shape?: string; edges?: Edge[] };
+      const line = answer.shape ? decodePolyline(answer.shape, 6) : [];
+      if (line.length < 2) return keep(id, null);
+      const edges = (answer.edges ?? []).map((e) => ({ use: e.use, road_class: e.road_class, lane_count: e.lane_count, begin_shape_index: e.begin_shape_index, end_shape_index: e.end_shape_index }));
+      try {
+        localStorage.setItem(id, JSON.stringify({ s: answer.shape, e: edges }));
+      } catch {}
+      return sidewalks(line, edges, shape);
     }
     if (res.ok) {
       const answer = (await res.json().catch(() => ({}))) as { trip?: { legs?: { shape?: string }[] } };
@@ -133,6 +157,7 @@ async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride", strict = 
       if (matched.length < 2) return keep(id, null);
       return keep(id, matched);
     }
+    if (res.status === 400 && walk) return matchOnce(shape, mode, strict, true); // (no details for this one: the plain match)
     if (res.status === 400) return keep(id, null); // it can't match this one: don't ask again
     if (![429, 502, 503, 504].includes(res.status)) return "later";
     await sleep(2000 * 2 ** attempt); // busy: wait and try again

@@ -10,14 +10,14 @@ import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutl
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
 // Which version of the path engine drew a route (saved with "Route looks wrong" reports).
-const PATH_ENGINE = "legs+trails+match-v4 (2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
+const PATH_ENGINE = "legs+trails+match-v5 (2026-12-02: walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import type { Activity, Block, BusStop, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";
 import { groundFor, HtmlMarker, KEY, stylesFor, type MapLook } from "./mapBits";
 import { useMapLook, useRouteColor } from "@/mbm/mapLook";
 import { paintOf, type Paint, type RouteColor } from "@/mbm/mapLooks";
-import { closestOnOutline, contains } from "@/mbm/buildings";
+import { closestOnOutline, contains, entrancesOf } from "@/mbm/buildings";
 import { fitToEntries, buildTrips, decodePolyline, joinSameBuilding, metres, type Piece, type Spot, type Trip } from "@/mbm/trips";
 import { encodePolyline, snapLeg } from "@/mbm/snap";
 import { splitLegs, waitSpot, type Dot } from "@/mbm/legs";
@@ -170,9 +170,29 @@ function DayMapAll({
   const built = useMemo(() => (lockedNow ? [] : fitToEntries(buildTrips(visits, points), blocks)), [visits, points, blocks, lockedNow]);
   const filled = useFilledTrips(built, points);
   // (Through your bus stops' dots, the way a line goes into a stop's: shown only, never saved.)
+  // Your stops' buildings' doors (OpenStreetMap's, kept in this browser): routes go in and out
+  // by them.
+  const [doors, setDoors] = useState<Doors>({});
+  useEffect(() => {
+    let live = true;
+    const want = new globalThis.Map<string, [number, number][]>();
+    for (const v of visits) if (v.outline && v.outline.length >= 3) want.set(doorKey(v.outline), v.outline);
+    (async () => {
+      for (const [k, o] of want) {
+        if (!live) return;
+        if (doors[k]) continue;
+        const d = await entrancesOf(o).catch(() => undefined);
+        if (live && d) setDoors((m) => (m[k] ? m : { ...m, [k]: d }));
+      }
+    })();
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- (once per set of stops)
+  }, [visits]);
   const trips: Trip[] = useMemo(
-    () => throughBus(toStops(lockedNow ? reattach(lockedNow as unknown as Trip[], visits) : filled.trips, visits), busWaits),
-    [lockedNow, filled.trips, visits, busWaits],
+    () => throughBus(toStops(lockedNow ? reattach(lockedNow as unknown as Trip[], visits) : filled.trips, visits, doors), busWaits),
+    [lockedNow, filled.trips, visits, busWaits, doors],
   );
   // Waiting for a ride somewhere that isn't one of your bus stops (yet): a small ring on the route,
   // with "Make this a bus stop" tucked in its •••. (Dec 1: 4½ minutes at the stop by Memorial
@@ -1363,15 +1383,19 @@ function tidyEnds(path: Spot[]): Spot[] {
   return fix(fix(path).reverse()).reverse();
 }
 
-function toStops(trips: Trip[], visits: Visit[]): Trip[] {
+type Doors = Record<string, [number, number, boolean][]>;
+const doorKey = (o: [number, number][]) => `${o.length}:${o[0][0].toFixed(6)},${o[0][1].toFixed(6)}`;
+
+function toStops(trips: Trip[], visits: Visit[], doors: Doors = {}): Trip[] {
   const byId = new globalThis.Map(visits.map((v) => [v.id, v]));
   return trips.map((t) => {
     const from = t.fromId ? byId.get(t.fromId) : undefined;
     const to = t.toId ? byId.get(t.toId) : undefined;
     if (!t.pieces.length || (!from && !to)) return t;
     const pieces = t.pieces.map((p) => ({ ...p, path: [...p.path] }));
-    if (to) pieces[pieces.length - 1].path = byTheFront(pieces[pieces.length - 1].path, to, pieces[pieces.length - 1].dots);
-    if (from) pieces[0].path = byTheFront([...pieces[0].path].reverse(), from, pieces[0].dots && [...pieces[0].dots].reverse()).reverse();
+    const doorsOf = (v: Visit) => (v.outline && v.outline.length >= 3 ? doors[doorKey(v.outline)] : undefined);
+    if (to) pieces[pieces.length - 1].path = byTheFront(pieces[pieces.length - 1].path, to, pieces[pieces.length - 1].dots, doorsOf(to));
+    if (from) pieces[0].path = byTheFront([...pieces[0].path].reverse(), from, pieces[0].dots && [...pieces[0].dots].reverse(), doorsOf(from)).reverse();
     const first = pieces[0].path;
     const last = pieces[pieces.length - 1].path;
     if (from && first.length && metres(first[0], from) > 2) first.unshift({ lat: from.lat, lng: from.lng });
@@ -1385,7 +1409,7 @@ function toStops(trips: Trip[], visits: Visit[]): Trip[] {
 // through the building next door into Target, Dec 2). Unless your dots say clearly you went in
 // another side: the last one sure enough of itself (within its own accuracy of the wall), and
 // that door well apart from the front one. (path ends at the stop; reversed for leaving.)
-function byTheFront(path: Spot[], stop: Visit, dots?: { lat: number; lng: number; acc?: number | null }[]): Spot[] {
+function byTheFront(path: Spot[], stop: Visit, dots?: { lat: number; lng: number; acc?: number | null }[], doors?: [number, number, boolean][]): Spot[] {
   const o = stop.outline;
   if (!o || o.length < 3 || path.length < 2) return path;
   const onWall = (p: Spot) => {
@@ -1412,6 +1436,21 @@ function byTheFront(path: Spot[], stop: Visit, dots?: { lat: number; lng: number
     }
   }
   if (!best) return path;
+  // Its doors, where OpenStreetMap has them: the one closest to your way (the main door if it's
+  // about as close), else the one your last dot is clearly at.
+  if (doors?.length) {
+    const d0 = dots?.[dots.length - 1];
+    const sure = d0 && doors.find((d) => metres({ lat: d[0], lng: d[1] }, d0) <= (d0.acc ?? 30));
+    let pick: { i: number; at: Spot; door: Spot; m: number } | null = null;
+    for (const d of sure ? [sure] : doors) {
+      const door = { lat: d[0], lng: d[1] };
+      for (let i = way.length - 1; i >= Math.max(0, way.length - 12); i--) {
+        const m = metres(way[i], door) * (d[2] ? 0.8 : 1);
+        if (!pick || m < pick.m * 0.75) pick = { i, at: way[i], door, m };
+      }
+    }
+    if (pick) return [...way.slice(0, pick.i + 1), pick.door];
+  }
   // Your dots say another side?
   const d = dots?.[dots.length - 1];
   if (d && !contains(o, d.lat, d.lng)) {

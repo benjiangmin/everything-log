@@ -295,3 +295,38 @@ export function around(pieces: Outline[]): Outline {
   const hull = [...lower.slice(0, -1), ...upper.slice(0, -1)];
   return [...hull, hull[0]];
 }
+
+// A building's doors, as OpenStreetMap has them (entrance=main / yes / service…, or door=*, on
+// its outline): [lat, lng, main?]. Asked once per building and kept in this browser for a month.
+// [] : none marked. undefined: couldn't ask right now.
+export async function entrancesOf(o: Outline): Promise<[number, number, boolean][] | undefined> {
+  if (!o || o.length < 3) return [];
+  const key = `mbm-doors:v1:${o.length}:${o[0][0].toFixed(6)},${o[0][1].toFixed(6)}`;
+  try {
+    const kept = localStorage.getItem(key);
+    if (kept) {
+      const k = JSON.parse(kept) as { at: number; d: [number, number, boolean][] };
+      if (Date.now() - k.at < 30 * 86400_000) return k.d;
+    }
+  } catch {}
+  const lats = o.map((p) => p[0]);
+  const lngs = o.map((p) => p[1]);
+  const pad = 0.00005;
+  const box = [Math.min(...lngs) - pad, Math.min(...lats) - pad, Math.max(...lngs) + pad, Math.max(...lats) + pad].map((x) => x.toFixed(6)).join(",");
+  try {
+    const res = await fetch(`https://api.openstreetmap.org/api/0.6/map.json?bbox=${box}`, { signal: AbortSignal.timeout(15000), cache: "no-store" });
+    if (!res.ok) return undefined;
+    type N = { type: string; lat?: number; lon?: number; tags?: Record<string, string> };
+    const body = (await res.json()) as { elements?: N[] };
+    const doors = (body.elements ?? [])
+      .filter((e) => e.type === "node" && e.lat != null && e.lon != null && (e.tags?.entrance || e.tags?.door) && e.tags?.entrance !== "emergency")
+      .filter((e) => edgeDistance(o, e.lat!, e.lon!) <= 3 || contains(o, e.lat!, e.lon!))
+      .map((e) => [e.lat!, e.lon!, e.tags?.entrance === "main"] as [number, number, boolean]);
+    try {
+      localStorage.setItem(key, JSON.stringify({ at: Date.now(), d: doors }));
+    } catch {}
+    return doors;
+  } catch {
+    return undefined;
+  }
+}
