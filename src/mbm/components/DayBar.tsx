@@ -655,12 +655,12 @@ export default function DayBar({
           <span
             aria-hidden="true"
             className={`pointer-events-none absolute z-30 w-[2px] -translate-x-1/2 bg-accent ${pos ? "" : below ? "top-full h-7" : "bottom-full h-7"}`}
-            style={{ left: `${hoverMid}%`, ...pos?.line }}
+            style={{ left: `calc(3px + (100% - 6px) * ${hoverMid / 100})`, ...pos?.line }}
           />
           <span
             aria-hidden="true"
             className={`pointer-events-none absolute z-30 size-2.5 -translate-x-1/2 rounded-full bg-accent ring-2 ring-paper ${pos ? "-translate-y-1/2" : below ? "top-full -translate-y-1/2" : "bottom-full translate-y-1/2"}`}
-            style={{ left: `${hoverMid}%`, ...pos?.dot }}
+            style={{ left: `calc(3px + (100% - 6px) * ${hoverMid / 100})`, ...pos?.dot }}
           />
         </>
       )}
@@ -689,8 +689,9 @@ export default function DayBar({
               aria-hidden="true"
               viewBox="0 0 12 8"
               className="pointer-events-none absolute top-0 z-30 h-2 w-3 -translate-x-1/2 -translate-y-[calc(100%+3px)] overflow-visible text-ink"
-              // (The middle of the part you can see, when it runs off an end.)
-              style={{ left: `${(Math.max(0, left) + Math.min(100, right)) / 2}%` }}
+              // (The middle of the part you can see, when it runs off an end. The bar's insides sit 3px
+              // in from its edge, so the same 3px in here: else it drifted off, more to the right.)
+              style={{ left: `calc(3px + (100% - 6px) * ${(Math.max(0, left) + Math.min(100, right)) / 200})` }}
             >
               <path d="M1.5 1.5 6 6.5l4.5-5" fill="none" className="stroke-paper" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
               <path d="M1.5 1.5 6 6.5l4.5-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />

@@ -17,6 +17,7 @@ import { clock, dayRange, span } from "@/mbm/time";
 import { groundFor, HtmlMarker, KEY, stylesFor, type MapLook } from "./mapBits";
 import { useMapLook, useRouteColor } from "@/mbm/mapLook";
 import { paintOf, type Paint, type RouteColor } from "@/mbm/mapLooks";
+import { closestOnOutline, contains } from "@/mbm/buildings";
 import { fitToEntries, buildTrips, decodePolyline, joinSameBuilding, metres, type Piece, type Spot, type Trip } from "@/mbm/trips";
 import { encodePolyline, snapLeg } from "@/mbm/snap";
 import { splitLegs, waitSpot, type Dot } from "@/mbm/legs";
@@ -1369,12 +1370,54 @@ function toStops(trips: Trip[], visits: Visit[]): Trip[] {
     const to = t.toId ? byId.get(t.toId) : undefined;
     if (!t.pieces.length || (!from && !to)) return t;
     const pieces = t.pieces.map((p) => ({ ...p, path: [...p.path] }));
+    if (to) pieces[pieces.length - 1].path = byTheFront(pieces[pieces.length - 1].path, to, pieces[pieces.length - 1].dots);
+    if (from) pieces[0].path = byTheFront([...pieces[0].path].reverse(), from, pieces[0].dots && [...pieces[0].dots].reverse()).reverse();
     const first = pieces[0].path;
     const last = pieces[pieces.length - 1].path;
     if (from && first.length && metres(first[0], from) > 2) first.unshift({ lat: from.lat, lng: from.lng });
     if (to && last.length && metres(last[last.length - 1], to) > 2) last.push({ lat: to.lat, lng: to.lng });
     return { ...t, pieces };
   });
+}
+
+// Into a building by its front: the side facing the way you came, from the point on your way
+// that's closest to it, not a straight line from wherever the street bit ended (that went
+// through the building next door into Target, Dec 2). Unless your dots say clearly you went in
+// another side: the last one sure enough of itself (within its own accuracy of the wall), and
+// that door well apart from the front one. (path ends at the stop; reversed for leaving.)
+function byTheFront(path: Spot[], stop: Visit, dots?: { lat: number; lng: number; acc?: number | null }[]): Spot[] {
+  const o = stop.outline;
+  if (!o || o.length < 3 || path.length < 2) return path;
+  const onWall = (p: Spot) => {
+    const [la, ln] = closestOnOutline(o, p.lat, p.lng);
+    return metres(p, { lat: la, lng: ln }) < 1 || contains(o, p.lat, p.lng);
+  };
+  // (The way itself: not the bit already at or in the building.)
+  let k = path.length;
+  while (k > 1 && onWall(path[k - 1])) k--;
+  const way = path.slice(0, k);
+  if (way.length < 1) return path;
+  // The point on the way (its last stretch) closest to the building, and the wall facing it.
+  let best: { i: number; at: Spot; door: Spot; m: number } | null = null;
+  for (let i = Math.max(0, way.length - 12); i < way.length; i++) {
+    const cands = [way[i], ...(i + 1 < way.length ? [{ lat: (way[i].lat + way[i + 1].lat) / 2, lng: (way[i].lng + way[i + 1].lng) / 2 }] : [])];
+    for (const c of cands) {
+      const [la, ln] = closestOnOutline(o, c.lat, c.lng);
+      const door = { lat: la, lng: ln };
+      const m = metres(c, door);
+      if (!best || m < best.m - 0.5) best = { i, at: c, door, m };
+    }
+  }
+  if (!best) return path;
+  // Your dots say another side?
+  const d = dots?.[dots.length - 1];
+  if (d && !contains(o, d.lat, d.lng)) {
+    const [la, ln] = closestOnOutline(o, d.lat, d.lng);
+    const theirs = { lat: la, lng: ln };
+    const acc = d.acc ?? 30;
+    if (metres(d, theirs) <= acc && metres(theirs, best.door) > 2 * acc) return path;
+  }
+  return [...way.slice(0, best.i + 1), ...(metres(way[best.i], best.at) > 0.5 ? [best.at] : []), best.door];
 }
 
 // A piece as saved (061): the way routes are drawn, and its own dots (first, last, how many),
