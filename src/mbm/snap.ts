@@ -120,13 +120,32 @@ const accOf = (d: Dot) => Math.min(50, Math.max(5, d.acc ?? 15));
 // Whether (and where) to use the match. Worked out fresh every time from the server's answer, so
 // improving these rules never needs the server asked again.
 function judge(raw: Dot[], matchedIn: Spot[], length: number, off?: boolean[]): Spot[] | null {
-  const matched = noSpurs(matchedIn, raw);
+  const matched = squareEnds(noSpurs(matchedIn, raw), raw);
   let len = 0;
   for (let i = 1; i < matched.length; i++) len += metres(matched[i - 1], matched[i]);
   if (len > length * 1.6 + 150) return null; // a long detour: not your route
   const near = raw.map((d) => project(d, matched).dist <= Math.max(25, accOf(d) * 2.5));
   if (near.filter(Boolean).length < raw.length * 0.4) return null; // mostly somewhere else
   return blend(raw, matched, near, off);
+}
+
+// The match's first (or last) bit going off from where your first (last) dot was and coming back:
+// it snapped that dot to the sidewalk up the side street (Nov 25: 20 m up N Park St and back
+// down to University Ave, a sharp spike at the crossing). Within its first / last 40 m, it
+// starts (ends) at its point nearest that dot, when that's clearly nearer (5 m+).
+export function squareEnds(path: Spot[], raw: Dot[]): Spot[] {
+  if (path.length < 3 || !raw.length) return path;
+  const cut = (p: Spot[], d: Spot) => {
+    let best = 0, run = 0;
+    for (let i = 1; i < p.length && run <= 40; i++) {
+      run += metres(p[i - 1], p[i]);
+      if (metres(p[i], d) < metres(p[best], d)) best = i;
+    }
+    return best > 0 && metres(p[0], d) - metres(p[best], d) >= 5 ? p.slice(best) : p;
+  };
+  const head = cut(path, raw[0]);
+  const tail = cut([...head].reverse(), raw[raw.length - 1]).reverse();
+  return tail.length >= 2 ? tail : path;
 }
 
 // Out and back where you never went. The match can't turn round partway along a street, so where

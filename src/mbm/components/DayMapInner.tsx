@@ -10,7 +10,7 @@ import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutl
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
 // Which version of the path engine drew a route (saved with "Route looks wrong" reports).
-const PATH_ENGINE = "legs+trails+match-v7 (2026-12-02: no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
+const PATH_ENGINE = "legs+trails+match-v8 (2026-12-02: no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import type { Activity, Block, BusStop, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";
@@ -2212,8 +2212,11 @@ function waitsAt(stops: BusStop[], points: RoutePoint[], visits: Visit[]): BusWa
   const near = (p: Spot) => stops.some((b) => fromStop(p, b) <= 50);
   const runs: { start: number; end: number; dots: Spot[] }[] = [];
   let run: { start: number; end: number; dots: Spot[] } | null = null;
+  // (Standing there, not walking by: from the run's first dot to its last, under 0.4 m/s on the
+  // whole. Walking past, the 100 m around a stop takes a minute and a bit: Nov 25, walking along
+  // University Ave at night, East Campus became a wait and the line bent to its dot.)
   const close = () => {
-    if (run && run.end - run.start >= 60_000) runs.push(run);
+    if (run && run.end - run.start >= 60_000 && metres(run.dots[0], run.dots[run.dots.length - 1]) / ((run.end - run.start) / 1000) < 0.4) runs.push(run);
     run = null;
   };
   for (const p of good) {
