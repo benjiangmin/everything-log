@@ -10,7 +10,7 @@ import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutl
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
 // Which version of the path engine drew a route (saved with "Route looks wrong" reports).
-const PATH_ENGINE = "legs+trails+match-v5 (2026-12-02: walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
+const PATH_ENGINE = "legs+trails+match-v6 (2026-12-02: no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import type { Activity, Block, BusStop, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";

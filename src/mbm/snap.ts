@@ -30,7 +30,7 @@ const COSTING: Record<"walk" | "bike" | "ride", { costing: string; costing_optio
 // (unreached: told when the server couldn't be asked just now, busy or offline, so the caller
 // can draw the dots for now without keeping them as the answer, and ask again later.)
 export async function snapLeg(dots: Dot[], mode: "walk" | "bike" | "ride", unreached?: () => void): Promise<Spot[] | null> {
-  const raw = dots.filter((s, i) => i === 0 || s.lat !== dots[i - 1].lat || s.lng !== dots[i - 1].lng);
+  const raw = stillAsOne(dots.filter((s, i) => i === 0 || s.lat !== dots[i - 1].lat || s.lng !== dots[i - 1].lng));
   if (raw.length < 3) return null; // (two dots: a straight line is as good as anything)
   let length = 0;
   for (let i = 1; i < raw.length; i++) length += metres(raw[i - 1], raw[i]);
@@ -57,6 +57,28 @@ export async function snapLeg(dots: Dot[], mode: "walk" | "bike" | "ride", unrea
     return judge(raw, matched, length, off);
   }
   return judge(raw, matched, length);
+}
+
+// Standing still mid-walk (a door, a light, a chat), the phone's dots drift about, some 30 m+
+// off, and the match runs a loop up some path to take them in (Dec 2: a 60 m box up a footway
+// by Lake St while you stood two minutes). Dots that aren't moving (speed under 0.3 m/s, or no
+// speed) for 45 s or more, all within 50 m of the middle, become one dot, where the surest of them
+// put you.
+export function stillAsOne(raw: Dot[]): Dot[] {
+  const out: Dot[] = [];
+  const still = (d: Dot) => d.speed == null || d.speed < 0.3;
+  for (let i = 0; i < raw.length; i++) {
+    let j = i;
+    while (j + 1 < raw.length && still(raw[j + 1]) && still(raw[i])) j++;
+    const run = raw.slice(i, j + 1);
+    let w = 0, lat = 0, lng = 0;
+    for (const d of run) { const k = 1 / Math.max(accOf(d), 5) ** 2; w += k; lat += d.lat * k; lng += d.lng * k; }
+    const mid = { ...run[0], lat: lat / w, lng: lng / w, acc: Math.min(...run.map(accOf)) };
+    if (run.length >= 3 && raw[j].t - raw[i].t >= 45_000 && run.every((d) => metres(d, mid) < 50)) out.push(mid);
+    else out.push(raw[i]), (j = i);
+    i = j;
+  }
+  return out;
 }
 
 // Dots that go their own way where the match doesn't: a few in a row (2+) well off it (20 m+,
@@ -94,13 +116,40 @@ const accOf = (d: Dot) => Math.min(50, Math.max(5, d.acc ?? 15));
 
 // Whether (and where) to use the match. Worked out fresh every time from the server's answer, so
 // improving these rules never needs the server asked again.
-function judge(raw: Dot[], matched: Spot[], length: number, off?: boolean[]): Spot[] | null {
+function judge(raw: Dot[], matchedIn: Spot[], length: number, off?: boolean[]): Spot[] | null {
+  const matched = noSpurs(matchedIn, raw);
   let len = 0;
   for (let i = 1; i < matched.length; i++) len += metres(matched[i - 1], matched[i]);
   if (len > length * 1.6 + 150) return null; // a long detour: not your route
   const near = raw.map((d) => project(d, matched).dist <= Math.max(25, accOf(d) * 2.5));
   if (near.filter(Boolean).length < raw.length * 0.4) return null; // mostly somewhere else
   return blend(raw, matched, near, off);
+}
+
+// Out and back where you never went. The match can't turn round partway along a street, so where
+// you did (Dec 2: west along Lake St's corner, then back), it runs on to the next corner and
+// back: a 60-80 m spur up the road with none of your dots near its end. Cut back to the last
+// spot your dots reach (within 20 m), and on from where the line comes back past it.
+export function noSpurs(path: Spot[], raw: Dot[]): Spot[] {
+  const near = (p: Spot) => raw.some((d) => metres(d, p) <= 20);
+  let out = path;
+  for (let i = 0; i < out.length; i++) {
+    let found = false;
+    for (let k = Math.min(out.length - 1, i + 400); k > i + 1 && !found; k--) {
+      if (metres(out[i], out[k]) > 12) continue;
+      let m = i;
+      for (let j = i; j <= k; j++) if (metres(out[i], out[j]) > metres(out[i], out[m])) m = j;
+      if (metres(out[i], out[m]) < 25 || near(out[m])) continue;
+      let p = i;
+      for (let j = i; j <= m; j++) if (near(out[j])) p = j;
+      if (metres(out[p], out[m]) < 20) continue;
+      let q = m;
+      for (let j = m; j <= k; j++) if (metres(out[j], out[p]) < metres(out[q], out[p])) q = j;
+      out = [...out.slice(0, p + 1), ...out.slice(q)];
+      found = true;
+    }
+  }
+  return out;
 }
 
 // The server's match for a shape, kept in this browser (only its raw answer: the rules above are
