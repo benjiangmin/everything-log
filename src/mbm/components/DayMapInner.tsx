@@ -10,7 +10,7 @@ import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutl
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
 // Which version of the path engine drew a route (saved with "Route looks wrong" reports).
-const PATH_ENGINE = "legs+trails+match-v6 (2026-12-02: no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
+const PATH_ENGINE = "legs+trails+match-v7 (2026-12-02: no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import type { Activity, Block, BusStop, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";
@@ -1449,7 +1449,10 @@ function byTheFront(path: Spot[], stop: Visit, dots?: { lat: number; lng: number
         if (!pick || m < pick.m * 0.75) pick = { i, at: way[i], door, m };
       }
     }
-    if (pick) return [...way.slice(0, pick.i + 1), pick.door];
+    // (Only a door about as near as the nearest wall: Morgridge Hall's one mapped door is round
+    // the back, 60 m from where you went in on University Ave, and the line cut across the lawn
+    // to it. A door more than 25 m further than the wall is some other door.)
+    if (pick && pick.m <= best.m + 25) return [...way.slice(0, pick.i + 1), pick.door];
   }
   // Your dots say another side?
   const d = dots?.[dots.length - 1];
