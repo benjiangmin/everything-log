@@ -97,6 +97,22 @@ async function notIndoors(raw: Dot[], off: boolean[]): Promise<boolean[]> {
   return out;
 }
 
+// Where the server's match comes in two pieces (it lost the thread for a moment and picked it up
+// again), the first piece's last little stub and the second's first are often off to one side, a
+// jog in the line (Dec 3, up East Campus Mall). A stub of 8 m or less right at such a seam is taken
+// back to the point before it, so the two pieces meet in a straight line.
+function seamless(line: Spot[], edges: Edge[]): Spot[] {
+  if (line.length < 4 || !edges.length) return line;
+  const inEdge = (i: number) => edges.some((e) => (e.begin_shape_index ?? -1) <= i && i < (e.end_shape_index ?? -1));
+  const out = [...line];
+  for (let g = 1; g + 2 < line.length; g++) {
+    if (inEdge(g)) continue; // (segment g → g+1 is part of an edge: no seam)
+    if (metres(line[g - 1], line[g]) <= 8) out[g] = out[g - 1];
+    if (metres(line[g + 1], line[g + 2]) <= 8) out[g + 1] = out[g + 2];
+  }
+  return out;
+}
+
 // Standing still mid-walk (a door, a light, a chat), the phone's dots drift about, some 30 m+
 // off, and the match runs a loop up some path to take them in (Dec 2: a 60 m box up a footway
 // by Lake St while you stood two minutes). Dots that aren't moving (speed under 0.3 m/s, or no
@@ -266,7 +282,7 @@ async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride", strict = 
       if (kept === "none") return null;
       if (kept.startsWith("{")) {
         const k = JSON.parse(kept) as { s: string; e: Edge[] };
-        return sidewalks(decodePolyline(k.s, 6), k.e, shape, ends);
+        return sidewalks(seamless(decodePolyline(k.s, 6), k.e), k.e, shape, ends);
       }
       return decodePolyline(kept, 6);
     }
@@ -297,7 +313,7 @@ async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride", strict = 
       try {
         localStorage.setItem(id, JSON.stringify({ s: answer.shape, e: edges }));
       } catch {}
-      return sidewalks(line, edges, shape, ends);
+      return sidewalks(seamless(line, edges), edges, shape, ends);
     }
     if (res.ok) {
       const answer = (await res.json().catch(() => ({}))) as { trip?: { legs?: { shape?: string }[] } };

@@ -10,7 +10,7 @@ import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutl
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
 // Which version of the path engine drew a route (saved with "Route looks wrong" reports).
-const PATH_ENGINE = "legs+trails+match-v23 (2026-12-03: sidewalk sides weighed along the whole walk, crossing costs, the stops' sides count; 2026-12-03: wobbles inside buildings are just GPS; 2026-12-03: the right side of the street where your dots steadily were; 2026-12-02: sidewalks meet where they really do at shallow corners; one crossing per street where your dots crossed; sidewalk side by any clear lean; hop next door by the crosswalk; up and back is one line; one side per street, clean corners; little loops you made kept; into stops from the spot in front, across by the crosswalk, out-and-backs you walked kept; no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
+const PATH_ENGINE = "legs+trails+match-v24 (2026-12-03: the last stretch on the stop's side unless your dots steadily weren't; no jog at a seam; 2026-12-03: sidewalk sides weighed along the whole walk, crossing costs, the stops' sides count; 2026-12-03: wobbles inside buildings are just GPS; 2026-12-03: the right side of the street where your dots steadily were; 2026-12-02: sidewalks meet where they really do at shallow corners; one crossing per street where your dots crossed; sidewalk side by any clear lean; hop next door by the crosswalk; up and back is one line; one side per street, clean corners; little loops you made kept; into stops from the spot in front, across by the crosswalk, out-and-backs you walked kept; no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import type { Activity, Block, BusStop, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";
@@ -1462,7 +1462,12 @@ function toStops(trips: Trip[], visits: Visit[], doors: Doors = {}, streets: Rec
         }
       }
     }
-    if (to) pieces[pieces.length - 1].path = byTheFront(pieces[pieces.length - 1].path, to, pieces[pieces.length - 1].dots, doorsOf(to), streetsOf(to));
+    if (to) {
+      const last = pieces[pieces.length - 1];
+      const st = streetsOf(to);
+      if (st?.roads.length && last.dots?.length) last.path = toGoalSide(last.path, last.dots, to, st.roads);
+      last.path = byTheFront(last.path, to, last.dots, doorsOf(to), st);
+    }
     if (from) pieces[0].path = byTheFront([...pieces[0].path].reverse(), from, pieces[0].dots && [...pieces[0].dots].reverse(), doorsOf(from), streetsOf(from)).reverse();
     const first = pieces[0].path;
     const last = pieces[pieces.length - 1].path;
@@ -1470,6 +1475,72 @@ function toStops(trips: Trip[], visits: Visit[], doors: Doors = {}, streets: Rec
     if (to && last.length && metres(last[last.length - 1], to) > 2) last.push({ lat: to.lat, lng: to.lng });
     return { ...t, pieces };
   });
+}
+
+// The last stretch up to a stop, along the street across from it: put on the stop's side when
+// your dots there don't really say otherwise. Next to tall buildings the GPS drifts across the
+// street the closer you get (Dec 3: up N Lake St to Theory, the dots slid 2, 9, 16, 23 m west),
+// and the match followed them up the far sidewalk, then crossed to Theory at the end. You'd crossed
+// at the corner and walked up Theory's side. So: the stretch (30 m or more, alongside one street,
+// the stop on the other side of it) is mirrored over to the stop's side, crossing where it began.
+// Kept as it is when your dots were steadily on the far side (most of them, well over), not drifting.
+function toGoalSide(path: Spot[], dots: Dot[], stop: Visit, roads: [number, number][][]): Spot[] {
+  if (path.length < 3) return path;
+  const k = Math.cos((stop.lat * Math.PI) / 180) * 111320;
+  const X = (s: { lat: number; lng: number }) => ({ x: (s.lng - stop.lng) * k, y: (s.lat - stop.lat) * 110540 });
+  const back = (p: { x: number; y: number }): Spot => ({ lat: stop.lat + p.y / 110540, lng: stop.lng + p.x / k });
+  // The street segment nearest the end of the line.
+  const end = X(path[path.length - 1]);
+  let road: { a: { x: number; y: number }; b: { x: number; y: number }; d: number } | null = null;
+  for (const r of roads) {
+    for (let i = 1; i < r.length; i++) {
+      const a = X({ lat: r[i - 1][0], lng: r[i - 1][1] }), b = X({ lat: r[i][0], lng: r[i][1] });
+      const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+      if (l2 < 1) continue;
+      const u = Math.max(0, Math.min(1, ((end.x - a.x) * dx + (end.y - a.y) * dy) / l2));
+      const d = Math.hypot(end.x - (a.x + u * dx), end.y - (a.y + u * dy));
+      if (!road || d < road.d) road = { a, b, d };
+    }
+  }
+  if (!road || road.d > 25) return path;
+  const R = road;
+  const dx = R.b.x - R.a.x, dy = R.b.y - R.a.y, l = Math.hypot(dx, dy);
+  const side = (p: { x: number; y: number }) => (dx * (p.y - R.a.y) - dy * (p.x - R.a.x)) / l; // (signed: left of the street +)
+  const goal = side({ x: 0, y: 0 });
+  if (Math.abs(goal) < 3) return path;
+  // Back from the end while the line runs along this street on the far side (2-25 m over, and
+  // heading along it, not across).
+  let j = path.length - 1;
+  while (j > 0) {
+    const p = X(path[j]), q = X(path[j - 1]);
+    const off = side(q);
+    const ux = q.x - p.x, uy = q.y - p.y, ul = Math.hypot(ux, uy) || 1;
+    const along = Math.abs((ux * dx + uy * dy) / (ul * l));
+    if (Math.sign(off) === Math.sign(goal) || Math.abs(off) < 2 || Math.abs(off) > 25 || (ul > 3 && along < 0.8)) break;
+    j--;
+  }
+  let len = 0;
+  for (let i = j + 1; i < path.length; i++) len += metres(path[i - 1], path[i]);
+  if (len < 30) return path;
+  // Your dots alongside that stretch: steadily on the far side (two thirds of them 8 m+ over, and
+  // not growing as you went: that's the drift)? Then they're right.
+  const lo = Math.min(...path.slice(j).map((p) => p.lat)) - 0.0002, hi = Math.max(...path.slice(j).map((p) => p.lat)) + 0.0002;
+  const lo2 = Math.min(...path.slice(j).map((p) => p.lng)) - 0.0002, hi2 = Math.max(...path.slice(j).map((p) => p.lng)) + 0.0002;
+  const near = dots.filter((d) => d.lat >= lo && d.lat <= hi && d.lng >= lo2 && d.lng <= hi2).map((d) => side(X(d)) * -Math.sign(goal));
+  if (near.length >= 3) {
+    const far = near.filter((o) => o >= 8).length;
+    const third = Math.max(1, Math.floor(near.length / 3));
+    const first = near.slice(0, third).reduce((t, x) => t + x, 0) / third;
+    const lastT = near.slice(-third).reduce((t, x) => t + x, 0) / third;
+    const drifting = lastT > first + 6;
+    if (far >= (near.length * 2) / 3 && !drifting) return path;
+  }
+  const mirror = (p: Spot) => {
+    const P = X(p);
+    const o = side(P);
+    return back({ x: P.x + (dy / l) * 2 * o, y: P.y - (dx / l) * 2 * o });
+  };
+  return [...path.slice(0, j + 1), ...path.slice(j).map(mirror)];
 }
 
 // Into a building by its front: the side facing the way you came, from the point on your way
