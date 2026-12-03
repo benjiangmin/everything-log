@@ -10,7 +10,7 @@ import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutl
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
 // Which version of the path engine drew a route (saved with "Route looks wrong" reports).
-const PATH_ENGINE = "legs+trails+match-v15 (2026-12-02: sidewalks meet where they really do at shallow corners; one crossing per street where your dots crossed; sidewalk side by any clear lean; hop next door by the crosswalk; up and back is one line; one side per street, clean corners; little loops you made kept; into stops from the spot in front, across by the crosswalk, out-and-backs you walked kept; no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
+const PATH_ENGINE = "legs+trails+match-v16 (2026-12-02: sidewalks meet where they really do at shallow corners; one crossing per street where your dots crossed; sidewalk side by any clear lean; hop next door by the crosswalk; up and back is one line; one side per street, clean corners; little loops you made kept; into stops from the spot in front, across by the crosswalk, out-and-backs you walked kept; no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import type { Activity, Block, BusStop, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";
@@ -1438,6 +1438,24 @@ function toStops(trips: Trip[], visits: Visit[], doors: Doors = {}, streets: Rec
           pieces[0].path = [{ lat: from.lat, lng: from.lng }, wallOf(from, pick.c), pick.c, wallOf(to, pick.c), { lat: to.lat, lng: to.lng }];
           return { ...t, pieces };
         }
+        // (Kitty-corner, across two streets: by two crosswalks, one over each.)
+        let two: { c1: Spot; c2: Spot; cost: number } | null = null;
+        const xs = st.crossings.map(([la, ln]) => ({ lat: la, lng: ln })).filter((c) => metres(c, from) <= 120 || metres(c, to) <= 120);
+        for (const c1 of xs) {
+          const a = wallOf(from, c1);
+          if (acrossRoad(a, c1, st.roads, 4)) continue;
+          for (const c2 of xs) {
+            if (c2 === c1 || metres(c1, c2) < 5) continue;
+            const b = wallOf(to, c2);
+            if (acrossRoad(c1, c2, st.roads, 4) || acrossRoad(c2, b, st.roads, 4)) continue;
+            const cost = metres(a, c1) + metres(c1, c2) + metres(c2, b);
+            if (!two || cost < two.cost) two = { c1, c2, cost };
+          }
+        }
+        if (two && two.cost <= metres(from, to) * 3 + 60) {
+          pieces[0].path = [{ lat: from.lat, lng: from.lng }, wallOf(from, two.c1), two.c1, two.c2, wallOf(to, two.c2), { lat: to.lat, lng: to.lng }];
+          return { ...t, pieces };
+        }
       }
     }
     if (to) pieces[pieces.length - 1].path = byTheFront(pieces[pieces.length - 1].path, to, pieces[pieces.length - 1].dots, doorsOf(to), streetsOf(to));
@@ -1566,7 +1584,9 @@ function acrossRoad(a: Spot, b: Spot, roads: [number, number][][], trim = 0): bo
       const [vx, vy] = X({ lat: r[i][0], lng: r[i][1] });
       const d1 = side(px, py, qx, qy, ux, uy), d2 = side(px, py, qx, qy, vx, vy);
       const d3 = side(ux, uy, vx, vy, px, py), d4 = side(ux, uy, vx, vy, qx, qy);
-      if (d1 * d2 < 0 && d3 * d4 < 0) return true;
+      // (Touching counts: a line through the very corner, where two streets' lines meet at a
+      // node, crosses both. Walgreens to the Book Store went diagonally over Lake and State.)
+      if (d1 * d2 <= 0 && d3 * d4 <= 0 && !(d1 === 0 && d2 === 0)) return true;
     }
   }
   return false;
