@@ -159,6 +159,19 @@ export function sidewalks(shape: Spot[], edges: Edge[], dots: Dot[]): Spot[] {
   }
   if (!segs.length) return shape;
   const pts: { x: number; y: number }[] = [segs[0].a];
+  const startAt: number[] = [0]; // (where in pts each stretch starts)
+  type XY = { x: number; y: number };
+  // Where the line through p (direction d) meets segment s, if within reach along the line (t, in
+  // metres: from lo to hi) and on the segment.
+  const meet = (p: XY, d: XY, s: Seg, lo: number, hi: number): XY | null => {
+    const ex = s.b.x - s.a.x, ey = s.b.y - s.a.y;
+    const cr = d.x * ey - d.y * ex;
+    if (Math.abs(cr) < 1e-6) return null;
+    const t = ((s.a.x - p.x) * ey - (s.a.y - p.y) * ex) / cr;
+    const u = ((s.a.x - p.x) * d.y - (s.a.y - p.y) * d.x) / cr;
+    if (t < lo || t > hi || u < 0 || u > 1) return null;
+    return { x: p.x + t * d.x, y: p.y + t * d.y };
+  };
   for (let j = 1; j < segs.length; j++) {
     const s1 = segs[j - 1];
     const s2 = segs[j];
@@ -169,6 +182,7 @@ export function sidewalks(shape: Spot[], edges: Edge[], dots: Dot[]): Spot[] {
     const sin = Math.abs(cross) / (l1 * l2);
     if (Math.abs(s1.off - s2.off) < 0.01 && sin < 0.02) {
       pts.push(s1.b); // (straight on, same side)
+      startAt[j] = pts.length - 1;
       continue;
     }
     if (sin >= 0.05) {
@@ -177,10 +191,50 @@ export function sidewalks(shape: Spot[], edges: Edge[], dots: Dot[]): Spot[] {
       const reach = 2 * Math.max(Math.abs(s1.off), Math.abs(s2.off)) + 3;
       if (Math.hypot(X.x - s1.corner.x, X.y - s1.corner.y) <= reach) {
         pts.push(X);
+        startAt[j] = pts.length - 1;
         continue;
       }
     }
+    // Turning onto a street at a shallow angle, on its far side: the two sidewalks meet a little
+    // way along, not at the corner. Carry on along this side until the new street's moved-over
+    // line is met (up to 45 m), instead of stepping across into the road and back (University
+    // Ave onto W Gilman St, Dec 2: a dip into the street at the corner).
+    if (Math.abs(s1.off) > 0 && Math.abs(s2.off) > 0) {
+      const d1 = { x: d1x / l1, y: d1y / l1 };
+      let run = 0;
+      let found = false;
+      for (let k = j; k < segs.length && run <= 45 && Math.sign(segs[k].off) === Math.sign(s2.off); k++) {
+        const X = meet(s1.b, d1, segs[k], 0, 45);
+        if (X) {
+          pts.push(X);
+          segs[k] = { ...segs[k], a: X };
+          for (let q = j; q <= k; q++) startAt[q] = pts.length - 1;
+          j = k;
+          found = true;
+          break;
+        }
+        run += Math.hypot(segs[k].b.x - segs[k].a.x, segs[k].b.y - segs[k].a.y);
+      }
+      if (found) continue;
+      // …and coming off a street onto another the same way round: back along where you were,
+      // to where the new street's moved-over line meets it.
+      const d2 = { x: d2x / l2, y: d2y / l2 };
+      run = 0;
+      for (let k = j - 1; k >= 0 && run <= 45 && Math.sign(segs[k].off) === Math.sign(s1.off); k--) {
+        const X = meet(s2.a, d2, segs[k], -45, 0);
+        if (X) {
+          pts.length = startAt[k] + 1;
+          pts.push(X);
+          startAt[j] = pts.length - 1;
+          found = true;
+          break;
+        }
+        run += Math.hypot(segs[k].b.x - segs[k].a.x, segs[k].b.y - segs[k].a.y);
+      }
+      if (found) continue;
+    }
     pts.push(s1.b, s2.a); // (across, at the corner)
+    startAt[j] = pts.length - 1;
   }
   pts.push(segs[segs.length - 1].b);
   const out: Spot[] = [];
