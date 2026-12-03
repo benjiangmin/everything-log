@@ -37,6 +37,7 @@ export default function DayBar({
   compact = false,
   slim = false,
   zoomSlot = null,
+  rangeSlot = null,
   plans = [],
   onTuck,
   onLift,
@@ -69,7 +70,8 @@ export default function DayBar({
   phone?: PhoneUse[]; // apps you used (a thin line under the bar)
   compact?: boolean; // the home page's smaller version
   slim?: boolean; // the day page with the map opened up: a shorter bar, no zoom row
-  zoomSlot?: HTMLElement | null; // (slim) where the zoom icons go: the box's header
+  zoomSlot?: HTMLElement | null; // where the zoom icons go: the box's header, by undo / redo
+  rangeSlot?: HTMLElement | null; // where the zoomed-in times (or the pinch hint) go: the box's header
 }) {
   // Just left the row under: the hover clears in half a second, unless you point at something
   // first (e.g. its ↑, past a small gap).
@@ -364,7 +366,7 @@ export default function DayBar({
   const { labels, lines } = marksFor(dayKey, tz, dayStart, dayEnd, from, to);
   // The bar: your main entries as rounded pills with small gaps between them. Something running
   // alongside (+ Start) goes in a thin strip under the bar instead of squashing it.
-  const height = compact ? 48 : slim ? 40 : 64;
+  const height = compact ? 48 : slim ? 50 : 80;
   const shownPlaced = placed.map(withMoves);
   const shownPlans = plans.filter((p) => p.end > now && p.start < dayEnd && p.end > from && p.start < to);
   const main = shownPlaced.filter((p) => p.lane === 0);
@@ -912,7 +914,7 @@ export default function DayBar({
       {/* Apps you used: a thin line under the bar (hover for which). Under a minute isn't
           shown. Read only: these aren't entries. */}
       {phoneShown.length > 0 && (
-        <div className="relative mt-1 h-1.5 overflow-hidden" onMouseLeave={() => setHoverState(null)}>
+        <div className="relative mt-1 h-2 overflow-hidden" onMouseLeave={() => setHoverState(null)}>
           {phoneShown.map((u) => (
             <div
               key={u.id}
@@ -949,9 +951,16 @@ export default function DayBar({
         </div>
       )}
 
-      {/* Over the map: the zoom icons go up in the box's header (zoomSlot). */}
-      {zoomable && slim && zoomSlot && createPortal(zoomTo, zoomSlot)}
-      {zoomable && !slim && (
+      {/* The zoom icons go up in the box's header (zoomSlot), by undo / redo; the times shown
+          too (rangeSlot), where the box's title was. */}
+      {zoomable && zoomSlot && createPortal(zoomTo, zoomSlot)}
+      {zoomable && !slim && rangeSlot && createPortal(
+        <span className="num">
+          {zoomed ? `${clock(new Date(from), tz)} – ${clock(new Date(to), tz)}` : "Pinch or Ctrl+scroll on the bar to zoom"}
+        </span>,
+        rangeSlot,
+      )}
+      {zoomable && !slim && !zoomSlot && (
         <div className="mt-2 flex items-center justify-between gap-3 text-xs text-muted">
           <span className="num">
             {zoomed ? `${clock(new Date(from), tz)} – ${clock(new Date(to), tz)}` : "Pinch or Ctrl+scroll on the bar to zoom"}

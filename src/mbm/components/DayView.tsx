@@ -58,6 +58,7 @@ export default function DayView({
   const [focus, setFocus] = useState<Focus | null>(null); // hovering the bar → lit up on the map
   const [pin, setPin] = useState<DayPlan | null>(null);
   const [zoomSlot, setZoomSlot] = useState<HTMLDivElement | null>(null); // (over the map: where the bar's zoom icons go) // hovering a plan on the bar → where it is, on the map
+  const [rangeSlot, setRangeSlot] = useState<HTMLDivElement | null>(null); // (the day box: where the times shown on the bar go)
   const router = useRouter();
   const [marks, setMarks] = useState<{ start: number; end: number }[] | null>(null); // hovering the map → outlined on the bar
   // Remembered (per browser), so it stays when going to another day.
@@ -127,6 +128,7 @@ export default function DayView({
       phone={day.phone}
       slim={mapMode}
       zoomSlot={zoomSlot}
+      rangeSlot={mapMode ? null : rangeSlot}
       onHover={(h) => {
         if (!h) {
           setFocus(null);
@@ -191,9 +193,10 @@ export default function DayView({
       {mapMode ? null : (
         <section aria-label="The day" className="relative mb-4 shrink-0 rounded-card border-[1.5px] border-ink px-4 pb-4 pt-4 sm:px-6 sm:pb-5">
           {toggle(true)}
-          <div className="mb-4 flex items-center gap-3">
-            <h2 className="flex-1 font-display text-lg font-semibold">The day</h2>
+          <div className="mb-3 flex items-center gap-3">
+            <div ref={setRangeSlot} className="min-w-0 flex-1 truncate text-xs text-muted" />
             <UndoButtons />
+            <div ref={setZoomSlot} className="flex items-center gap-1" />
           </div>
           {bar}
         </section>
@@ -224,7 +227,7 @@ export default function DayView({
                   {subtitle && <span className="ml-2 text-sm font-normal text-muted">{subtitle}</span>}
                 </h1>
                 <UndoButtons />
-                <div ref={setZoomSlot} />
+                <div ref={setZoomSlot} className="flex items-center gap-1" />
                 {nav}
                 {toggle(false)}
               </div>

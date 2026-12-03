@@ -50,7 +50,6 @@ export default function DayMap({
         className={`flex items-baseline justify-between gap-3 px-4 pb-3 pt-4 sm:px-6 ${bare && !empty ? "hidden" : ""}`}
       >
         <div className="min-w-0">
-          <h2 className="font-display text-lg font-semibold">Where you went</h2>
           {!empty && (
             <p className="text-xs text-muted">
               Click a stop to rename, move or remove it; click a route that
