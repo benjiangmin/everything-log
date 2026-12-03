@@ -214,7 +214,10 @@ export function buildTrips(visits: Visit[], points: RoutePoint[]): Trip[] {
             // in the building and back out, through the walls.)
             const d = door.get(from!.id);
             const inside = !!d && !!from!.outline && from!.outline.length >= 3 && contains(from!.outline, d.lat, d.lng);
-            if (d && !inside && metres(d, first) > 10 && metres(d, first) <= metres(from!, first) && angleAt(from!, d, first) <= 60) path.unshift(d);
+            // (And only when going on from that door doesn't double back: leaving the Book Store on
+            // Dec 2, the door you'd come in by was round the corner, and the line went up to it and
+            // straight back down, a hook.)
+            if (d && !inside && metres(d, first) > 10 && metres(d, first) <= metres(from!, first) && angleAt(from!, d, first) <= 60 && angleAt(d, from!, first) >= 120) path.unshift(d);
             path.unshift(spot(from!));
           }
         }
