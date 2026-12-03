@@ -25,5 +25,7 @@ export default async function HomeMbm() {
   }
   const day = await getDay(dayKeyOf(new Date(), mbmTz())).catch((e: Error) => e);
   if (day instanceof Error) return <p className="mt-6 rounded-card border-2 border-ink px-5 py-4 text-sm text-danger">Minute by Minute: {day.message}</p>;
-  return <HomeMbmCard day={day} renderedAt={day.loadedAt} />;
+  const url = process.env.MBM_SUPABASE_URL;
+  const key = process.env.MBM_SUPABASE_PUBLISHABLE_KEY;
+  return <HomeMbmCard day={day} renderedAt={day.loadedAt} db={url && key ? { url, key } : null} />;
 }

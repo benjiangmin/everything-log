@@ -99,7 +99,10 @@ export function detours(raw: Dot[], matched: Spot[]): boolean[] {
     const run = raw.slice(i, j + 1);
     const before = i - 1;
     const after = j + 1;
-    if (run.length >= 2 && before >= 0 && after < raw.length) {
+    // (Four dots or more: walking up E Campus Mall on Dec 3, the phone drifted 25 m into the block
+    // and back for three dots, and the line followed the wobble through a parking lot. Walking a
+    // street's other side gives a long run, a dozen dots.)
+    if (run.length >= 4 && before >= 0 && after < raw.length) {
       const far = Math.max(...at.slice(i, j + 1).map((p) => p.dist));
       const acc = [...run.map(accOf)].sort((x, y) => x - y)[Math.floor(run.length / 2)];
       let dotLen = 0;

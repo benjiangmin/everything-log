@@ -18,11 +18,19 @@ export default function MbmLayout({ children }: LayoutProps<"/mbm">) {
         <Bar />
       </Suspense>
       <MbmPanels />
-      {/* What the phone sends shows up within 30 seconds. */}
-      <LiveRefresh />
+      {/* What the phone sends shows up within 30 seconds (asked straight from your browser). */}
+      <LiveRefresh db={liveDb()} />
       {children}
     </>
   );
+}
+
+// The database's address and public key, for the browser's "anything new?" check (both are
+// public by design; your sign-in and row level security keep your rows yours).
+function liveDb() {
+  const url = process.env.MBM_SUPABASE_URL;
+  const key = process.env.MBM_SUPABASE_PUBLISHABLE_KEY;
+  return url && key ? { url, key } : null;
 }
 
 async function Bar() {

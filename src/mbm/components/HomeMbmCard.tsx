@@ -10,7 +10,7 @@ import { useNow } from "./useNow";
 import { MBM_ORIGIN } from "@/mbm/paths";
 
 // The home page's Minute by Minute: what's running and today's bar (click it for the full day).
-export default function HomeMbmCard({ day, renderedAt }: { day: Day; renderedAt: number }) {
+export default function HomeMbmCard({ day, renderedAt, db }: { day: Day; renderedAt: number; db?: { url: string; key: string } | null }) {
   const now = useNow(renderedAt);
   const dayStart = +new Date(day.start);
   const dayEnd = +new Date(day.end);
@@ -20,7 +20,7 @@ export default function HomeMbmCard({ day, renderedAt }: { day: Day; renderedAt:
   const lanes = 1;
   return (
     <section aria-label="Minute by Minute" className="mt-6 rounded-card border-2 border-ink p-4 sm:p-5">
-      <LiveRefresh />
+      <LiveRefresh db={db} />
       <div className="mb-3 flex items-baseline justify-between">
         <h2 className="font-display text-lg font-semibold">Minute by Minute</h2>
         <Link href={`${MBM_ORIGIN}/day`} className="text-sm text-muted underline-offset-4 hover:text-ink hover:underline">
