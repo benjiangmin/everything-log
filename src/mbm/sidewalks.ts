@@ -169,7 +169,10 @@ export function sidewalks(shape: Spot[], edges: Edge[], dots: Dot[]): Spot[] {
     if (Math.abs(cr) < 1e-6) return null;
     const t = ((s.a.x - p.x) * ey - (s.a.y - p.y) * ex) / cr;
     const u = ((s.a.x - p.x) * d.y - (s.a.y - p.y) * d.x) / cr;
-    if (t < lo || t > hi || u < 0 || u > 1) return null;
+    // (A metre and a half of slack at each end: the moved-over stretches don't quite touch at the
+    // bends, and a line can slip through the gap.)
+    const slack = 1.5 / Math.max(0.5, Math.hypot(ex, ey));
+    if (t < lo || t > hi || u < -slack || u > 1 + slack) return null;
     return { x: p.x + t * d.x, y: p.y + t * d.y };
   };
   for (let j = 1; j < segs.length; j++) {
