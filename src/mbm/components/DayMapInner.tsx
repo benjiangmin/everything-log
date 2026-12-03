@@ -10,7 +10,7 @@ import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutl
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
 // Which version of the path engine drew a route (saved with "Route looks wrong" reports).
-const PATH_ENGINE = "legs+trails+match-v8 (2026-12-02: into stops from the spot in front, across by the crosswalk, out-and-backs you walked kept; no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
+const PATH_ENGINE = "legs+trails+match-v9 (2026-12-02: one side per street, clean corners; little loops you made kept; into stops from the spot in front, across by the crosswalk, out-and-backs you walked kept; no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import type { Activity, Block, BusStop, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";
@@ -1137,7 +1137,8 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
               return l.mode === "walk" && (l.known >= 0.6 || trustworthy(l.dots)) ? curve(l.dots, true) : curve(l.dots);
             }),
           );
-          const body = despike(drawn.flat());
+          const sure = (s: Spot) => !!p.dots?.some((d) => (d.acc ?? 99) <= 20 && (d.speed ?? 0) >= 1 && metres(d, s) < 4);
+          const body = despike(drawn.flat(), sure);
           // Hardly any dots for a real distance (one or two: the phone barely saw the trip): that's
           // a gap, not a straight line through whatever's between. Filled in like one, below.
           const thin = (p.dots?.length ?? 0) < 3 && metres(a, b) >= 120;
@@ -1170,7 +1171,7 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
             const first = head.length ? head[head.length - 1] : null;
             const lead = first && metres(first, body[0]) > 15 ? await joinTo(first, body[0]) : [];
             const tail = p.ends?.to ? await joinTo(body[body.length - 1], b) : [];
-            path = tidyEnds(arriveOnce(despike([...head, ...lead, ...body, ...tail, ...(p.ends?.to ? [b] : [])])));
+            path = tidyEnds(arriveOnce(despike([...head, ...lead, ...body, ...tail, ...(p.ends?.to ? [b] : [])], sure)), sure);
           }
           if (thin) {
             // (Too few dots to check a trusted route against: still the best guess, dashed.)
@@ -1386,12 +1387,14 @@ function noOvershoot(path: Spot[], p: Piece): Spot[] {
   return out;
 }
 
-function tidyEnds(path: Spot[]): Spot[] {
+function tidyEnds(path: Spot[], keep?: (s: Spot) => boolean): Spot[] {
   const fix = (p: Spot[]) => {
     // (Up to the last point still within 30 m: straightening further could cut across a block.)
     let k = 0;
     while (k + 1 < p.length && metres(p[k + 1], p[0]) <= 30) k++;
     if (k < 2) return p;
+    // (Not a little loop your own dots made: see despike.)
+    if (keep && p.slice(1, k).some(keep)) return p;
     let along = 0;
     for (let i = 1; i <= k; i++) along += metres(p[i - 1], p[i]);
     return along > metres(p[0], p[k]) * 1.2 + 4 ? [p[0], ...p.slice(k)] : p;
@@ -1443,8 +1446,11 @@ function byTheFront(path: Spot[], stop: Visit, dots?: { lat: number; lng: number
   // (Not only its corners: a long straight bit of State St had none in front of Target, so the
   // line went in from 50 m down the street, a long diagonal; Dec 2.)
   const along: { i: number; at: Spot }[] = [];
+  // (Including the stretch from the way's end to where it met the wall: leaving Target, the walk
+  // up State St and back started right at its door, and with that stretch left out the pass back
+  // by the door was nearer, and the walk up and back was cut off; Dec 2.)
   for (let i = way.length - 1; i >= Math.max(0, way.length - 12); i--) {
-    const nxt = way[i + 1];
+    const nxt = way[i + 1] ?? path[k];
     if (nxt) {
       const n = Math.min(40, Math.floor(metres(way[i], nxt) / 3));
       for (let j = n; j >= 1; j--) along.push({ i, at: { lat: way[i].lat + ((nxt.lat - way[i].lat) * j) / (n + 1), lng: way[i].lng + ((nxt.lng - way[i].lng) * j) / (n + 1) } });

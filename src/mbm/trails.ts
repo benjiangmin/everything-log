@@ -111,7 +111,9 @@ export function smooth(path: Spot[]): Spot[] {
 
 // Takes out sharp little divots: a point where the line doubles back on itself over a few
 // metres (two GPS readings either side of a street, a slice of a match meeting your dots).
-export function despike(path: Spot[]): Spot[] {
+// (keep: points that are dots you were clearly moving at, sure of themselves: biking just past
+// Morgridge Hall's door and looping back, Dec 2, was taken out as a divot.)
+export function despike(path: Spot[], keep?: (s: Spot) => boolean): Spot[] {
   let out = path;
   for (let pass = 0; pass < 3; pass++) {
     const next: Spot[] = [];
@@ -124,7 +126,7 @@ export function despike(path: Spot[]): Spot[] {
         const bc = metres(b, c);
         const ac = metres(a, c);
         const sharp = ab + bc > ac * 1.8 + 6; // goes out and comes back
-        if (sharp && ab < 30 && bc < 30) continue;
+        if (sharp && ab < 30 && bc < 30 && !keep?.(b)) continue;
       }
       next.push(b);
     }

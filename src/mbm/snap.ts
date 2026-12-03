@@ -186,7 +186,7 @@ export function noSpurs(path: Spot[], raw: Dot[]): Spot[] {
 async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride", strict = false, plain = false): Promise<Spot[] | null | "later"> {
   tidyOldAnswers();
   const walk = mode === "walk" && !plain; // (plain: the server wouldn't do a walk's details; the plain match)
-  const id = `mbm-match:${walk ? "v2" : "v1"}:${mode}${strict ? ":strict" : ""}:${hash(shape.map((s) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`).join(";"))}`;
+  const id = `mbm-match:${walk ? "v3" : "v1"}:${mode}${strict ? ":strict" : ""}:${hash(shape.map((s) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`).join(";"))}`;
   try {
     const kept = localStorage.getItem(id);
     if (kept) {
@@ -205,7 +205,7 @@ async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride", strict = 
     shape_match: "map_snap",
     use_timestamps: true,
     ...(walk
-      ? { filters: { attributes: ["edge.use", "edge.road_class", "edge.lane_count", "edge.begin_shape_index", "edge.end_shape_index", "shape"], action: "include" } }
+      ? { filters: { attributes: ["edge.use", "edge.road_class", "edge.lane_count", "edge.names", "edge.begin_shape_index", "edge.end_shape_index", "shape"], action: "include" } }
       : { directions_type: "none" }),
     trace_options: { search_radius: Math.round(Math.min(60, typical * (strict ? 1.2 : 2.5))), gps_accuracy: Math.round(typical), breakage_distance: 400, turn_penalty_factor: 300 },
   });
@@ -220,7 +220,7 @@ async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride", strict = 
       const answer = (await res.json().catch(() => ({}))) as { shape?: string; edges?: Edge[] };
       const line = answer.shape ? decodePolyline(answer.shape, 6) : [];
       if (line.length < 2) return keep(id, null);
-      const edges = (answer.edges ?? []).map((e) => ({ use: e.use, road_class: e.road_class, lane_count: e.lane_count, begin_shape_index: e.begin_shape_index, end_shape_index: e.end_shape_index }));
+      const edges = (answer.edges ?? []).map((e) => ({ use: e.use, road_class: e.road_class, lane_count: e.lane_count, names: e.names?.slice(0, 1), begin_shape_index: e.begin_shape_index, end_shape_index: e.end_shape_index }));
       try {
         localStorage.setItem(id, JSON.stringify({ s: answer.shape, e: edges }));
       } catch {}
@@ -249,7 +249,7 @@ function tidyOldAnswers() {
   try {
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const k = localStorage.key(i);
-      if (k?.startsWith("mbm-snap:")) localStorage.removeItem(k);
+      if (k?.startsWith("mbm-snap:") || k?.startsWith("mbm-match:v2:")) localStorage.removeItem(k);
     }
   } catch {}
 }

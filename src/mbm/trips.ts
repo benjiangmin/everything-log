@@ -163,7 +163,9 @@ export function buildTrips(visits: Visit[], points: RoutePoint[]): Trip[] {
     while (from && inside.length && byStop(inside[0], from, inside[1])) inside.shift();
     while (to && inside.length && byStop(inside[inside.length - 1], to, inside[inside.length - 2])) inside.pop();
     if (!inside.length && !(from && to)) continue;
-    if (!inside.length && from && to && metres(from, to) < 60) continue; // back to the same place
+    // (Back to the same place: nothing to draw. Two different places next door are a trip, though
+    // short: Walgreens to the Book Store across Lake St, 18 seconds, Dec 2, wasn't drawn at all.)
+    if (!inside.length && from && to && metres(from, to) < 60 && (from.placeId == null || from.placeId === to.placeId)) continue;
 
     // Runs of dots with no long gaps, and no jumps no one could make (2 km in 3 seconds: the
     // phone had lost you, and the dots before it were its stale guesses). Either way the bit in

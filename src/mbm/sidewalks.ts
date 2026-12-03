@@ -15,6 +15,7 @@ export type Edge = {
   use?: string;
   road_class?: string;
   lane_count?: number;
+  names?: string[];
   begin_shape_index?: number;
   end_shape_index?: number;
 };
@@ -32,17 +33,18 @@ export function sidewalks(shape: Spot[], edges: Edge[], dots: Dot[]): Spot[] {
   const D = dots.map((d) => ({ x: (d.lng - shape[0].lng) * kx, y: (d.lat - lat0) * K_LAT, acc: Math.min(50, Math.max(5, d.acc ?? 15)) }));
   const back = (p: { x: number; y: number }): Spot => ({ lat: lat0 + p.y / K_LAT, lng: shape[0].lng + p.x / kx });
 
-  type Bit = { a: number; b: number; road: boolean; half: number; side: number };
+  type Bit = { a: number; b: number; road: boolean; half: number; side: number; street: string };
   const bits: Bit[] = edges
     .filter((e) => typeof e.begin_shape_index === "number" && typeof e.end_shape_index === "number" && e.end_shape_index! > e.begin_shape_index!)
     .map((e) => {
       const lanes = e.lane_count && e.lane_count > 0 ? e.lane_count : (LANES[e.road_class ?? ""] ?? 2);
       const half = Math.min(12, Math.max(4, (lanes * 3.3) / 2 + 2.5));
-      return { a: e.begin_shape_index!, b: Math.min(e.end_shape_index!, P.length - 1), road: e.use === "road", half, side: 0 };
+      return { a: e.begin_shape_index!, b: Math.min(e.end_shape_index!, P.length - 1), road: e.use === "road", half, side: 0, street: e.names?.[0] ?? `${e.road_class}/${lanes}` };
     });
   if (!bits.some((b) => b.road)) return shape;
 
   // Each bit of street: which side your dots were on (left of the way you walked: +).
+  const strong = new Set<Bit>();
   for (const bit of bits) {
     if (!bit.road) continue;
     let w = 0;
@@ -75,6 +77,29 @@ export function sidewalks(shape: Spot[], edges: Edge[], dots: Dot[]): Spot[] {
     }
     const avg = w ? sum / w : 0;
     if (n >= 2 && Math.abs(avg) >= 0.3 * bit.half) bit.side = Math.sign(avg);
+    if (n >= 3 && Math.abs(avg) >= 0.6 * bit.half) strong.add(bit);
+  }
+
+  // One side for a whole street, block after block, unless your dots clearly crossed it: Valhalla
+  // splits a street at every little node, and deciding each bit on its own (a dot or two each)
+  // flipped the line from side to side up W Gilman St, a zigzag (Dec 2). The street's side is the
+  // one most of its bits (by length) say; a bit that says the other side by a lot (dots well over,
+  // 0.6 of the street's half-width and more) keeps its own.
+  for (let i = 0; i < bits.length; ) {
+    if (!bits[i].road) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j + 1 < bits.length && bits[j + 1].road && bits[j + 1].street === bits[i].street) j++;
+    let vote = 0;
+    for (let k = i; k <= j; k++) {
+      const len = Math.hypot(P[bits[k].b].x - P[bits[k].a].x, P[bits[k].b].y - P[bits[k].a].y);
+      vote += bits[k].side * len;
+    }
+    const side = Math.sign(vote);
+    if (side) for (let k = i; k <= j; k++) if (!strong.has(bits[k])) bits[k].side = side;
+    i = j + 1;
   }
 
   // Not clear: the side of where you're headed.
@@ -98,37 +123,58 @@ export function sidewalks(shape: Spot[], edges: Edge[], dots: Dot[]): Spot[] {
     bit.side = Math.abs(s) > bit.half ? Math.sign(s) : (behind?.side ?? -1);
   }
 
-  // Each street bit moved over to its side.
-  const out: Spot[] = [];
-  const push = (p: Spot) => {
-    const l = out[out.length - 1];
-    if (!l || Math.abs(l.lat - p.lat) > 1e-9 || Math.abs(l.lng - p.lng) > 1e-9) out.push(p);
-  };
-  let covered = 0;
-  for (const bit of bits) {
-    for (let i = covered; i < bit.a; i++) push(shape[i]);
-    if (!bit.road) {
-      for (let i = bit.a; i <= bit.b; i++) push(shape[i]);
-    } else {
-      for (let i = bit.a; i <= bit.b; i++) {
-        // (The normal at a point: of the segments either side of it, within this bit.)
-        const prev = P[Math.max(bit.a, i - 1)];
-        const next = P[Math.min(bit.b, i + 1)];
-        let vx = next.x - prev.x;
-        let vy = next.y - prev.y;
-        const len = Math.hypot(vx, vy);
-        if (len < 0.01) {
-          push(shape[i]);
-          continue;
-        }
-        vx /= len;
-        vy /= len;
-        // Left normal is (-vy, vx).
-        push(back({ x: P[i].x - vy * bit.half * bit.side, y: P[i].y + vx * bit.half * bit.side }));
+  // Each street bit moved over to its side, as one line: each stretch moved over by its own amount
+  // (none for paths of their own), and where two stretches meet, the corner where their moved-over
+  // lines cross (a clean turn, no jog). Only where they don't meet near the corner (crossing to the
+  // other side, or onto a path) does the line step straight across, at the corner.
+  const offAt: number[] = [];
+  for (let j = 0; j + 1 < P.length; j++) {
+    const bit = bits.find((x) => x.a <= j && j < x.b);
+    offAt.push(bit && bit.road ? bit.half * bit.side : 0);
+  }
+  type Seg = { a: { x: number; y: number }; b: { x: number; y: number }; off: number; corner: { x: number; y: number } };
+  const segs: Seg[] = [];
+  for (let j = 0; j + 1 < P.length; j++) {
+    const vx = P[j + 1].x - P[j].x;
+    const vy = P[j + 1].y - P[j].y;
+    const len = Math.hypot(vx, vy);
+    if (len < 0.5) continue; // (too short to have a direction: the next one carries on)
+    const nx = -vy / len;
+    const ny = vx / len;
+    const o = offAt[j];
+    segs.push({ a: { x: P[j].x + nx * o, y: P[j].y + ny * o }, b: { x: P[j + 1].x + nx * o, y: P[j + 1].y + ny * o }, off: o, corner: P[j + 1] });
+  }
+  if (!segs.length) return shape;
+  const pts: { x: number; y: number }[] = [segs[0].a];
+  for (let j = 1; j < segs.length; j++) {
+    const s1 = segs[j - 1];
+    const s2 = segs[j];
+    const d1x = s1.b.x - s1.a.x, d1y = s1.b.y - s1.a.y;
+    const d2x = s2.b.x - s2.a.x, d2y = s2.b.y - s2.a.y;
+    const cross = d1x * d2y - d1y * d2x;
+    const l1 = Math.hypot(d1x, d1y), l2 = Math.hypot(d2x, d2y);
+    const sin = Math.abs(cross) / (l1 * l2);
+    if (Math.abs(s1.off - s2.off) < 0.01 && sin < 0.02) {
+      pts.push(s1.b); // (straight on, same side)
+      continue;
+    }
+    if (sin >= 0.05) {
+      const t = ((s2.a.x - s1.a.x) * d2y - (s2.a.y - s1.a.y) * d2x) / cross;
+      const X = { x: s1.a.x + t * d1x, y: s1.a.y + t * d1y };
+      const reach = 2 * Math.max(Math.abs(s1.off), Math.abs(s2.off)) + 3;
+      if (Math.hypot(X.x - s1.corner.x, X.y - s1.corner.y) <= reach) {
+        pts.push(X);
+        continue;
       }
     }
-    covered = bit.b + 1;
+    pts.push(s1.b, s2.a); // (across, at the corner)
   }
-  for (let i = covered; i < shape.length; i++) push(shape[i]);
+  pts.push(segs[segs.length - 1].b);
+  const out: Spot[] = [];
+  for (const p of pts) {
+    const q = back(p);
+    const l = out[out.length - 1];
+    if (!l || Math.abs(l.lat - q.lat) > 1e-9 || Math.abs(l.lng - q.lng) > 1e-9) out.push(q);
+  }
   return out.length >= 2 ? out : shape;
 }
