@@ -10,7 +10,7 @@ import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutl
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
 // Which version of the path engine drew a route (saved with "Route looks wrong" reports).
-const PATH_ENGINE = "legs+trails+match-v16 (2026-12-02: sidewalks meet where they really do at shallow corners; one crossing per street where your dots crossed; sidewalk side by any clear lean; hop next door by the crosswalk; up and back is one line; one side per street, clean corners; little loops you made kept; into stops from the spot in front, across by the crosswalk, out-and-backs you walked kept; no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
+const PATH_ENGINE = "legs+trails+match-v17 (2026-12-02: sidewalks meet where they really do at shallow corners; one crossing per street where your dots crossed; sidewalk side by any clear lean; hop next door by the crosswalk; up and back is one line; one side per street, clean corners; little loops you made kept; into stops from the spot in front, across by the crosswalk, out-and-backs you walked kept; no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import type { Activity, Block, BusStop, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";
@@ -1435,7 +1435,7 @@ function toStops(trips: Trip[], visits: Visit[], doors: Doors = {}, streets: Rec
           if (!pick || cost < pick.cost) pick = { c, cost };
         }
         if (pick && pick.cost <= metres(from, to) * 3 + 60) {
-          pieces[0].path = [{ lat: from.lat, lng: from.lng }, wallOf(from, pick.c), pick.c, wallOf(to, pick.c), { lat: to.lat, lng: to.lng }];
+          pieces[0].path = [{ lat: from.lat, lng: from.lng }, wallOf(from, pick.c), ...overCrosswalk(pick.c, st.roads, wallOf(from, pick.c)), wallOf(to, pick.c), { lat: to.lat, lng: to.lng }];
           return { ...t, pieces };
         }
         // (Kitty-corner, across two streets: by two crosswalks, one over each.)
@@ -1453,7 +1453,7 @@ function toStops(trips: Trip[], visits: Visit[], doors: Doors = {}, streets: Rec
           }
         }
         if (two && two.cost <= metres(from, to) * 3 + 60) {
-          pieces[0].path = [{ lat: from.lat, lng: from.lng }, wallOf(from, two.c1), two.c1, two.c2, wallOf(to, two.c2), { lat: to.lat, lng: to.lng }];
+          pieces[0].path = [{ lat: from.lat, lng: from.lng }, wallOf(from, two.c1), ...overCrosswalk(two.c1, st.roads, wallOf(from, two.c1)), ...overCrosswalk(two.c2, st.roads, two.c1), wallOf(to, two.c2), { lat: to.lat, lng: to.lng }];
           return { ...t, pieces };
         }
       }
@@ -1535,7 +1535,7 @@ function byTheFront(path: Spot[], stop: Visit, dots?: { lat: number; lng: number
       if (!pick || cost < pick.cost) pick = { i: q.i, q: q.at, c, wall, cost };
     }
     if (!pick || pick.cost > metres(at, door) * 3 + 60) return [...head, door];
-    return [...way.slice(0, pick.i + 1), ...(metres(way[pick.i], pick.q) > 0.5 ? [pick.q] : []), pick.c, pick.wall];
+    return [...way.slice(0, pick.i + 1), ...(metres(way[pick.i], pick.q) > 0.5 ? [pick.q] : []), ...overCrosswalk(pick.c, streets.roads, pick.q), pick.wall];
   };
   // Its doors, where OpenStreetMap has them: the one closest to your way (the main door if it's
   // about as close), else the one your last dot is clearly at.
@@ -1564,6 +1564,30 @@ function byTheFront(path: Spot[], stop: Visit, dots?: { lat: number; lng: number
     if (metres(d, theirs) <= acc && metres(theirs, best.door) > 2 * acc) return path;
   }
   return goIn(best.i, best.at, best.door);
+}
+
+// A crosswalk's two ends (6 m either side of the road, square across it), nearer one first: from
+// the side `from` is on. So the line walks up to the crosswalk on its own side and goes straight
+// over, not diagonally through the corner. (Just the crosswalk if its road isn't known.)
+function overCrosswalk(c: Spot, roads: [number, number][][], from: Spot): Spot[] {
+  const k = Math.cos((c.lat * Math.PI) / 180) * 111320;
+  const X = (s: { lat: number; lng: number }) => ({ x: (s.lng - c.lng) * k, y: (s.lat - c.lat) * 110540 });
+  let best: { d: number; dx: number; dy: number } | null = null;
+  for (const r of roads) {
+    for (let i = 1; i < r.length; i++) {
+      const a = X({ lat: r[i - 1][0], lng: r[i - 1][1] }), b = X({ lat: r[i][0], lng: r[i][1] });
+      const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+      if (l2 < 0.01) continue;
+      const u = Math.max(0, Math.min(1, -(a.x * dx + a.y * dy) / l2));
+      const d = Math.hypot(a.x + u * dx, a.y + u * dy);
+      if (!best || d < best.d) best = { d, dx: dx / Math.sqrt(l2), dy: dy / Math.sqrt(l2) };
+    }
+  }
+  if (!best || best.d > 4) return [c];
+  const f = X(from);
+  const side = Math.sign(-best.dy * f.x + best.dx * f.y) || 1; // (which side of the road `from` is)
+  const end = (sgn: number) => ({ lat: c.lat + (best!.dx * 6 * sgn) / 110540, lng: c.lng + (-best!.dy * 6 * sgn) / k });
+  return [end(side), c, end(-side)];
 }
 
 // Does the straight line from a to b cross one of these roads? (Ends trimmed by `trim` metres:
