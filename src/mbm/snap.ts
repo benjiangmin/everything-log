@@ -120,7 +120,7 @@ const accOf = (d: Dot) => Math.min(50, Math.max(5, d.acc ?? 15));
 // Whether (and where) to use the match. Worked out fresh every time from the server's answer, so
 // improving these rules never needs the server asked again.
 function judge(raw: Dot[], matchedIn: Spot[], length: number, off?: boolean[]): Spot[] | null {
-  const matched = squareEnds(noSpurs(matchedIn, raw), raw);
+  const matched = squareEnds(foldBoxes(noSpurs(matchedIn, raw), raw), raw);
   let len = 0;
   for (let i = 1; i < matched.length; i++) len += metres(matched[i - 1], matched[i]);
   if (len > length * 1.6 + 150) return null; // a long detour: not your route
@@ -151,6 +151,34 @@ export function squareEnds(path: Spot[], raw: Dot[]): Spot[] {
   const head = cut(path, raw[0]);
   const tail = cut([...head].reverse(), raw[raw.length - 1]).reverse();
   return tail.length >= 2 ? tail : path;
+}
+
+// Up the street and back, drawn as a box: the match can't turn round partway along a street, so
+// it carries on to a corner, crosses, and comes back down the other side (Dec 2: from Target up
+// State St towards Frances, then back, drawn as a rectangle). You went up and back the same way:
+// one line there and back, along whichever side your dots were nearer.
+export function foldBoxes(path: Spot[], raw: Dot[]): Spot[] {
+  let out = path;
+  for (let i = 0; i < out.length; i++) {
+    for (let j = Math.min(out.length - 1, i + 400); j >= i + 3; j--) {
+      if (metres(out[i], out[j]) > 15) continue;
+      let m = i;
+      for (let k = i; k <= j; k++) if (metres(out[i], out[k]) > metres(out[i], out[m])) m = k;
+      if (metres(out[i], out[m]) < 25 || m === i || m === j) continue;
+      const go = out.slice(i, m + 1);
+      const back = out.slice(m, j + 1);
+      if (go.length < 2 || back.length < 2) continue;
+      const wide = Math.max(...back.map((q) => project(q, go).dist), ...go.map((q) => project(q, back).dist));
+      if (wide > 20 || wide < 3) continue; // (not side by side; or already one line)
+      const near = raw.filter((d) => project(d, out.slice(i, j + 1)).dist <= 25);
+      const fit = (line: Spot[]) => (near.length ? near.reduce((t, d) => t + project(d, line).dist, 0) / near.length : 0);
+      const leg = fit(back) < fit(go) ? [...back].reverse() : go;
+      out = [...out.slice(0, i + 1), ...leg, ...[...leg].reverse().slice(1), ...out.slice(j)];
+      i += leg.length * 2 - 1;
+      break;
+    }
+  }
+  return out;
 }
 
 // Out and back where you never went. The match can't turn round partway along a street, so where
