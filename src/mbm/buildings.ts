@@ -380,3 +380,41 @@ export async function streetsAround(o: Outline): Promise<Streets | undefined> {
     return undefined;
   }
 }
+
+// The buildings in a small area (OpenStreetMap's outlines, kept in this browser for 30 days): to
+// tell a real shortcut from the phone's wobble. Dots inside a building in the middle of a walk
+// are the GPS drifting, not you (Dec 3: three dots 25 m into the block by East Campus Mall).
+export async function buildingsIn(south: number, west: number, north: number, east: number): Promise<Outline[]> {
+  const r = (x: number) => Math.round(x * 2000) / 2000; // (~50 m grid, so nearby asks share)
+  const box = [r(west) - 0.0005, r(south) - 0.0005, r(east) + 0.0005, r(north) + 0.0005].map((x) => x.toFixed(4));
+  const key = `mbm-bldgs:v1:${box.join(",")}`;
+  try {
+    const kept = localStorage.getItem(key);
+    if (kept) {
+      const k = JSON.parse(kept) as { at: number; o: [number, number][][] };
+      if (Date.now() - k.at < 30 * 86400_000) return k.o;
+    }
+  } catch {}
+  try {
+    const res = await fetch(`https://api.openstreetmap.org/api/0.6/map.json?bbox=${box.join(",")}`, { signal: AbortSignal.timeout(15000), cache: "no-store" });
+    if (!res.ok) return [];
+    type E = { type: string; id: number; lat?: number; lon?: number; nodes?: number[]; tags?: Record<string, string> };
+    const els = ((await res.json()) as { elements?: E[] }).elements ?? [];
+    const nodes = new Map<number, [number, number]>();
+    for (const e of els) if (e.type === "node" && e.lat != null && e.lon != null) nodes.set(e.id, [e.lat, e.lon]);
+    const out: [number, number][][] = [];
+    for (const e of els) {
+      if (e.type !== "way" || !e.tags?.building || !e.nodes) continue;
+      // (Not a roof over a walkway, or a parking structure you walk through.)
+      if (["roof", "carport", "parking"].includes(e.tags.building)) continue;
+      const o = e.nodes.map((n) => nodes.get(n)).filter((p): p is [number, number] => !!p);
+      if (o.length >= 3) out.push(o.map(([a, b]) => [+a.toFixed(6), +b.toFixed(6)] as [number, number]));
+    }
+    try {
+      localStorage.setItem(key, JSON.stringify({ at: Date.now(), o: out }));
+    } catch {}
+    return out;
+  } catch {
+    return [];
+  }
+}

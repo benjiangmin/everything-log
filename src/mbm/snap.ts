@@ -1,6 +1,7 @@
 import { sidewalks, type Edge } from "./sidewalks";
 import type { Dot } from "./legs";
 import { decodePolyline, metres, type Spot } from "./trips";
+import { buildingsIn, contains } from "./buildings";
 
 // Snaps a stretch of GPS dots onto real walkways and roads ("map matching"), so it follows the
 // paths you actually took instead of cutting straight across fields. Only stretches the phone
@@ -47,7 +48,7 @@ export async function snapLeg(dots: Dot[], mode: "walk" | "bike" | "ride", unrea
   // the crosswalk and back, the match crossing 30 m sooner). Asked again, holding the dots
   // closer to where the phone put them; if that one follows them, it's the one. Otherwise the
   // match, with your dots for that bit.
-  const off = detours(raw, matched);
+  const off = await notIndoors(raw, detours(raw, matched));
   if (off.some(Boolean)) {
     const strict = await matchOnce(shape, mode, true);
     if (strict && strict !== "later") {
@@ -57,6 +58,27 @@ export async function snapLeg(dots: Dot[], mode: "walk" | "bike" | "ride", unrea
     return judge(raw, matched, length, off);
   }
   return judge(raw, matched, length);
+}
+
+// A stretch of your dots off the match is only your own way if it isn't mostly inside buildings:
+// in the middle of a walk, that's the phone's GPS drifting, and the match (on the street) is
+// where you were. (Dec 3: three dots 25 m into the block by East Campus Mall, and the line
+// followed them through a parking lot.)
+async function notIndoors(raw: Dot[], off: boolean[]): Promise<boolean[]> {
+  if (!off.some(Boolean)) return off;
+  const out = [...off];
+  for (let i = 0; i < raw.length; i++) {
+    if (!out[i]) continue;
+    let j = i;
+    while (j + 1 < raw.length && out[j + 1]) j++;
+    const run = raw.slice(i, j + 1);
+    const lats = run.map((d) => d.lat), lngs = run.map((d) => d.lng);
+    const blds = await buildingsIn(Math.min(...lats), Math.min(...lngs), Math.max(...lats), Math.max(...lngs)).catch(() => []);
+    const inside = run.filter((d) => blds.some((o) => contains(o, d.lat, d.lng))).length;
+    if (inside * 2 >= run.length) for (let k = i; k <= j; k++) out[k] = false;
+    i = j;
+  }
+  return out;
 }
 
 // Standing still mid-walk (a door, a light, a chat), the phone's dots drift about, some 30 m+
@@ -107,7 +129,14 @@ export function detours(raw: Dot[], matched: Spot[]): boolean[] {
       const matchLen = Math.abs(at[after].along - at[before].along);
       const fk = i + at.slice(i, j + 1).findIndex((p) => p.dist === far);
       const smooth = dotLen <= (metres(raw[before], raw[fk]) + metres(raw[fk], raw[after])) * 1.3;
-      if (far >= 25 && far > acc * 1.2 && acc <= 25 && Math.min(...run.map(accOf)) <= 15 && smooth && dotLen >= matchLen * 0.7) for (let k = i; k <= j; k++) out[k] = true;
+      // (Walking alongside the match, the same distance over all the way: the other side of the
+      // street. That's the match moved over (alongside.ts), not your wobbly dots.)
+      const ds = at.slice(i, j + 1).map((p) => p.dist);
+      const mean = ds.reduce((t, x) => t + x, 0) / ds.length;
+      const sd = Math.sqrt(ds.reduce((t, x) => t + (x - mean) ** 2, 0) / ds.length);
+      const span = Math.abs(at[j].along - at[i].along);
+      const steady = run.length >= 5 && span >= 60 && mean <= 35 && sd <= Math.max(4, 0.25 * mean);
+      if (!steady && far >= 25 && far > acc * 1.2 && acc <= 25 && Math.min(...run.map(accOf)) <= 15 && smooth && dotLen >= matchLen * 0.7) for (let k = i; k <= j; k++) out[k] = true;
     }
     i = j;
   }
