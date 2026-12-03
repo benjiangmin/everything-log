@@ -29,6 +29,15 @@ export function fitsTrusted(dots: Dot[], line: Spot[], spread: number | null): b
   if (dots.some((d) => d.acc == null)) return false;
   const extra = spread ?? 0;
   if (!dots.every((d) => toLine(d, line) <= 2 * d.acc! + extra)) return false;
+  // And not off to one side for a stretch: three sure dots in a row (within 15 m) each more than
+  // 15 m from the line is you on the other side of the street. (Dec 3: the walk home from the Nick
+  // was drawn along University Ave's south side, the way you'd gone the night before, though
+  // every dot that time was on the north side, 25 m over.)
+  let run = 0;
+  for (const d of dots) {
+    run = d.acc! <= 15 && toLine(d, line) > 15 ? run + 1 : 0;
+    if (run >= 3) return false;
+  }
   // The line's own ends run to the stops (your dots start a little after you leave and stop a
   // little before you arrive): only the part alongside your dots has to be near them.
   return line.every((v) => {
