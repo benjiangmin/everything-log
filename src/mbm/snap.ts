@@ -51,15 +51,28 @@ export async function snapLeg(dots: Dot[], mode: "walk" | "bike" | "ride", unrea
   // the crosswalk and back, the match crossing 30 m sooner). Asked again, holding the dots
   // closer to where the phone put them; if that one follows them, it's the one. Otherwise the
   // match, with your dots for that bit.
-  const off = await notIndoors(raw, detours(raw, matched));
+  const first = detours(raw, matched);
+  const off = await notIndoors(raw, first);
+  // (What was decided, for checking from the browser's console: window.__mbmSnap.)
+  const note = (used: string) => {
+    try {
+      const w = window as unknown as { __mbmSnap?: Record<string, unknown> };
+      (w.__mbmSnap ??= {})[new Date(raw[0].t).toISOString()] = { mode, dots: raw.length, detours: first.flatMap((b, i) => (b ? [i] : [])), afterIndoors: off.flatMap((b, i) => (b ? [i] : [])), used, ends: !!ends?.to };
+    } catch {}
+  };
   if (off.some(Boolean)) {
     const strict = await matchOnce(shape, mode, true, false, ends);
     if (strict && strict !== "later") {
       const fits = judge(raw, strict, length);
-      if (fits && !detours(raw, strict).some(Boolean)) return fits;
+      if (fits && !detours(raw, strict).some(Boolean)) {
+        note("strict");
+        return fits;
+      }
     }
+    note("match + your dots for the detour");
     return judge(raw, matched, length, off);
   }
+  note("match");
   return judge(raw, matched, length);
 }
 
