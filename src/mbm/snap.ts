@@ -30,7 +30,10 @@ const COSTING: Record<"walk" | "bike" | "ride", { costing: string; costing_optio
 // dots (the server couldn't match it, or the match is plainly some other route).
 // (unreached: told when the server couldn't be asked just now, busy or offline, so the caller
 // can draw the dots for now without keeping them as the answer, and ask again later.)
-export async function snapLeg(dots: Dot[], mode: "walk" | "bike" | "ride", unreached?: () => void): Promise<Spot[] | null> {
+// (ends: the stops this leg starts at and goes to, if it's the first / last of the trip: the
+// sidewalk side weighs them, sidewalks.ts.)
+export type Ends = { from?: Spot; to?: Spot };
+export async function snapLeg(dots: Dot[], mode: "walk" | "bike" | "ride", unreached?: () => void, ends?: Ends): Promise<Spot[] | null> {
   const raw = stillAsOne(dots.filter((s, i) => i === 0 || s.lat !== dots[i - 1].lat || s.lng !== dots[i - 1].lng));
   if (raw.length < 3) return null; // (two dots: a straight line is as good as anything)
   let length = 0;
@@ -38,7 +41,7 @@ export async function snapLeg(dots: Dot[], mode: "walk" | "bike" | "ride", unrea
   if (length < 80) return null;
   const step = Math.ceil(raw.length / MAX_POINTS);
   const shape = raw.filter((_, i) => i % step === 0 || i === raw.length - 1);
-  const matched = await matchOnce(shape, mode);
+  const matched = await matchOnce(shape, mode, false, false, ends);
   if (matched === "later") {
     unreached?.();
     return null;
@@ -50,7 +53,7 @@ export async function snapLeg(dots: Dot[], mode: "walk" | "bike" | "ride", unrea
   // match, with your dots for that bit.
   const off = await notIndoors(raw, detours(raw, matched));
   if (off.some(Boolean)) {
-    const strict = await matchOnce(shape, mode, true);
+    const strict = await matchOnce(shape, mode, true, false, ends);
     if (strict && strict !== "later") {
       const fits = judge(raw, strict, length);
       if (fits && !detours(raw, strict).some(Boolean)) return fits;
@@ -240,7 +243,7 @@ export function noSpurs(path: Spot[], raw: Dot[]): Spot[] {
 // applied each time). Requests go one at a time, a little apart, and are retried when the
 // server is busy: the public server turns away bursts, and a turned-away request used to mean
 // a day of wobbly lines.
-async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride", strict = false, plain = false): Promise<Spot[] | null | "later"> {
+async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride", strict = false, plain = false, ends?: Ends): Promise<Spot[] | null | "later"> {
   tidyOldAnswers();
   const walk = mode === "walk" && !plain; // (plain: the server wouldn't do a walk's details; the plain match)
   const id = `mbm-match:${walk ? "v3" : "v1"}:${mode}${strict ? ":strict" : ""}:${hash(shape.map((s) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`).join(";"))}`;
@@ -250,7 +253,7 @@ async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride", strict = 
       if (kept === "none") return null;
       if (kept.startsWith("{")) {
         const k = JSON.parse(kept) as { s: string; e: Edge[] };
-        return sidewalks(decodePolyline(k.s, 6), k.e, shape);
+        return sidewalks(decodePolyline(k.s, 6), k.e, shape, ends);
       }
       return decodePolyline(kept, 6);
     }
@@ -281,7 +284,7 @@ async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride", strict = 
       try {
         localStorage.setItem(id, JSON.stringify({ s: answer.shape, e: edges }));
       } catch {}
-      return sidewalks(line, edges, shape);
+      return sidewalks(line, edges, shape, ends);
     }
     if (res.ok) {
       const answer = (await res.json().catch(() => ({}))) as { trip?: { legs?: { shape?: string }[] } };
@@ -290,7 +293,7 @@ async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride", strict = 
       if (matched.length < 2) return keep(id, null);
       return keep(id, matched);
     }
-    if (res.status === 400 && walk) return matchOnce(shape, mode, strict, true); // (no details for this one: the plain match)
+    if (res.status === 400 && walk) return matchOnce(shape, mode, strict, true, ends); // (no details for this one: the plain match)
     if (res.status === 400) return keep(id, null); // it can't match this one: don't ask again
     if (![429, 502, 503, 504].includes(res.status)) return "later";
     await sleep(2000 * 2 ** attempt); // busy: wait and try again

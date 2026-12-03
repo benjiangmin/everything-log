@@ -25,7 +25,9 @@ const LANES: Record<string, number> = { motorway: 4, trunk: 4, primary: 4, secon
 const K_LAT = 110540;
 const kLng = (lat: number) => 111320 * Math.cos((lat * Math.PI) / 180);
 
-export function sidewalks(shape: Spot[], edges: Edge[], dots: Dot[]): Spot[] {
+// (ends: the stops the walk starts and ends at, when known: you walked out of one and into the
+// other, so the line starts and ends on their side of the street unless your dots clearly say not.)
+export function sidewalks(shape: Spot[], edges: Edge[], dots: Dot[], ends?: { from?: Spot; to?: Spot }): Spot[] {
   if (shape.length < 2 || !edges.length) return shape;
   const lat0 = shape[0].lat;
   const kx = kLng(lat0);
@@ -33,13 +35,13 @@ export function sidewalks(shape: Spot[], edges: Edge[], dots: Dot[]): Spot[] {
   const D = dots.map((d) => ({ x: (d.lng - shape[0].lng) * kx, y: (d.lat - lat0) * K_LAT, acc: Math.min(50, Math.max(5, d.acc ?? 15)) }));
   const back = (p: { x: number; y: number }): Spot => ({ lat: lat0 + p.y / K_LAT, lng: shape[0].lng + p.x / kx });
 
-  type Bit = { a: number; b: number; road: boolean; half: number; side: number; street: string; ev: number };
+  type Bit = { a: number; b: number; road: boolean; half: number; side: number; street: string; ev: number; seen: { off: number; acc: number }[] };
   const bits: Bit[] = edges
     .filter((e) => typeof e.begin_shape_index === "number" && typeof e.end_shape_index === "number" && e.end_shape_index! > e.begin_shape_index!)
     .map((e) => {
       const lanes = e.lane_count && e.lane_count > 0 ? e.lane_count : (LANES[e.road_class ?? ""] ?? 2);
       const half = Math.min(12, Math.max(4, (lanes * 3.3) / 2 + 2.5));
-      return { a: e.begin_shape_index!, b: Math.min(e.end_shape_index!, P.length - 1), road: e.use === "road", half, side: 0, ev: 0, street: e.names?.[0] ?? `${e.road_class}/${lanes}` };
+      return { a: e.begin_shape_index!, b: Math.min(e.end_shape_index!, P.length - 1), road: e.use === "road", half, side: 0, ev: 0, seen: [], street: e.names?.[0] ?? `${e.road_class}/${lanes}` };
     });
   if (!bits.some((b) => b.road)) return shape;
 
@@ -69,6 +71,7 @@ export function sidewalks(shape: Spot[], edges: Edge[], dots: Dot[]): Spot[] {
         if (!best || dist < best.dist) best = { dist, signed, inner };
       }
       if (!best || !best.inner || best.dist > bit.half + 30) continue;
+      bit.seen.push({ off: best.signed, acc: d.acc });
       const k = 1 / (d.acc * d.acc);
       w += k;
       sum += k * best.signed;
@@ -82,58 +85,91 @@ export function sidewalks(shape: Spot[], edges: Edge[], dots: Dot[]): Spot[] {
     if (n >= 2 && Math.abs(avg) >= Math.max(1.5, 0.15 * bit.half)) bit.side = Math.sign(avg);
   }
 
-  // One side for a whole street, block after block, or at most one change of side along it, where
-  // your dots crossed: Valhalla splits a street at every little node, and deciding each bit on its
-  // own (a dot or two each) flipped the line from side to side up W Gilman St, a zigzag (Dec 2). All
-  // the street's bits weigh in (each by how far its dots leaned, and how many); one crossing only
-  // when it clearly fits better (up Gilman on the west side, then over to Haven's side, up ahead).
-  for (let i = 0; i < bits.length; ) {
-    if (!bits[i].road) {
-      i++;
-      continue;
-    }
-    let j = i;
-    while (j + 1 < bits.length && bits[j + 1].road && bits[j + 1].street === bits[i].street) j++;
-    const ev = bits.slice(i, j + 1).map((x) => x.ev);
-    const total = ev.reduce((t, x) => t + x, 0);
-    let best = { score: Math.abs(total), at: -1 };
-    let before = 0;
-    for (let t = 1; t < ev.length; t++) {
-      before += ev[t - 1];
-      const after = total - before;
-      if (Math.sign(before) !== -Math.sign(after) || !before || !after) continue;
-      const score = Math.abs(before) + Math.abs(after);
-      if (score > best.score + 12) best = { score, at: t };
-    }
-    if (best.at < 0) {
-      const side = Math.sign(total);
-      if (side) for (let k = i; k <= j; k++) bits[k].side = side;
-    } else {
-      const first = Math.sign(ev.slice(0, best.at).reduce((t, x) => t + x, 0));
-      for (let k = i; k <= j; k++) bits[k].side = k - i < best.at ? first : -first;
-    }
-    i = j + 1;
-  }
-
-  // Not clear: the side of where you're headed.
+  // Which side, all the way along, weighed as a whole (the usual way to match a route to a map: the
+  // most likely sequence, not each bit on its own). Each side of each bit costs what your dots say
+  // against it (each by its own accuracy: a sure dot 15 m over counts for a lot, a 20 m-unsure one
+  // for little), and crossing costs too: at a corner some, mid-block more. Crossing and crossing
+  // back within a few dots is the phone's wobble, not you. And you walked out of the first stop and
+  // into the last, so starting or ending across the street from them costs as well. (Dec 3: up N
+  // Lake St to Theory, the dots drifted west by the tall building, but you'd crossed at University
+  // and gone in on Theory's side.)
   const roads = bits.filter((b) => b.road);
-  const end = P[P.length - 1];
-  for (let i = 0; i < roads.length; i++) {
-    const bit = roads[i];
-    if (bit.side) continue;
-    const ahead = roads.slice(i + 1).find((r) => r.side);
-    if (ahead) {
-      bit.side = ahead.side;
-      continue;
+  // (In the same units as the dots: a sure dot (10 m) across the street counts about 1-2.)
+  const CORNER = 0.3;
+  const MIDBLOCK = 1.2;
+  const END = 3;
+  const sideOf = (bit: Bit, q: Spot | undefined) => {
+    if (!q) return 0;
+    const Q = { x: (q.lng - shape[0].lng) * kx, y: (q.lat - lat0) * K_LAT };
+    let best = { dist: Infinity, signed: 0 };
+    for (let i = bit.a; i < bit.b; i++) {
+      const a = P[i], b = P[i + 1];
+      const vx = b.x - a.x, vy = b.y - a.y, l2 = vx * vx + vy * vy;
+      if (l2 < 0.01) continue;
+      const u = Math.max(0, Math.min(1, ((Q.x - a.x) * vx + (Q.y - a.y) * vy) / l2));
+      const dist = Math.hypot(Q.x - (a.x + u * vx), Q.y - (a.y + u * vy));
+      if (dist < best.dist) best = { dist, signed: (vx * (Q.y - a.y) - vy * (Q.x - a.x)) / Math.sqrt(l2) };
     }
-    const a = P[bit.a];
-    const b = P[bit.b];
-    const vx = b.x - a.x;
-    const vy = b.y - a.y;
-    const len = Math.hypot(vx, vy) || 1;
-    const s = (vx * (end.y - a.y) - vy * (end.x - a.x)) / len;
-    const behind = [...roads.slice(0, i)].reverse().find((r) => r.side);
-    bit.side = Math.abs(s) > bit.half ? Math.sign(s) : (behind?.side ?? -1);
+    // (Only a stop clearly to one side, and near: 60 m.)
+    return best.dist <= 60 && Math.abs(best.signed) > bit.half * 0.5 ? Math.sign(best.signed) : 0;
+  };
+  const startSide = roads.length && roads[0] === bits[0] ? sideOf(roads[0], ends?.from) : 0;
+  const endSide = roads.length && roads[roads.length - 1] === bits[bits.length - 1] ? sideOf(roads[roads.length - 1], ends?.to) : 0;
+  const cost = (bit: Bit, s: number, k: number) => {
+    let c = 0;
+    for (const seen of bit.seen) {
+      // (A dot way off counts like one a bit past the far sidewalk: one wild reading can't decide.)
+      const d = { acc: seen.acc, off: Math.max(-(bit.half + 12), Math.min(bit.half + 12, seen.off)) };
+      const want = s * bit.half;
+      c += ((d.off - want) ** 2 - (d.off + want) ** 2 > 0 ? 1 : 0) * Math.abs((d.off - want) ** 2 - (d.off + want) ** 2) / (2 * d.acc * d.acc);
+    }
+    if (k === 0 && startSide && s !== startSide) c += END;
+    if (k === roads.length - 1 && endSide && s !== endSide) c += END;
+    return c + (s === 1 ? 0.001 : 0); // (no say at all: the right-hand side)
+  };
+  if (roads.length) {
+    const S = [-1, 1];
+    let acc = S.map((s) => cost(roads[0], s, 0));
+    const from: number[][] = [];
+    for (let k = 1; k < roads.length; k++) {
+      const prev = roads[k - 1], cur = roads[k];
+      const touching = prev.b === cur.a; // (with a path of its own in between, a crossing's already there)
+      const switchCost = !touching ? 0 : prev.street === cur.street ? MIDBLOCK : CORNER;
+      const next: number[] = [];
+      const back: number[] = [];
+      for (const s of S) {
+        const opts = S.map((t, ti) => acc[ti] + (t === s ? 0 : switchCost));
+        const bi = opts[0] <= opts[1] ? 0 : 1;
+        next.push(opts[bi] + cost(cur, s, k));
+        back.push(bi);
+      }
+      from.push(back);
+      acc = next;
+    }
+    let si = acc[0] <= acc[1] ? 0 : 1;
+    for (let k = roads.length - 1; k >= 0; k--) {
+      roads[k].side = S[si];
+      if (k > 0) si = from[k - 1][si];
+    }
+    // Over and straight back within 50 m (across, then back again): the wobble, unless the dots
+    // on that bit say so strongly. Put back on the side either way of it.
+    for (let i = 1; i < roads.length - 1; i++) {
+      if (roads[i].side === roads[i - 1].side) continue;
+      let j = i;
+      while (j + 1 < roads.length && roads[j + 1].side === roads[i].side) j++;
+      if (j + 1 >= roads.length || roads[j + 1].side !== roads[i - 1].side) {
+        i = j;
+        continue;
+      }
+      let len = 0;
+      let gain = 0;
+      for (let k = i; k <= j; k++) {
+        len += Math.hypot(P[roads[k].b].x - P[roads[k].a].x, P[roads[k].b].y - P[roads[k].a].y);
+        gain += cost(roads[k], -roads[k].side, k) - cost(roads[k], roads[k].side, k);
+      }
+      if (len < 50 && gain < 2.5) for (let k = i; k <= j; k++) roads[k].side = roads[i - 1].side;
+      i = j;
+    }
   }
 
   // Each street bit moved over to its side, as one line: each stretch moved over by its own amount
