@@ -197,6 +197,10 @@ function DayMapAll({
     () => throughBus(toStops(lockedNow ? reattach(lockedNow as unknown as Trip[], visits) : filled.trips, visits, doors, streets), busWaits),
     [lockedNow, filled.trips, visits, busWaits, doors, streets],
   );
+  // (For checking drawings from the browser's console: the trips as drawn, and before the ends.)
+  useEffect(() => {
+    (window as unknown as { __mbm?: unknown }).__mbm = { trips, raw: filled.trips, visits, points, engine: PATH_ENGINE };
+  }, [trips, filled.trips, visits, points]);
   // Waiting for a ride somewhere that isn't one of your bus stops (yet): a small ring on the route,
   // with "Make this a bus stop" tucked in its •••. (Dec 1: 4½ minutes at the stop by Memorial
   // Union, folded into the Commute, with nothing on the map to say so.)
@@ -927,6 +931,9 @@ function Tip({ x, y, rows: all, heading, cover = 0, under, gap = 14 }: { x: numb
 // (guesses: the ones where the pointer is on a bit the phone missed, filled in.)
 function PointerTrack({ trips, onHit }: { trips: Trip[]; onHit: (keys: string[], e: { clientX: number; clientY: number }, guesses: string[]) => void }) {
   const map = useMap();
+  useEffect(() => {
+    if (map) (window as unknown as { __mbmMap?: unknown }).__mbmMap = map;
+  }, [map]);
   const report = useRef(onHit); // the latest callback, without re-listening every render
   useEffect(() => {
     report.current = onHit;
