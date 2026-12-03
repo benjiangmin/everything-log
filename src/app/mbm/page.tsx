@@ -44,7 +44,7 @@ async function Home({ day: asked, google }: { day?: string; google?: string }) {
 
   const tz = mbmTz();
   const today = dayKeyOf(new Date(), tz);
-  const day = await getDay(today).catch((e: Error) => e);
+  const day = await getDay(today, { points: false }).catch((e: Error) => e);
   if (day instanceof Error) return <p className="rounded-card bg-surface px-5 py-4 text-sm text-danger">{day.message}</p>;
 
   return (

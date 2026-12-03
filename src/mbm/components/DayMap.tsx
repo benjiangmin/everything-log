@@ -36,7 +36,8 @@ export default function DayMap({
   liveColor?: string | null;
   onPointer?: (spans: { start: number; end: number }[] | null) => void;
 }) {
-  const empty = day.visits.length === 0 && day.points.length === 0;
+  const empty =
+    !day.pointsLoading && day.visits.length === 0 && day.points.length === 0;
   const [showDots, setShowDots] = useState(false);
   const [redrawing, redraw] = useTransition();
   return (
@@ -45,14 +46,19 @@ export default function DayMap({
       aria-label="Map"
       className={`overflow-hidden ${chrome ? "rounded-card border-[1.5px] border-ink" : ""} ${empty ? "" : "flex min-h-0 flex-1 flex-col"}`}
     >
-      <div className={`flex items-baseline justify-between gap-3 px-4 pb-3 pt-4 sm:px-6 ${bare && !empty ? "hidden" : ""}`}>
+      <div
+        className={`flex items-baseline justify-between gap-3 px-4 pb-3 pt-4 sm:px-6 ${bare && !empty ? "hidden" : ""}`}
+      >
         <div className="min-w-0">
           <h2 className="font-display text-lg font-semibold">Where you went</h2>
           {!empty && (
             <p className="text-xs text-muted">
               Click a stop to rename, move or remove it; click a route that
               looks wrong to report it (
-              <a href="/route-reports" className="underline underline-offset-2 hover:text-ink">
+              <a
+                href="/route-reports"
+                className="underline underline-offset-2 hover:text-ink"
+              >
                 download reports
               </a>
               ).
@@ -64,7 +70,9 @@ export default function DayMap({
               <button
                 type="button"
                 disabled={redrawing}
-                onClick={() => redraw(async () => void (await unlockDay(day.dayKey)))}
+                onClick={() =>
+                  redraw(async () => void (await unlockDay(day.dayKey)))
+                }
                 className="underline underline-offset-2 hover:text-ink"
               >
                 {redrawing ? "Redrawing…" : "Redraw"}
@@ -84,10 +92,14 @@ export default function DayMap({
                 onClick={() => setShowDots((d) => !d)}
                 aria-pressed={showDots}
                 className={`rounded-full border px-2.5 py-0.5 text-xs transition-colors ${
-                  showDots ? "border-accent bg-accent text-accent-ink" : "border-line hover:border-ink/40 hover:text-ink"
+                  showDots
+                    ? "border-accent bg-accent text-accent-ink"
+                    : "border-line hover:border-ink/40 hover:text-ink"
                 }`}
               >
-                {showDots ? `Hide dots (${day.points.length})` : `Show dots (${day.points.length})`}
+                {showDots
+                  ? `Hide dots (${day.points.length})`
+                  : `Show dots (${day.points.length})`}
               </button>
             ) : (
               <span
@@ -102,34 +114,41 @@ export default function DayMap({
       </div>
       {empty ? (
         <p className="border-t border-line px-5 py-10 text-center text-sm text-muted">
-          Nothing recorded this day. The iPhone app records where you go once location is on.
+          Nothing recorded this day. The iPhone app records where you go once
+          location is on.
         </p>
       ) : (
         // isolate: keeps the map's own layers under the page's popups and panels.
         // The map fills this box exactly (absolute: the box's height comes from the page's layout,
         // which a plain height: 100% can't follow, and the map would come out 0 px tall).
-        <div className={`relative isolate min-h-[24rem] flex-1 ${bare ? "" : "border-t border-line"}`}>
+        <div
+          className={`relative isolate min-h-[24rem] flex-1 ${bare ? "" : "border-t border-line"}`}
+        >
           <div className="absolute inset-0">
-            <Inner
-              visits={day.visits}
-              points={day.points}
-              blocks={day.blocks}
-              activities={day.activities}
-              tz={day.tz}
-              focus={focus}
-              pin={pin}
-              showDots={showDots}
-              liveColor={liveColor}
-              onPointer={onPointer}
-              gestures={gestures}
-              topCover={bare ? 150 : 0}
-              dayKey={day.dayKey}
-              finished={day.finished}
-              locked={day.locked}
-              busStops={day.busStops}
-              walk={walk}
-              follow={follow}
-            />
+            {day.pointsLoading ? (
+              <div className="size-full animate-pulse bg-surface" />
+            ) : (
+              <Inner
+                visits={day.visits}
+                points={day.points}
+                blocks={day.blocks}
+                activities={day.activities}
+                tz={day.tz}
+                focus={focus}
+                pin={pin}
+                showDots={showDots}
+                liveColor={liveColor}
+                onPointer={onPointer}
+                gestures={gestures}
+                topCover={bare ? 150 : 0}
+                dayKey={day.dayKey}
+                finished={day.finished}
+                locked={day.locked}
+                busStops={day.busStops}
+                walk={walk}
+                follow={follow}
+              />
+            )}
           </div>
         </div>
       )}

@@ -38,7 +38,7 @@ async function ReflectFor({ day: asked }: { day?: string }) {
   const today = dayKeyOf(new Date(), tz);
   const dayKey = isDayKey(asked) && asked <= today ? asked : today;
   const [day, name] = await Promise.all([
-    getDay(dayKey).catch((e: Error) => e),
+    getDay(dayKey, { points: false }).catch((e: Error) => e),
     (async () => {
       const { data } = await (await mbm()).from("profiles").select("name").maybeSingle();
       return (data?.name as string | null | undefined)?.split(" ")[0] ?? null;

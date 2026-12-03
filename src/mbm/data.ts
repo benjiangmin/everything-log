@@ -54,6 +54,8 @@ export type Day = {
   locked: LockedTrip[] | null; // its saved routes (034_locked_days.sql): drawn as they are
   named?: NamedPlace[]; // (not finished days) your places with a building, for arriving (arrival.ts)
   busStops?: BusStop[]; // (103) spots you said are bus stops: waiting there is part of the trip
+  pointsLater?: boolean; // the dots aren't in here: the browser fetches them itself (useDayPoints)
+  pointsLoading?: boolean; // …and they're on their way
 };
 
 // A spot you marked as a bus stop (103_bus_stops.sql).
@@ -75,7 +77,10 @@ export const mbmTz = () => process.env.MBM_TIMEZONE || DEFAULT_TZ;
 
 // One day (midnight to midnight): every entry touching it, your activities (most recently used
 // first, for the quick picks), and what's running right now.
-export async function getDay(dayKey: string): Promise<Day> {
+// (points: false — leave the dots out; the page's browser gets them straight from the database,
+// so they don't pass through the website's server. Pages that don't draw dots skip them too.)
+export async function getDay(dayKey: string, opts: { points?: boolean } = {}): Promise<Day> {
+  const withPoints = opts.points !== false;
   const tz = mbmTz();
   const { start, end } = dayRange(dayKey, tz);
   const client = await mbm();
@@ -134,7 +139,7 @@ export async function getDay(dayKey: string): Promise<Day> {
       })
       .then((r) => (r.error ? visitsOn("id, arrived_at, departed_at, lat, lng, auto_name, outline, places(id, name, lat, lng, outline, outline_checked)") : r)) // (047 not run yet)
       .then((r) => (r.error ? visitsOn("id, arrived_at, departed_at, lat, lng, auto_name, places(name, lat, lng)") : r)), // (without outline: 021 not run yet)
-    allPoints(),
+    withPoints ? allPoints() : Promise.resolve([] as RoutePoint[]),
     client
       .from("phone_use")
       .select("id, kind, app, started_at, ended_at")
@@ -197,6 +202,7 @@ export async function getDay(dayKey: string): Promise<Day> {
     running: running.data as Block[],
     visits,
     points,
+    pointsLater: !withPoints,
     phone,
     loadedAt: Date.now(),
     finished,

@@ -11,6 +11,7 @@ import { atLabel, useReflectOpen } from "@/mbm/reflectAt";
 import DayMap from "./DayMap";
 import type { Focus } from "./DayMapInner";
 import { layOut } from "./segments";
+import { useDayPoints } from "@/mbm/useDayPoints";
 
 // Reflect: the day played back, one thing at a time. The map behind follows along (the place you
 // were, lit up; a commute walked along its route), the bar fills in as the time goes by, and the
@@ -66,7 +67,8 @@ const unease = (y: number) => {
   return lo;
 };
 
-export default function Reflect({ day, today, title, name, prev, next }: { day: Day; today: boolean; title: string; name: string | null; prev: string; next: string | null }) {
+export default function Reflect({ day: loaded, today, title, name, prev, next }: { day: Day; today: boolean; title: string; name: string | null; prev: string; next: string | null }) {
+  const day = useDayPoints(loaded); // (the dots, straight from the database)
   const { open, wait, at } = useReflectOpen();
   if (today && !open) {
     // (Before the browser knows the time: nothing yet, so it doesn't flash locked.)
@@ -260,7 +262,7 @@ function Player({ day, today, title, name, prev, next }: { day: Day; today: bool
   // playing to the right of it, never under it.)
   const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia("(min-width: 1024px)").matches, () => false);
   const follow = useMemo(() => ({ top: 84, bottom: 300, left: wide ? 356 : 0 }), [wide]);
-  const empty = day.visits.length === 0 && day.points.length === 0;
+  const empty = !day.pointsLoading && day.visits.length === 0 && day.points.length === 0;
   const glow = stage === "play" && scene ? scene.color : stage === "outro" ? "#1d140f" : "#7f5539";
 
   if (!scenes.length) {

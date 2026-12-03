@@ -6,6 +6,7 @@ import MbmTopBar from "@/mbm/components/MbmTopBar";
 import MbmPanels from "@/mbm/components/MbmPanels";
 import LiveRefresh from "@/mbm/components/LiveRefresh";
 import DisplaySync from "@/mbm/components/DisplaySync";
+import { MbmDbProvider } from "@/mbm/components/MbmDb";
 
 export const metadata = { title: { default: "Minute by Minute", template: "%s · Minute by Minute" } };
 
@@ -20,7 +21,7 @@ export default function MbmLayout({ children }: LayoutProps<"/mbm">) {
       <MbmPanels />
       {/* What the phone sends shows up within 30 seconds (asked straight from your browser). */}
       <LiveRefresh db={liveDb()} />
-      {children}
+      <MbmDbProvider db={liveDb()}>{children}</MbmDbProvider>
     </>
   );
 }

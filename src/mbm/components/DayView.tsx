@@ -1,6 +1,7 @@
 "use client";
 
 import { withArrival } from "@/mbm/arrival";
+import { useDayPoints } from "@/mbm/useDayPoints";
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Day } from "@/mbm/data";
 import { useRouter } from "next/navigation";
@@ -46,9 +47,10 @@ export default function DayView({
   nav: ReactNode;
 }) {
   const now = useNow(renderedAt);
+  const withDots = useDayPoints(loaded); // (the dots, straight from the database)
   // Today: just got somewhere you've named, before the phone sends the stop: there already.
   const minute = Math.floor(now / 60_000);
-  const day = useMemo(() => (today ? withArrival(loaded, minute * 60_000 + 59_999) : loaded), [loaded, today, minute]);
+  const day = useMemo(() => (today ? withArrival(withDots, minute * 60_000 + 59_999) : withDots), [withDots, today, minute]);
   const dayStart = +new Date(day.start);
   const dayEnd = +new Date(day.end);
   const byId = new Map(day.activities.map((a) => [a.id, a]));

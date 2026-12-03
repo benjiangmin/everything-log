@@ -53,7 +53,7 @@ async function MbmDay({ day: asked, show, showAt }: { day?: string; show: "unmar
       if (synced?.count) await client.rpc("start_for_you").then(() => null, () => null);
     });
   }
-  const [day, plans] = await Promise.all([getDay(dayKey).catch((e: Error) => e), isToday ? upcoming(new Date(), dayKey, tz) : Promise.resolve([])]);
+  const [day, plans] = await Promise.all([getDay(dayKey, { points: false }).catch((e: Error) => e), isToday ? upcoming(new Date(), dayKey, tz) : Promise.resolve([])]);
   if (day instanceof Error) return <p className="rounded-card bg-surface px-5 py-4 text-sm text-danger">{day.message}</p>;
 
   const arrow = "grid size-9 place-items-center rounded-control transition-colors hover:bg-surface";

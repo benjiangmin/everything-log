@@ -10,7 +10,7 @@ import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { mbm, mbmReady, mbmUser } from "@/mbm/supabase";
-import { getDay, getNowInfo, mbmTz, type Day, type LockedTrip, type NowInfo } from "@/mbm/data";
+import { getDay, getNowInfo, mbmTz, type Day, type LockedTrip, type NowInfo, type RoutePoint } from "@/mbm/data";
 import { goalsDue } from "@/mbm/stats";
 import { isHex, OWN_COLORS, ownThemes, PALETTE, themeById, type Theme } from "@/mbm/colors";
 import { dayKeyOf, dayRange } from "@/mbm/time";
@@ -91,6 +91,22 @@ export async function nowInfo(): Promise<{ ok: true; info: NowInfo } | { ok: fal
   } catch (e) {
     return { ok: false, message: (e as Error).message };
   }
+}
+
+// A day's dots from `from` on (useDayPoints' fallback, when the browser can't reach the database
+// itself as you).
+export async function dayPoints(dayKey: string, from: string): Promise<RoutePoint[] | null> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey) || Number.isNaN(Date.parse(from))) return null;
+  const client = await mbm();
+  const { end } = dayRange(dayKey, mbmTz());
+  const out: RoutePoint[] = [];
+  for (let skip = 0; skip < 20000; skip += 1000) {
+    const { data, error } = await client.from("points").select("at, lat, lng, accuracy_m, speed_mps, motion").gte("at", new Date(from).toISOString()).lt("at", end.toISOString()).order("at").range(skip, skip + 999);
+    if (error || !data) return null;
+    out.push(...(data as RoutePoint[]));
+    if (data.length < 1000) break;
+  }
+  return out;
 }
 
 export async function dayData(dayKey: string): Promise<{ ok: true; day: Day } | { ok: false; message: string }> {
