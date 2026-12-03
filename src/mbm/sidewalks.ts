@@ -33,18 +33,17 @@ export function sidewalks(shape: Spot[], edges: Edge[], dots: Dot[]): Spot[] {
   const D = dots.map((d) => ({ x: (d.lng - shape[0].lng) * kx, y: (d.lat - lat0) * K_LAT, acc: Math.min(50, Math.max(5, d.acc ?? 15)) }));
   const back = (p: { x: number; y: number }): Spot => ({ lat: lat0 + p.y / K_LAT, lng: shape[0].lng + p.x / kx });
 
-  type Bit = { a: number; b: number; road: boolean; half: number; side: number; street: string };
+  type Bit = { a: number; b: number; road: boolean; half: number; side: number; street: string; ev: number };
   const bits: Bit[] = edges
     .filter((e) => typeof e.begin_shape_index === "number" && typeof e.end_shape_index === "number" && e.end_shape_index! > e.begin_shape_index!)
     .map((e) => {
       const lanes = e.lane_count && e.lane_count > 0 ? e.lane_count : (LANES[e.road_class ?? ""] ?? 2);
       const half = Math.min(12, Math.max(4, (lanes * 3.3) / 2 + 2.5));
-      return { a: e.begin_shape_index!, b: Math.min(e.end_shape_index!, P.length - 1), road: e.use === "road", half, side: 0, street: e.names?.[0] ?? `${e.road_class}/${lanes}` };
+      return { a: e.begin_shape_index!, b: Math.min(e.end_shape_index!, P.length - 1), road: e.use === "road", half, side: 0, ev: 0, street: e.names?.[0] ?? `${e.road_class}/${lanes}` };
     });
   if (!bits.some((b) => b.road)) return shape;
 
   // Each bit of street: which side your dots were on (left of the way you walked: +).
-  const strong = new Set<Bit>();
   for (const bit of bits) {
     if (!bit.road) continue;
     let w = 0;
@@ -76,18 +75,18 @@ export function sidewalks(shape: Spot[], edges: Edge[], dots: Dot[]): Spot[] {
       n++;
     }
     const avg = w ? sum / w : 0;
+    bit.ev = n ? avg * Math.min(n, 5) : 0; // (how much this bit says, and which way: for the street, below)
     // (Any clear lean will do, 1.5 m or more: the phone puts you a few metres off, but mostly on
     // the right side. University Ave's north side, Dec 2, leaned 2.5 m of its 9: that was left
     // undecided, and the line went down the far side.)
     if (n >= 2 && Math.abs(avg) >= Math.max(1.5, 0.15 * bit.half)) bit.side = Math.sign(avg);
-    if (n >= 3 && Math.abs(avg) >= 0.6 * bit.half) strong.add(bit);
   }
 
-  // One side for a whole street, block after block, unless your dots clearly crossed it: Valhalla
-  // splits a street at every little node, and deciding each bit on its own (a dot or two each)
-  // flipped the line from side to side up W Gilman St, a zigzag (Dec 2). The street's side is the
-  // one most of its bits (by length) say; a bit that says the other side by a lot (dots well over,
-  // 0.6 of the street's half-width and more) keeps its own.
+  // One side for a whole street, block after block, or at most one change of side along it, where
+  // your dots crossed: Valhalla splits a street at every little node, and deciding each bit on its
+  // own (a dot or two each) flipped the line from side to side up W Gilman St, a zigzag (Dec 2). All
+  // the street's bits weigh in (each by how far its dots leaned, and how many); one crossing only
+  // when it clearly fits better (up Gilman on the west side, then over to Haven's side, up ahead).
   for (let i = 0; i < bits.length; ) {
     if (!bits[i].road) {
       i++;
@@ -95,13 +94,24 @@ export function sidewalks(shape: Spot[], edges: Edge[], dots: Dot[]): Spot[] {
     }
     let j = i;
     while (j + 1 < bits.length && bits[j + 1].road && bits[j + 1].street === bits[i].street) j++;
-    let vote = 0;
-    for (let k = i; k <= j; k++) {
-      const len = Math.hypot(P[bits[k].b].x - P[bits[k].a].x, P[bits[k].b].y - P[bits[k].a].y);
-      vote += bits[k].side * len;
+    const ev = bits.slice(i, j + 1).map((x) => x.ev);
+    const total = ev.reduce((t, x) => t + x, 0);
+    let best = { score: Math.abs(total), at: -1 };
+    let before = 0;
+    for (let t = 1; t < ev.length; t++) {
+      before += ev[t - 1];
+      const after = total - before;
+      if (Math.sign(before) !== -Math.sign(after) || !before || !after) continue;
+      const score = Math.abs(before) + Math.abs(after);
+      if (score > best.score + 12) best = { score, at: t };
     }
-    const side = Math.sign(vote);
-    if (side) for (let k = i; k <= j; k++) if (!strong.has(bits[k])) bits[k].side = side;
+    if (best.at < 0) {
+      const side = Math.sign(total);
+      if (side) for (let k = i; k <= j; k++) bits[k].side = side;
+    } else {
+      const first = Math.sign(ev.slice(0, best.at).reduce((t, x) => t + x, 0));
+      for (let k = i; k <= j; k++) bits[k].side = k - i < best.at ? first : -first;
+    }
     i = j + 1;
   }
 
