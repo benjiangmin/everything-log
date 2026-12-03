@@ -10,7 +10,7 @@ import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutl
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
 // Which version of the path engine drew a route (saved with "Route looks wrong" reports).
-const PATH_ENGINE = "legs+trails+match-v19 (2026-12-02: sidewalks meet where they really do at shallow corners; one crossing per street where your dots crossed; sidewalk side by any clear lean; hop next door by the crosswalk; up and back is one line; one side per street, clean corners; little loops you made kept; into stops from the spot in front, across by the crosswalk, out-and-backs you walked kept; no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
+const PATH_ENGINE = "legs+trails+match-v20 (2026-12-03: the right side of the street where your dots steadily were; 2026-12-02: sidewalks meet where they really do at shallow corners; one crossing per street where your dots crossed; sidewalk side by any clear lean; hop next door by the crosswalk; up and back is one line; one side per street, clean corners; little loops you made kept; into stops from the spot in front, across by the crosswalk, out-and-backs you walked kept; no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import type { Activity, Block, BusStop, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";
@@ -18,6 +18,7 @@ import { groundFor, HtmlMarker, KEY, stylesFor, type MapLook } from "./mapBits";
 import { useMapLook, useRouteColor } from "@/mbm/mapLook";
 import { paintOf, type Paint, type RouteColor } from "@/mbm/mapLooks";
 import { closestOnOutline, contains, entrancesOf, streetsAround, type Streets } from "@/mbm/buildings";
+import { alongside } from "@/mbm/alongside";
 import { fitToEntries, buildTrips, decodePolyline, joinSameBuilding, metres, type Piece, type Spot, type Trip } from "@/mbm/trips";
 import { encodePolyline, snapLeg } from "@/mbm/snap";
 import { splitLegs, waitSpot, type Dot } from "@/mbm/legs";
@@ -1111,7 +1112,8 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
           : [];
         // Your dots fit one (by their own accuracy, both ways round: routefit.ts): drawn that way.
         const fit = !p.missing && p.dots ? trusted.find((r) => fitsTrusted(p.dots!, r.line, r.spread)) : undefined;
-        if (fit) path = [a, ...fit.line.slice(1, -1), b];
+        // (Either way, on the side of the street your dots were on: alongside.ts.)
+        if (fit) path = [a, ...alongside(fit.line.slice(1, -1), p.dots!), b];
         else if (!p.missing) {
           // Only the dots you recorded are snapped, not the stops at either end: snapping to a stop's
           // pin would route you to whatever door the map knows (the library's west entrance) instead
@@ -1171,7 +1173,7 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
             const first = head.length ? head[head.length - 1] : null;
             const lead = first && metres(first, body[0]) > 15 ? await joinTo(first, body[0]) : [];
             const tail = p.ends?.to ? await joinTo(body[body.length - 1], b) : [];
-            path = tidyEnds(arriveOnce(despike([...head, ...lead, ...body, ...tail, ...(p.ends?.to ? [b] : [])], sure)), sure);
+            path = tidyEnds(arriveOnce(despike([...head, ...lead, ...alongside(body, p.dots ?? []), ...tail, ...(p.ends?.to ? [b] : [])], sure)), sure);
           }
           if (thin) {
             // (Too few dots to check a trusted route against: still the best guess, dashed.)
