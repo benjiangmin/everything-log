@@ -194,9 +194,8 @@ export default function DayView({
         <section aria-label="The day" className="relative mb-4 shrink-0 rounded-card border-[1.5px] border-ink px-4 pb-4 pt-4 sm:px-6 sm:pb-5">
           {toggle(true)}
           <div className="mb-3 flex items-center gap-3">
-            <div ref={setRangeSlot} className="min-w-0 flex-1 truncate text-xs text-muted" />
+            <div ref={setRangeSlot} className="min-w-0 flex-1 text-xs text-muted" />
             <UndoButtons />
-            <div ref={setZoomSlot} className="flex items-center gap-1" />
           </div>
           {bar}
         </section>

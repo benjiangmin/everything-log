@@ -365,6 +365,10 @@ function DayMapAll({
   }
 
   const all: Spot[] = [...points, ...visits].map((s) => ({ lat: s.lat, lng: s.lng }));
+  // (Still being worked out: not drawn yet. A locked day's are all saved lines.)
+  const loadingTrip = (t: Trip) => !lockedNow && filled.pending.has(t.key);
+  const shownTrips = trips.filter((t) => !loadingTrip(t));
+  const routesLoading = trips.length > shownTrips.length;
   // Dots recorded inside a stop's building are you inside it: not shown.
   const outdoorDots = points.filter((p) => !visits.some((v) => nearOutline(v.outline, p.lat, p.lng, 0)));
 
@@ -416,14 +420,14 @@ function DayMapAll({
         {!follow && <FitTo spots={all} top={topCover} bottom={bottomCover} again={refit + (refitFrom ?? 0)} />}
         {follow && <Follow spots={followSpots(lit, visits, trips, all)} cover={follow} what={lit ? [...lit.trip, ...lit.stops].sort().join("|") : "all"} />}
         {walk && <Walker trips={trips} walk={walk} />}
-        {gestures !== "none" && <PointerTrack trips={trips} onHit={(hit, e, guesses) => point(hit.length ? { trips: hit, stops: [], guesses, ...where(e) } : null)} />}
+        {gestures !== "none" && <PointerTrack trips={shownTrips} onHit={(hit, e, guesses) => point(hit.length ? { trips: hit, stops: [], guesses, ...where(e) } : null)} />}
         {showDots && <Dots points={outdoorDots} tz={tz} />}
         {/* The building you were in, lit up while you hover the stop (here or on the day bar). */}
         {visits.map((v) => (v.outline && lit?.stops.has(v.id) ? <Building key={`b-${v.id}`} outline={v.outline} /> : null))}
         {trips.map((t) => {
           const on = lit?.trip.has(t.key) ?? false;
           return (
-            <TripLine key={t.key} pieces={t.pieces} lit={on} faded={dimming && !on} hidden={!!walk && t.end > walk.start && t.start < walk.end} />
+            <TripLine key={t.key} pieces={t.pieces} lit={on} faded={dimming && !on} hidden={loadingTrip(t) || (!!walk && t.end > walk.start && t.start < walk.end)} />
           );
         })}
         {/* Loose ends: where a trip begins or ends away from any stop (where the phone started or
@@ -591,6 +595,11 @@ function DayMapAll({
         <p className="absolute inset-x-3 z-30 flex items-center gap-2 rounded-control bg-paper px-3 py-2 text-sm text-ink shadow" style={{ top: topCover + 12 }}>
           <span aria-hidden="true" className="size-3.5 animate-spin rounded-full border-2 border-line border-t-ink" />
           Checking it&rsquo;s next to where your phone had you, then moving it…
+        </p>
+      )}
+      {routesLoading && (
+        <p className="pointer-events-none absolute left-1/2 z-20 -translate-x-1/2 animate-pulse rounded-full bg-paper/95 px-3 py-1 text-xs text-muted shadow ring-1 ring-line" style={{ top: topCover + 12 }}>
+          Commutes loading…
         </p>
       )}
       {moveNote && !movePending && (
@@ -1012,7 +1021,7 @@ const LOOK_ONLY = {
   rememberedRoute: (async () => null) as unknown as typeof rememberedRoute,
 };
 
-function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; settled: boolean; redraw: (t: Trip, rated?: Spot[]) => Promise<void> } {
+function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; settled: boolean; pending: Set<string>; redraw: (t: Trip, rated?: Spot[]) => Promise<void> } {
   // (Someone else's day: drawn from its own dots only, and nothing saved.)
   const others = useContext(Others);
   const io = others ? LOOK_ONLY : YOURS;
@@ -1272,7 +1281,13 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
   );
   // Every piece worked out (for saving a finished day's routes).
   const settled = trips.every((t) => t.pieces.every((_, i) => doneKeys.has(pieceKey(t, i)) || !!keptPiece(pieceKey(t, i)))) && (ready || trips.every((t) => t.pieces.every((_, i) => !!keptPiece(pieceKey(t, i)))));
-  return { trips: filled, settled, redraw };
+  // Trips with a piece not worked out yet: not drawn at all meanwhile (their raw dots joined up
+  // aren't a route), with "Commutes loading" on the map instead.
+  const pending = useMemo(
+    () => new Set(trips.filter((t) => t.pieces.some((_, i) => { const k = pieceKey(t, i); return !better[k] && !doneKeys.has(k) && !keptPiece(k); })).map((t) => t.key)),
+    [trips, better, doneKeys],
+  );
+  return { trips: filled, settled, pending, redraw };
 }
 
 // A piece's finished drawing, kept in this browser: a reload draws it straight away instead of

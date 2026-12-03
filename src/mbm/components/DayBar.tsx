@@ -953,14 +953,15 @@ export default function DayBar({
 
       {/* The zoom icons go up in the box's header (zoomSlot), by undo / redo; the times shown
           too (rangeSlot), where the box's title was. */}
-      {zoomable && zoomSlot && createPortal(zoomTo, zoomSlot)}
+      {zoomable && slim && zoomSlot && createPortal(zoomTo, zoomSlot)}
       {zoomable && !slim && rangeSlot && createPortal(
-        <span className="num">
-          {zoomed ? `${clock(new Date(from), tz)} – ${clock(new Date(to), tz)}` : "Pinch or Ctrl+scroll on the bar to zoom"}
+        <span className="flex items-center gap-2">
+          {zoomTo}
+          {zoomed && <span className="num">{`${clock(new Date(from), tz)} – ${clock(new Date(to), tz)}`}</span>}
         </span>,
         rangeSlot,
       )}
-      {zoomable && !slim && !zoomSlot && (
+      {zoomable && !slim && !rangeSlot && (
         <div className="mt-2 flex items-center justify-between gap-3 text-xs text-muted">
           <span className="num">
             {zoomed ? `${clock(new Date(from), tz)} – ${clock(new Date(to), tz)}` : "Pinch or Ctrl+scroll on the bar to zoom"}
