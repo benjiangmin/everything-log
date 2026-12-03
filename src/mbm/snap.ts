@@ -141,7 +141,12 @@ export function squareEnds(path: Spot[], raw: Dot[]): Spot[] {
       run += metres(p[i - 1], p[i]);
       if (metres(p[i], d) < metres(p[best], d)) best = i;
     }
-    return best > 0 && metres(p[0], d) - metres(p[best], d) >= 5 ? p.slice(best) : p;
+    if (best === 0 || metres(p[0], d) - metres(p[best], d) < 5) return p;
+    // (Not when your dots are on that bit: then you went that way. Biking past Morgridge Hall's
+    // door on University Ave and looping back to it, Dec 2: the little loop was cut off.)
+    const cutOff = p.slice(0, best + 1);
+    const walked = cutOff.length >= 2 && raw.some((x) => metres(x, p[best]) > 8 && project(x, cutOff).dist <= Math.min(12, accOf(x)));
+    return walked ? p : p.slice(best);
   };
   const head = cut(path, raw[0]);
   const tail = cut([...head].reverse(), raw[raw.length - 1]).reverse();
