@@ -10,7 +10,7 @@ import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutl
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
 // Which version of the path engine drew a route (saved with "Route looks wrong" reports).
-const PATH_ENGINE = "legs+trails+match-v10 (2026-12-02: up and back is one line; one side per street, clean corners; little loops you made kept; into stops from the spot in front, across by the crosswalk, out-and-backs you walked kept; no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
+const PATH_ENGINE = "legs+trails+match-v11 (2026-12-02: sidewalk side by any clear lean; hop next door by the crosswalk; up and back is one line; one side per street, clean corners; little loops you made kept; into stops from the spot in front, across by the crosswalk, out-and-backs you walked kept; no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import type { Activity, Block, BusStop, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";
@@ -1415,6 +1415,31 @@ function toStops(trips: Trip[], visits: Visit[], doors: Doors = {}, streets: Rec
     const pieces = t.pieces.map((p) => ({ ...p, path: [...p.path] }));
     const doorsOf = (v: Visit) => (v.outline && v.outline.length >= 3 ? doors[doorKey(v.outline)] : undefined);
     const streetsOf = (v: Visit) => (v.outline && v.outline.length >= 3 ? streets[doorKey(v.outline)] : undefined);
+    // A quick hop next door the phone didn't see (no dots at all) across a street: by the nearest
+    // crosswalk, wall to wall. (Walgreens to the Book Store, Dec 2, 18 seconds: the guess cut
+    // diagonally through the middle of Lake and State.)
+    if (from && to && pieces.length === 1 && pieces[0].missing && metres(from, to) <= 150) {
+      const st = streetsOf(to) ?? streetsOf(from);
+      const wallOf = (v: Visit, near: Spot): Spot => {
+        if (!v.outline || v.outline.length < 3) return { lat: v.lat, lng: v.lng };
+        const [la, ln] = closestOnOutline(v.outline, near.lat, near.lng);
+        return { lat: la, lng: ln };
+      };
+      if (st?.roads.length && acrossRoad(wallOf(from, to), wallOf(to, from), st.roads)) {
+        let pick: { c: Spot; cost: number } | null = null;
+        for (const [la, ln] of st.crossings) {
+          const c = { lat: la, lng: ln };
+          const a = wallOf(from, c), b = wallOf(to, c);
+          if (acrossRoad(a, c, st.roads, 4) || acrossRoad(c, b, st.roads, 4)) continue;
+          const cost = metres(a, c) + metres(c, b);
+          if (!pick || cost < pick.cost) pick = { c, cost };
+        }
+        if (pick && pick.cost <= metres(from, to) * 3 + 60) {
+          pieces[0].path = [{ lat: from.lat, lng: from.lng }, wallOf(from, pick.c), pick.c, wallOf(to, pick.c), { lat: to.lat, lng: to.lng }];
+          return { ...t, pieces };
+        }
+      }
+    }
     if (to) pieces[pieces.length - 1].path = byTheFront(pieces[pieces.length - 1].path, to, pieces[pieces.length - 1].dots, doorsOf(to), streetsOf(to));
     if (from) pieces[0].path = byTheFront([...pieces[0].path].reverse(), from, pieces[0].dots && [...pieces[0].dots].reverse(), doorsOf(from), streetsOf(from)).reverse();
     const first = pieces[0].path;

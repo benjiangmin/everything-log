@@ -76,7 +76,10 @@ export function sidewalks(shape: Spot[], edges: Edge[], dots: Dot[]): Spot[] {
       n++;
     }
     const avg = w ? sum / w : 0;
-    if (n >= 2 && Math.abs(avg) >= 0.3 * bit.half) bit.side = Math.sign(avg);
+    // (Any clear lean will do, 1.5 m or more: the phone puts you a few metres off, but mostly on
+    // the right side. University Ave's north side, Dec 2, leaned 2.5 m of its 9: that was left
+    // undecided, and the line went down the far side.)
+    if (n >= 2 && Math.abs(avg) >= Math.max(1.5, 0.15 * bit.half)) bit.side = Math.sign(avg);
     if (n >= 3 && Math.abs(avg) >= 0.6 * bit.half) strong.add(bit);
   }
 
