@@ -9,6 +9,7 @@
 // Paths of their own (a footway, a crossing, a sidewalk mapped as its own line) stay as they are.
 
 import type { Dot } from "./legs";
+import { dotWorth } from "./dotworth";
 import type { Spot } from "./trips";
 
 export type Edge = {
@@ -32,10 +33,12 @@ export function sidewalks(shape: Spot[], edges: Edge[], dots: Dot[], ends?: { fr
   const lat0 = shape[0].lat;
   const kx = kLng(lat0);
   const P = shape.map((s) => ({ x: (s.lng - shape[0].lng) * kx, y: (s.lat - lat0) * K_LAT }));
-  const D = dots.map((d) => ({ x: (d.lng - shape[0].lng) * kx, y: (d.lat - lat0) * K_LAT, acc: Math.min(50, Math.max(5, d.acc ?? 15)) }));
+  // (Each dot by how much ground it covers: dotworth.ts. Close-together dots are the same reading.)
+  const W = dotWorth(dots);
+  const D = dots.map((d, i) => ({ x: (d.lng - shape[0].lng) * kx, y: (d.lat - lat0) * K_LAT, acc: Math.min(50, Math.max(5, d.acc ?? 15)), w: W[i] }));
   const back = (p: { x: number; y: number }): Spot => ({ lat: lat0 + p.y / K_LAT, lng: shape[0].lng + p.x / kx });
 
-  type Bit = { a: number; b: number; road: boolean; half: number; side: number; street: string; ev: number; seen: { off: number; acc: number }[] };
+  type Bit = { a: number; b: number; road: boolean; half: number; side: number; street: string; ev: number; seen: { off: number; acc: number; w: number }[] };
   const bits: Bit[] = edges
     .filter((e) => typeof e.begin_shape_index === "number" && typeof e.end_shape_index === "number" && e.end_shape_index! > e.begin_shape_index!)
     .map((e) => {
@@ -71,18 +74,18 @@ export function sidewalks(shape: Spot[], edges: Edge[], dots: Dot[], ends?: { fr
         if (!best || dist < best.dist) best = { dist, signed, inner };
       }
       if (!best || !best.inner || best.dist > bit.half + 30) continue;
-      bit.seen.push({ off: best.signed, acc: d.acc });
-      const k = 1 / (d.acc * d.acc);
+      bit.seen.push({ off: best.signed, acc: d.acc, w: d.w });
+      const k = d.w / (d.acc * d.acc);
       w += k;
       sum += k * best.signed;
-      n++;
+      n += d.w;
     }
     const avg = w ? sum / w : 0;
     bit.ev = n ? avg * Math.min(n, 5) : 0; // (how much this bit says, and which way: for the street, below)
     // (Any clear lean will do, 1.5 m or more: the phone puts you a few metres off, but mostly on
     // the right side. University Ave's north side, Dec 2, leaned 2.5 m of its 9: that was left
     // undecided, and the line went down the far side.)
-    if (n >= 2 && Math.abs(avg) >= Math.max(1.5, 0.15 * bit.half)) bit.side = Math.sign(avg);
+    if (n >= 1.75 && Math.abs(avg) >= Math.max(1.5, 0.15 * bit.half)) bit.side = Math.sign(avg);
   }
 
   // Which side, all the way along, weighed as a whole (the usual way to match a route to a map: the
@@ -121,7 +124,7 @@ export function sidewalks(shape: Spot[], edges: Edge[], dots: Dot[], ends?: { fr
       // (A dot way off counts like one a bit past the far sidewalk: one wild reading can't decide.)
       const d = { acc: seen.acc, off: Math.max(-(bit.half + 12), Math.min(bit.half + 12, seen.off)) };
       const want = s * bit.half;
-      c += ((d.off - want) ** 2 - (d.off + want) ** 2 > 0 ? 1 : 0) * Math.abs((d.off - want) ** 2 - (d.off + want) ** 2) / (2 * d.acc * d.acc);
+      c += seen.w * ((d.off - want) ** 2 - (d.off + want) ** 2 > 0 ? 1 : 0) * Math.abs((d.off - want) ** 2 - (d.off + want) ** 2) / (2 * d.acc * d.acc);
     }
     if (k === 0 && startSide && s !== startSide) c += END;
     if (k === roads.length - 1 && endSide && s !== endSide) c += END;

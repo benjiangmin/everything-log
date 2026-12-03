@@ -1,5 +1,6 @@
 "use client";
 
+import { dotWorth, worthOf } from "@/mbm/dotworth";
 import Link from "next/link";
 import { readDark, readDarkServer, subscribeDark } from "@/components/ui/theme";
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
@@ -10,7 +11,7 @@ import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutl
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
 // Which version of the path engine drew a route (saved with "Route looks wrong" reports).
-const PATH_ENGINE = "legs+trails+match-v25 (2026-12-03: the last stretch on the stop's side unless your dots steadily weren't; no jog at a seam; 2026-12-03: sidewalk sides weighed along the whole walk, crossing costs, the stops' sides count; 2026-12-03: wobbles inside buildings are just GPS; 2026-12-03: the right side of the street where your dots steadily were; 2026-12-02: sidewalks meet where they really do at shallow corners; one crossing per street where your dots crossed; sidewalk side by any clear lean; hop next door by the crosswalk; up and back is one line; one side per street, clean corners; little loops you made kept; into stops from the spot in front, across by the crosswalk, out-and-backs you walked kept; no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
+const PATH_ENGINE = "legs+trails+match-v26 (2026-12-03: the last stretch on the stop's side unless your dots steadily weren't; no jog at a seam; 2026-12-03: sidewalk sides weighed along the whole walk, crossing costs, the stops' sides count; 2026-12-03: wobbles inside buildings are just GPS; 2026-12-03: the right side of the street where your dots steadily were; 2026-12-02: sidewalks meet where they really do at shallow corners; one crossing per street where your dots crossed; sidewalk side by any clear lean; hop next door by the crosswalk; up and back is one line; one side per street, clean corners; little loops you made kept; into stops from the spot in front, across by the crosswalk, out-and-backs you walked kept; no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import type { Activity, Block, BusStop, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";
@@ -1531,8 +1532,10 @@ function toGoalSide(path: Spot[], dots: Dot[], stop: Visit, roads: [number, numb
   const seg = path.slice(j, e + 1);
   const lo = Math.min(...seg.map((p) => p.lat)) - 0.0002, hi = Math.max(...seg.map((p) => p.lat)) + 0.0002;
   const lo2 = Math.min(...seg.map((p) => p.lng)) - 0.0002, hi2 = Math.max(...seg.map((p) => p.lng)) + 0.0002;
-  const near = dots.filter((d) => d.lat >= lo && d.lat <= hi && d.lng >= lo2 && d.lng <= hi2).map((d) => side(X(d)) * -Math.sign(goal));
-  if (near.length >= 3) {
+  const W = dotWorth(dots);
+  const inBox = dots.map((d) => d.lat >= lo && d.lat <= hi && d.lng >= lo2 && d.lng <= hi2);
+  const near = dots.filter((_, i) => inBox[i]).map((d) => side(X(d)) * -Math.sign(goal));
+  if (worthOf(W.filter((_, i) => inBox[i])) >= 2.75) {
     const far = near.filter((o) => o >= 8).length;
     const third = Math.max(1, Math.floor(near.length / 3));
     const first = near.slice(0, third).reduce((t, x) => t + x, 0) / third;
@@ -3097,7 +3100,7 @@ function reattach(trips: Trip[], visits: Visit[]): Trip[] {
 // Dots good enough to be the route as they are: close together in time (a dot every 12 s or
 // so) and sure of where they were (±15 m or better), for most of the walk.
 function trustworthy(dots: Dot[]): boolean {
-  if (dots.length < 8) return false;
+  if (worthOf(dotWorth(dots)) < 7.5) return false; // (8 dots' worth: dotworth.ts)
   const gaps = dots.slice(1).map((d, i) => d.t - dots[i].t).sort((a, b) => a - b);
   const accs = dots.map((d) => d.acc ?? 30).sort((a, b) => a - b);
   return gaps[Math.floor(gaps.length / 2)] <= 12_000 && accs[Math.floor(accs.length * 0.7)] <= 15;

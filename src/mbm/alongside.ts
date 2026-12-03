@@ -5,13 +5,14 @@
 // Mall to Lake St was on the north side, 25 m over.)
 //
 // That's told apart from the phone's wobble by how steady it is: a stretch of the way (60 m or
-// more, 5 dots or more, each sure of itself to 20 m) where your dots stay on one side of the line,
+// more, 5 dots' worth or more (dotworth.ts), each sure of itself to 20 m) where your dots stay on one side of the line,
 // all about the same distance over (15 to 35 m, give or take a quarter). GPS drifting into a
 // building wanders out and back; walking the other sidewalk stays put. That stretch of the line is
 // moved over to where your dots were, crossing at each end of it, where your dots crossed.
 
 import type { Dot } from "./legs";
 import type { Spot } from "./trips";
+import { dotWorth, worthOf } from "./dotworth";
 
 const K_LAT = 110540;
 
@@ -25,7 +26,8 @@ export function alongside(path: Spot[], dots: Dot[]): Spot[] {
   for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y));
 
   // Each dot: how far along the line, and how far off it (left of the way: +).
-  const at = dots.map((d) => {
+  const W = dotWorth(dots);
+  const at = dots.map((d, di) => {
     const q = { x: (d.lng - path[0].lng) * kx, y: (d.lat - lat0) * K_LAT };
     let best = { dist: Infinity, side: 0, along: 0 };
     for (let i = 0; i + 1 < P.length; i++) {
@@ -37,7 +39,7 @@ export function alongside(path: Spot[], dots: Dot[]): Spot[] {
       const dist = Math.hypot(q.x - px, q.y - py);
       if (dist < best.dist) best = { dist, side: (vx * (q.y - a.y) - vy * (q.x - a.x)) / Math.sqrt(l2), along: cum[i] + u * Math.sqrt(l2) };
     }
-    return { ...best, ok: (d.acc ?? 99) <= 20 };
+    return { ...best, ok: (d.acc ?? 99) <= 20, w: W[di] };
   });
 
   // Steady stretches over to one side.
@@ -52,7 +54,7 @@ export function alongside(path: Spot[], dots: Dot[]): Spot[] {
     const offs = run.map((x) => x.side);
     const mean = offs.reduce((t, x) => t + x, 0) / offs.length;
     const sd = Math.sqrt(offs.reduce((t, x) => t + (x - mean) ** 2, 0) / offs.length);
-    if (run.length >= 5 && len >= 60 && Math.abs(mean) >= 15 && Math.abs(mean) <= 35 && sd <= Math.max(4, 0.25 * Math.abs(mean))) {
+    if (worthOf(run.map((x) => x.w)) >= 4.5 && len >= 60 && Math.abs(mean) >= 15 && Math.abs(mean) <= 35 && sd <= Math.max(4, 0.25 * Math.abs(mean))) {
       // (Only the straight-on part: where the line turns off (onto Lake St), the dots by the corner
       // belong to the turn, not the stretch.)
       let a0 = Math.min(...run.map((x) => x.along));

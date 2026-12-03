@@ -2,6 +2,7 @@ import { sidewalks, type Edge } from "./sidewalks";
 import type { Dot } from "./legs";
 import { decodePolyline, metres, type Spot } from "./trips";
 import { buildingsIn, contains } from "./buildings";
+import { dotWorth, worthOf } from "./dotworth";
 
 // Snaps a stretch of GPS dots onto real walkways and roads ("map matching"), so it follows the
 // paths you actually took instead of cutting straight across fields. Only stretches the phone
@@ -146,6 +147,7 @@ export function stillAsOne(raw: Dot[]): Dot[] {
 export function detours(raw: Dot[], matched: Spot[]): boolean[] {
   const out = raw.map(() => false);
   const at = raw.map((d) => project(d, matched));
+  const W = dotWorth(raw); // (counted by ground covered: dotworth.ts)
   for (let i = 0; i < raw.length; i++) {
     if (at[i].dist < 20) continue;
     let j = i;
@@ -153,7 +155,7 @@ export function detours(raw: Dot[], matched: Spot[]): boolean[] {
     const run = raw.slice(i, j + 1);
     const before = i - 1;
     const after = j + 1;
-    if (run.length >= 2 && before >= 0 && after < raw.length) {
+    if (worthOf(W.slice(i, j + 1)) >= 1.75 && before >= 0 && after < raw.length) {
       const far = Math.max(...at.slice(i, j + 1).map((p) => p.dist));
       const acc = [...run.map(accOf)].sort((x, y) => x - y)[Math.floor(run.length / 2)];
       let dotLen = 0;
@@ -167,7 +169,7 @@ export function detours(raw: Dot[], matched: Spot[]): boolean[] {
       const mean = ds.reduce((t, x) => t + x, 0) / ds.length;
       const sd = Math.sqrt(ds.reduce((t, x) => t + (x - mean) ** 2, 0) / ds.length);
       const span = Math.abs(at[j].along - at[i].along);
-      const steady = run.length >= 5 && span >= 60 && mean <= 35 && sd <= Math.max(4, 0.25 * mean);
+      const steady = worthOf(W.slice(i, j + 1)) >= 4.5 && span >= 60 && mean <= 35 && sd <= Math.max(4, 0.25 * mean);
       if (!steady && far >= 25 && far > acc * 1.2 && acc <= 25 && Math.min(...run.map(accOf)) <= 15 && smooth && dotLen >= matchLen * 0.7) for (let k = i; k <= j; k++) out[k] = true;
     }
     i = j;
@@ -402,6 +404,7 @@ export function encodePolyline(path: Spot[], precision: number) {
 // and where they rejoin it. Dots drifting off and back (common near buildings) stay on the match.
 function blend(raw: Dot[], matched: Spot[], near: boolean[], off?: boolean[]): Spot[] {
   const ok = near.map((n, i) => !off?.[i] && (n || (i > 0 && i < near.length - 1 && near[i - 1] && near[i + 1])));
+  const W = dotWorth(raw);
   for (let i = 0; i < raw.length; i++) {
     if (ok[i]) continue;
     let j = i;
@@ -414,12 +417,12 @@ function blend(raw: Dot[], matched: Spot[], near: boolean[], off?: boolean[]): S
       let dotLen = 0;
       for (let k = before + 1; k <= after; k++) dotLen += metres(raw[k - 1], raw[k]);
       const matchLen = b.along - a.along;
-      // Your dots only win for a clear shortcut: a few of them (3+, over 25 s+), sure of
+      // Your dots only win for a clear shortcut: a few of them (3+ dots' worth, over 25 s+), sure of
       // themselves (±15 m or better), where the map goes well round (30%+ further). Anything
       // less is the GPS wandering, and the map's path is the better guess.
       const run = raw.slice(i, j + 1);
       const sure = [...run.map(accOf)].sort((x, y) => x - y)[Math.floor(run.length / 2)] <= 15;
-      const shortcut = run.length >= 3 && run[run.length - 1].t - run[0].t >= 25_000 && sure && matchLen > dotLen * 1.3 + 25;
+      const shortcut = worthOf(W.slice(i, j + 1)) >= 2.75 && run[run.length - 1].t - run[0].t >= 25_000 && sure && matchLen > dotLen * 1.3 + 25;
       if (!shortcut && !off?.slice(i, j + 1).some(Boolean)) for (let k = i; k <= j; k++) ok[k] = true;
     }
     i = j;
