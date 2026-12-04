@@ -11,7 +11,7 @@ import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutl
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
 // Which version of the path engine drew a route (saved with "Route looks wrong" reports).
-const PATH_ENGINE = "legs+trails+match-v26 (2026-12-03: the last stretch on the stop's side unless your dots steadily weren't; no jog at a seam; 2026-12-03: sidewalk sides weighed along the whole walk, crossing costs, the stops' sides count; 2026-12-03: wobbles inside buildings are just GPS; 2026-12-03: the right side of the street where your dots steadily were; 2026-12-02: sidewalks meet where they really do at shallow corners; one crossing per street where your dots crossed; sidewalk side by any clear lean; hop next door by the crosswalk; up and back is one line; one side per street, clean corners; little loops you made kept; into stops from the spot in front, across by the crosswalk, out-and-backs you walked kept; no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
+const PATH_ENGINE = "legs+trails+match-v27 (2026-12-04: no over a street and straight back by the stops; 2026-12-03: the last stretch on the stop's side unless your dots steadily weren't; no jog at a seam; 2026-12-03: sidewalk sides weighed along the whole walk, crossing costs, the stops' sides count; 2026-12-03: wobbles inside buildings are just GPS; 2026-12-03: the right side of the street where your dots steadily were; 2026-12-02: sidewalks meet where they really do at shallow corners; one crossing per street where your dots crossed; sidewalk side by any clear lean; hop next door by the crosswalk; up and back is one line; one side per street, clean corners; little loops you made kept; into stops from the spot in front, across by the crosswalk, out-and-backs you walked kept; no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import type { Activity, Block, BusStop, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";
@@ -1489,8 +1489,73 @@ function toStops(trips: Trip[], visits: Visit[], doors: Doors = {}, streets: Rec
     const last = pieces[pieces.length - 1].path;
     if (from && first.length && metres(first[0], from) > 2) first.unshift({ lat: from.lat, lng: from.lng });
     if (to && last.length && metres(last[last.length - 1], to) > 2) last.push({ lat: to.lat, lng: to.lng });
+    // Over a street and straight back (see noBackAndForth), by the stops, where the GPS is still
+    // settling: across the whole trip, joins between pieces too.
+    const roads = [...(from ? (streetsOf(from)?.roads ?? []) : []), ...(to ? (streetsOf(to)?.roads ?? []) : [])];
+    if (roads.length) {
+      const flat = pieces.flatMap((p) => p.path);
+      const fixed = noBackAndForth(flat, roads);
+      if (fixed !== flat) {
+        let at = 0;
+        for (const p of pieces) {
+          p.path = fixed.slice(at, at + p.path.length);
+          at += p.path.length;
+        }
+      }
+    }
     return { ...t, pieces };
   });
+}
+
+// Over a street and straight back, a few steps along the far side (under 45 m): GPS, not you.
+// Coming out of Hamel (Dec 3) the dots dipped 20 m into University Ave for six seconds and came
+// back: the line went down into the street, along it and back up, then crossed for real at the
+// corner. (And up N Lake St at Fitch Ct, a little divot over and back.) Nobody crosses a street
+// to walk 30 m and cross back. So that bit is put back on the near side, mirrored over the street
+// (the same shape, just this side). Points stay as many as they were (pieces are cut back by count).
+function noBackAndForth(path: Spot[], roads: [number, number][][]): Spot[] {
+  if (path.length < 4) return path;
+  const k = Math.cos((path[0].lat * Math.PI) / 180);
+  const X = (s: Spot) => [s.lng * k * 111320, s.lat * 110540] as const;
+  // Which roads each step of the line crosses.
+  const crossed = (a: Spot, b: Spot) => roads.map((rd, ri) => (acrossRoad(a, b, [rd]) ? ri : -1)).filter((ri) => ri >= 0);
+  const steps = path.map((p, i) => (i ? crossed(path[i - 1], p) : []));
+  const along = path.map(() => 0);
+  for (let i = 1; i < path.length; i++) along[i] = along[i - 1] + metres(path[i - 1], path[i]);
+  const out = [...path];
+  let changed = false;
+  for (let i = 1; i < path.length; i++) {
+    for (const ri of steps[i]) {
+      // The next step that crosses the same road again.
+      let j = i + 1;
+      while (j < path.length && !steps[j].includes(ri)) j++;
+      if (j >= path.length || along[j - 1] - along[i] > 45) continue;
+      // Crossing anything else in between: a real way somewhere (over and on), not back and forth.
+      if (steps.slice(i + 1, j).some((x) => x.length)) continue;
+      // The far side bit: points i..j-1. Mirror each over the road's nearest stretch.
+      const rd = roads[ri];
+      for (let m = i; m < j; m++) {
+        const [px, py] = X(out[m]);
+        let best: { qx: number; qy: number; d: number } | null = null;
+        for (let n = 1; n < rd.length; n++) {
+          const [ax, ay] = X({ lat: rd[n - 1][0], lng: rd[n - 1][1] });
+          const [bx, by] = X({ lat: rd[n][0], lng: rd[n][1] });
+          const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
+          const u = l ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l)) : 0;
+          const qx = ax + u * dx, qy = ay + u * dy;
+          const d = Math.hypot(px - qx, py - qy);
+          if (!best || d < best.d) best = { qx, qy, d };
+        }
+        if (!best || best.d > 25) continue;
+        const mx = 2 * best.qx - px, my = 2 * best.qy - py;
+        out[m] = { lat: my / 110540, lng: mx / (k * 111320) };
+        changed = true;
+      }
+      i = j; // (past it)
+      break;
+    }
+  }
+  return changed ? out : path;
 }
 
 // The last stretch up to a stop, along the street across from it: put on the stop's side when
