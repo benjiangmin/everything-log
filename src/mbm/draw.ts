@@ -682,39 +682,17 @@ async function driftChunks(p: Piece, a: Spot, b: Spot): Promise<({ dots: Dot[] }
   if (Math.max(...lats) - Math.min(...lats) > 0.008 || Math.max(...lngs) - Math.min(...lngs) > 0.011) return null; // (a short walk: ~900 m across at most)
   const map = await mapIn(Math.min(...lats), Math.min(...lngs), Math.max(...lats), Math.max(...lngs)).catch(() => null);
   if (!map?.known) return null;
-  // (Over a street and back: by the streets if they're not too far round. Through a building's
-  // corner: only if going round it is hardly longer.)
-  const tagged = [
-    ...driftRuns(seq, map.roads, map.roadNames).map((r) => ({ r, slack: [2, 80] as const })),
-    ...indoorRuns(seq, map.buildings).map((r) => ({ r, slack: [1.5, 30] as const })),
-  ].sort((x, y) => x.r[0] - y.r[0]);
-  const merged: { r: [number, number]; slack: readonly [number, number] }[] = [];
-  for (const x of tagged) {
-    const lastRun = merged[merged.length - 1];
-    if (lastRun && x.r[0] <= lastRun.r[1] + 1) {
-      lastRun.r = [lastRun.r[0], Math.max(lastRun.r[1], x.r[1])];
-      lastRun.slack = [Math.max(lastRun.slack[0], x.slack[0]), Math.max(lastRun.slack[1], x.slack[1])];
-    } else merged.push({ r: [...x.r] as [number, number], slack: x.slack });
-  }
-  const runs = merged;
+  // (Through a building's corner: only a short cut, 45 m or less between the dots either side.
+  // Walking right through one, a long way, may well be you.)
+  const runs = [...driftRuns(seq, map.roads, map.roadNames), ...indoorRuns(seq, map.buildings).filter(([i, j]) => metres(seq[i - 1], seq[j + 1]) <= 45)];
   if (!runs.length) return null;
-  const out: ({ dots: Dot[] } | { fill: Spot[] })[] = [];
-  let next = 0; // (the next dot, in dots, not yet in a piece)
-  for (const { r: [i, j], slack } of runs) {
-    const from = seq[i - 1], to = seq[j + 1];
-    const kept = dots.slice(next, i - head);
-    if (kept.length) out.push({ dots: kept });
-    const straight = metres(from, to);
-    const way = straight <= 15 ? [from, to] : await walkingRoute(from, to).catch(() => null);
-    if (!way) return null;
-    let long = 0;
-    for (let k = 1; k < way.length; k++) long += metres(way[k - 1], way[k]);
-    if (long > straight * slack[0] + slack[1]) return null; // (the streets go well round: not sure enough)
-    out.push({ fill: noReversals(way) });
-    next = j + 1 - head;
-  }
-  if (next < dots.length) out.push({ dots: dots.slice(next) });
-  return out;
+  // Those dots are left out, and the rest drawn as one walk: the route matching joins the dots
+  // either side along the paths and sidewalks you'd really have taken (not round the building's
+  // walls, or Google's idea of a route), and the ends join to the stops as always.
+  const drop = new Set<number>();
+  for (const [i, j] of runs) for (let k = i; k <= j; k++) drop.add(k - head);
+  const kept = dots.filter((_, k) => !drop.has(k));
+  return kept.length >= 2 ? [{ dots: kept }] : null;
 }
 
 export type TrustedRoute = { line: Spot[]; spread: number | null; reversed?: boolean };
