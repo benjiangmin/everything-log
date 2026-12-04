@@ -306,7 +306,9 @@ export default function DayBar({
   const [edgeError, setEdgeError] = useState<string | null>(null);
   // A ↓ you clicked: its spinner stays (whatever you point at) until the day comes back joined.
   // (ids: the entries it joins, which glide into place when the day comes back.)
-  const [tucking, setTucking] = useState<{ id: string; text: string; ids: string[] } | null>(null);
+  // (A ↓ or a ↑ you clicked. from: what it was inside then; it's done once that changes.
+  // ids: what moves, which glides into place when the day comes back.)
+  const [tucking, setTucking] = useState<{ kind: "tuck" | "lift"; id: string; from: string | null; text: string; ids: string[] } | null>(null);
   // The ↓ you're pointing at (its middle entry's id): what it'll join lights up, arrows in.
   const [aim, setAim] = useState<string | null>(null);
   const resizable = !compact && Boolean(onSelect);
@@ -437,7 +439,7 @@ export default function DayBar({
     });
   });
   // Done once it's no longer between the two (it's under the joined one now), or it's gone.
-  const tuck = tucking && sandwich.has(tucking.id) ? tucking : null;
+  const tuck = tucking && (parentOf.get(tucking.id)?.block.id ?? null) === tucking.from && shownPlaced.some((q) => q.block.id === tucking.id) ? tucking : null;
   const aimed = aim && !tuck ? trio.get(aim) : undefined;
   const aimedIds = new Set(aimed?.map((x) => x.block.id));
   // Just joined (the day came back): the joined one grows across, what went under drops in.
@@ -527,13 +529,13 @@ export default function DayBar({
     const cls = `group absolute ${chip ? "z-[15] rounded-full ring-2 ring-paper" : round} transition-[filter,box-shadow,opacity] ${
       lit === false ? "opacity-30" : p.block.confirmed ? "" : "opacity-60"
     } ${lit ? "brightness-110 ring-2 ring-ink/70" : hover?.block?.id === p.block.id ? "shadow-md brightness-110" : ""} ${
-      settling?.has(p.block.id) && p.lane > 0 ? "tuck-in" : ""
+      settling?.has(p.block.id) && p.block.id !== tucking?.from ? (tucking?.kind === "lift" ? "lift-in" : p.lane > 0 ? "tuck-in" : "") : ""
     }`;
     const look: CSSProperties = {
       ...style,
       background: a?.color ?? "#a98467",
       // (The one being joined: grows across, smoothly, once the day comes back.)
-      ...(tucking?.ids.includes(p.block.id) && p.lane === 0 ? { transition: "left 550ms cubic-bezier(0.22,1,0.36,1), width 550ms cubic-bezier(0.22,1,0.36,1)" } : {}),
+      ...(tucking && (tucking.ids.includes(p.block.id) || p.block.id === tucking.from) ? { transition: "left 550ms cubic-bezier(0.22,1,0.36,1), width 550ms cubic-bezier(0.22,1,0.36,1)" } : {}),
     };
     return onSelect ? (
       <button
@@ -779,9 +781,10 @@ export default function DayBar({
         <div className="relative z-40 h-0">
           {shownPlaced.map((p) => {
             const busy = tuck?.id === p.block.id;
+            const tuckBusy = busy && tuck?.kind === "tuck";
             const shown = hover?.block?.id === p.block.id || busy;
             const outer = shown && onTuck ? sandwich.get(p.block.id) : undefined;
-            const w = shown && onLift && !busy ? under.get(p.block.id) : undefined;
+            const w = shown && onLift && !tuckBusy ? under.get(p.block.id) : undefined;
             if (!outer && !w) return null;
             const x = `calc(3px + (100% - 6px) * ${mid(p) / 100})`;
             const both = !!outer && !!w;
@@ -810,7 +813,14 @@ export default function DayBar({
                       setEdgeError(null);
                       setAim(null);
                       const on = nameOf(outer)?.name ?? "the one around it";
-                      setTucking({ id: p.block.id, text: `Putting ${name} under ${on}…`, ids: (trio.get(p.block.id) ?? []).map((t) => t.block.id) });
+                      setHover(null); // (it's moving: the bubble would point at where it was)
+                      setTucking({
+                        kind: "tuck",
+                        id: p.block.id,
+                        from: parentOf.get(p.block.id)?.block.id ?? null,
+                        text: `Putting ${name} under ${on}…`,
+                        ids: (trio.get(p.block.id) ?? []).map((t) => t.block.id),
+                      });
                       void onTuck!(p.block).then((problem) => {
                         if (problem) {
                           setTucking(null);
@@ -824,7 +834,7 @@ export default function DayBar({
                     className={btn}
                     style={{ left: both ? `calc(${x} - 14px)` : x }}
                   >
-                    {busy ? (
+                    {tuckBusy ? (
                       <span aria-hidden="true" className="size-3.5 animate-spin rounded-full border-2 border-ink/25 border-t-ink motion-reduce:animate-none" />
                     ) : (
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -838,19 +848,44 @@ export default function DayBar({
                     type="button"
                     data-tuck
                     onMouseDown={(e) => e.preventDefault()}
+                    disabled={tuck !== null}
                     onMouseEnter={keep}
                     onClick={(e) => {
                       e.stopPropagation();
                       setEdgeError(null);
-                      void onLift!(p.block).then((problem) => problem && setEdgeError(problem));
+                      // (What comes up with it: what's right next to it on its row, as lift_out takes.)
+                      const row = (rows.get(w.id) ?? []).slice().sort((x, y) => x.start - y.start);
+                      let i0 = row.findIndex((q) => q.block.id === p.block.id);
+                      let i1 = i0;
+                      while (i0 > 0 && row[i0].start - row[i0 - 1].end <= 5 * 60_000) i0--;
+                      while (i1 >= 0 && i1 + 1 < row.length && row[i1 + 1].start - row[i1].end <= 5 * 60_000) i1++;
+                      setHover(null); // (it's moving: the bubble would point at where it was)
+                      setTucking({
+                        kind: "lift",
+                        id: p.block.id,
+                        from: w.id,
+                        text: `Bringing ${name} up…`,
+                        ids: i0 >= 0 ? row.slice(i0, i1 + 1).map((q) => q.block.id) : [p.block.id],
+                      });
+                      void onLift!(p.block).then((problem) => {
+                        if (problem) {
+                          setTucking(null);
+                          setEdgeError(problem);
+                        }
+                      });
+                      window.setTimeout(() => setTucking((t) => (t?.id === p.block.id ? null : t)), 10_000);
                     }}
                     aria-label={`Bring ${name} a row up, and split ${nameOf(w)?.name ?? "the one above"} around it`}
                     className={btn}
                     style={{ left: both ? `calc(${x} + 14px)` : x }}
                   >
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <path d="M12 19V6M6 12l6-6 6 6" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
+                    {tuck?.kind === "lift" && tuck.id === p.block.id ? (
+                      <span aria-hidden="true" className="size-3.5 animate-spin rounded-full border-2 border-ink/25 border-t-ink motion-reduce:animate-none" />
+                    ) : (
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="M12 19V6M6 12l6-6 6 6" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    )}
                   </button>
                 )}
               </span>

@@ -690,7 +690,28 @@ export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ 
   // Your dots fit one (by their own accuracy, both ways round: routefit.ts): drawn that way.
   const fit = !p.missing && p.dots ? trusted.find((r) => fitsTrusted(p.dots!, r.line, r.spread)) : undefined;
   // (Either way, on the side of the street your dots were on: alongside.ts.)
-  if (fit) path = [a, ...alongside(fit.line.slice(1, -1), p.dots!), b];
+  // A short hop between two buildings close together (40-150 m apart) where your dots wandered well
+  // off to one side and back (35 m+ from the way between them, and twice as far as it): GPS
+  // between buildings, not you. Russell Labs to Steenbock (Dec 4): you walked straight up Babcock
+  // Dr; the dots went 60 m east, across the street and through Microbial Sciences. Then the
+  // walking route between their doors, when it's about as short as the hop.
+  const hop = whole && !fit && !p.missing && p.dots && p.ends?.from && p.ends?.to ? metres(a, b) : Infinity;
+  // (Not a walk out and back to the same building, or next door: under 40 m apart.)
+  if (hop >= 40 && hop <= 150 && p.dots) {
+    let dotLen = 0;
+    const line = [a, ...p.dots, b];
+    for (let k = 1; k < line.length; k++) dotLen += metres(line[k - 1], line[k]);
+    const off = Math.max(...p.dots.map((d) => toSegment(d, a, b)));
+    if (off >= 35 && dotLen >= hop * 2) {
+      const way = await walkingRoute(a, b).catch(() => null);
+      let wayLen = 0;
+      if (way) for (let k = 1; k < way.length; k++) wayLen += metres(way[k - 1], way[k]);
+      if (way && way.length >= 2 && wayLen <= hop * 1.6 + 40) path = [a, ...noReversals(way), b];
+    }
+  }
+  if (path) {
+    // (the short hop, above)
+  } else if (fit) path = [a, ...alongside(fit.line.slice(1, -1), p.dots!), b];
   else if (!p.missing) {
     // Only the dots you recorded are snapped, not the stops at either end: snapping to a stop's
     // pin would route you to whatever door the map knows (the library's west entrance) instead
