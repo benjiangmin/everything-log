@@ -8,7 +8,9 @@ export function layOut(blocks: Block[], dayStart: number, dayEnd: number, now: n
   const until = Math.min(dayEnd, Math.max(dayStart, now));
   const laneEnds: number[] = [];
   const placed: Placed[] = [];
-  for (const b of [...blocks].sort((x, y) => +new Date(x.started_at) - +new Date(y.started_at))) {
+  // (Same start: the longer first, so what's inside something goes on a row under it.)
+  const endOf = (b: Block) => (b.ended_at ? +new Date(b.ended_at) : Infinity);
+  for (const b of [...blocks].sort((x, y) => +new Date(x.started_at) - +new Date(y.started_at) || endOf(y) - endOf(x))) {
     const start = Math.max(dayStart, +new Date(b.started_at));
     const end = Math.min(b.ended_at ? +new Date(b.ended_at) : until, dayEnd);
     if (end <= start) continue;

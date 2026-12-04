@@ -61,6 +61,7 @@ export default function DayView({
   const [rangeSlot, setRangeSlot] = useState<HTMLDivElement | null>(null); // (the day box: where the times shown on the bar go)
   const router = useRouter();
   const [marks, setMarks] = useState<{ start: number; end: number }[] | null>(null); // hovering the map → outlined on the bar
+  const [marksFromMap, setMarksFromMap] = useState(false); // (the "v" over them only then: the bar's own hover has its bubble)
   // Remembered (per browser), so it stays when going to another day.
   const mapMode = useSyncExternalStore(subscribe, readMapMode, () => false);
   const setMapMode = (f: (v: boolean) => boolean) => writeMapMode(f(mapMode));
@@ -111,6 +112,7 @@ export default function DayView({
       byId={byId}
       onSelect={(b) => openMbm({ kind: "edit", dayKey: day.dayKey, blockId: b.id })}
       marks={marks}
+      markArrows={marksFromMap}
       spotlight={spotlight?.bar ?? null}
       plans={plans}
       onLift={async (b) => {
@@ -143,6 +145,7 @@ export default function DayView({
         const part = kind !== "moving" && h.at !== undefined ? partAt(day.visits, day.points, h.at, h.start, h.end, now) : null;
         const next = part ? { start: part.start, end: part.end, kind: part.kind } : { start: h.start, end: h.end, kind };
         setFocus((f) => (f && f.start === next.start && f.end === next.end && f.kind === next.kind ? f : next));
+        setMarksFromMap(false);
         setMarks((m) => {
           if (!part || (part.start <= h.start + 60_000 && part.end >= h.end - 60_000)) return m === null ? m : null;
           return m && m.length === 1 && m[0].start === part.start && m[0].end === part.end ? m : [{ start: part.start, end: part.end }];
@@ -206,7 +209,10 @@ export default function DayView({
           day={day}
           focus={focus ?? spotFocus}
           pin={pin}
-          onPointer={setMarks}
+          onPointer={(m) => {
+            setMarksFromMap(true);
+            setMarks(m);
+          }}
           gestures="greedy"
           bare={mapMode}
           // Today: where you are now pulses, in the color of what you're doing.
