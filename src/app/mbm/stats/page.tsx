@@ -17,6 +17,7 @@ import PlaceStatsView from "@/mbm/components/PlaceStatsView";
 import { PLACES_COOKIE, readPlacePrefs } from "@/mbm/placePrefs";
 import { DAY_DUE_HOUR, WEEK_DUE_DAY } from "@/mbm/goals";
 import JumpTo from "@/mbm/components/JumpTo";
+import ShrinkHeader from "@/mbm/components/ShrinkHeader";
 import NoPhoneHint from "@/mbm/components/NoPhoneHint";
 
 export const metadata = { title: "Stats" };
@@ -128,9 +129,9 @@ function Header({ period, range, isNow, dayKey, today, view, asked }: { period: 
   const arrow = "grid size-10 place-items-center rounded-control transition-colors hover:bg-surface";
   const to = (r: Range, d?: string) => href(r, d, view);
   return (
-    <div className="sticky top-16 z-20 -mx-2 bg-paper/95 px-2 pb-3 pt-3 backdrop-blur">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {view === "places" ? (
+    <ShrinkHeader
+      top={
+        view === "places" ? (
           <div role="radiogroup" aria-label="Span" className="flex rounded-control bg-surface p-1 text-sm">
             {(["day", "week", "month", "year"] as const).map((r) => (
               <Link
@@ -150,7 +151,9 @@ function Header({ period, range, isNow, dayKey, today, view, asked }: { period: 
             <span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: RANGE_COLOR[range] }} />
             {range}
           </p>
-        )}
+        )
+      }
+      controls={
         <div className="flex items-center gap-1">
           <JumpTo range={range} current={dayKey} today={today} color={view === "places" ? VIEW_COLOR.places : RANGE_COLOR[range]} places={view === "places"} />
           <Link href={to(range, period.prev)} aria-label={`The ${range} before`} className={arrow}>
@@ -174,13 +177,13 @@ function Header({ period, range, isNow, dayKey, today, view, asked }: { period: 
             </svg>
           </Link>
         </div>
-      </div>
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+      }
+      title={
         <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
           {period.title}
         </h1>
-        {view === "time" && range === "day" && <ReflectButton dayKey={period.first} today={isNow} />}
-      </div>
-    </div>
+      }
+      extra={view === "time" && range === "day" ? <ReflectButton dayKey={period.first} today={isNow} /> : undefined}
+    />
   );
 }

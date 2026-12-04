@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { preload } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -8,6 +8,8 @@ import { orderPins, setPinned } from "@/app/mbm/actions";
 import { goalNote as goalOf, type GoalNote } from "@/mbm/goals";
 import { NEWS_DOT } from "@/mbm/useSocialNews";
 import type { JobMeta, Range, Stats } from "@/mbm/stats";
+import { useRouteColor } from "@/mbm/mapLook";
+import { paintOf } from "@/mbm/mapLooks";
 
 // The numbers for a day / week / month / year: totals up top, then time per activity (with a
 // search: "time spent on …") and time per app.
@@ -63,16 +65,17 @@ export default function StatsView({
       {/* ---------- Totals ---------- */}
       <section aria-label="Totals" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {/* (A day's Tracked: click for that day.) */}
-        <Tile label={`Tracked${sofar}`} value={hm(stats.tracked_seconds)} note={`${pct(stats.tracked_seconds)}% of the time`} href={range === "day" ? `/day?day=${dayKey}` : undefined} />
+        <Tile icon="tracked" label={`Tracked${sofar}`} value={hm(stats.tracked_seconds)} note={`${pct(stats.tracked_seconds)}% of the time`} href={range === "day" ? `/day?day=${dayKey}` : undefined} />
         {/* A day's Unmarked / Distance: click for that day, zoomed to them and lit up a moment. */}
         <Tile
+          icon="unmarked"
           label="Unmarked"
           value={hm(unmarked)}
           note={`${stats.gaps.length} stretch${stats.gaps.length === 1 ? "" : "es"} of 10m+`}
           href={range === "day" && unmarked >= 60 ? `/day?day=${dayKey}&show=unmarked` : undefined}
         />
-        <Tile label="Screen time" value={hm(screen)} note={`${stats.apps.length} app${stats.apps.length === 1 ? "" : "s"}`} />
-        <Tile label="Distance" value={miles(stats.distance_m)} note="from your route dots" href={range === "day" ? `/day?day=${dayKey}&show=commutes` : undefined} />
+        <Tile icon="screen" label="Screen time" value={hm(screen)} note={`${stats.apps.length} app${stats.apps.length === 1 ? "" : "s"}`} />
+        <Tile icon="distance" label="Distance" value={miles(stats.distance_m)} note="from your route dots" href={range === "day" ? `/day?day=${dayKey}&show=commutes` : undefined} />
       </section>
 
       <div className="flex flex-col gap-8">
@@ -85,11 +88,48 @@ export default function StatsView({
   );
 }
 
-function Tile({ label, value, note, href }: { label: string; value: string; note: string; href?: string }) {
+const stroke = { stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+const TILE_ICONS = {
+  // A clock.
+  tracked: (
+    <>
+      <circle cx="12" cy="12" r="9" {...stroke} />
+      <path d="M12 7v5l3.5 2" {...stroke} />
+    </>
+  ),
+  // A clock face left open: time nothing's on.
+  unmarked: (
+    <>
+      <circle cx="12" cy="12" r="9" {...stroke} strokeDasharray="2.4 2.6" />
+      <path d="M12 8.5v.01M12 12v3.5" {...stroke} strokeWidth={2.2} />
+    </>
+  ),
+  // A phone.
+  screen: (
+    <>
+      <rect x="6.5" y="2.5" width="11" height="19" rx="2.6" {...stroke} />
+      <path d="M10.5 5.2h3M11 18.6h2" {...stroke} />
+    </>
+  ),
+  // A route between two pins.
+  distance: (
+    <>
+      <circle cx="6" cy="18" r="2.2" {...stroke} />
+      <circle cx="18" cy="6" r="2.2" {...stroke} />
+      <path d="M8 17c4 0 2-5 6-6s3.5-3 3.5-3" {...stroke} strokeDasharray="0.1 3" strokeWidth={2.2} />
+    </>
+  ),
+};
+
+function Tile({ label, value, note, href, icon }: { label: string; value: string; note: string; href?: string; icon: keyof typeof TILE_ICONS }) {
   const router = useRouter();
   const body = (
     <>
-      <p className="flex items-center justify-between gap-2 text-sm text-muted">
+      {/* Big and cut off at the corner, under the words. */}
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="pointer-events-none absolute -bottom-5 -right-4 size-28 text-ink/[0.07] transition-colors group-hover:text-ink/10">
+        {TILE_ICONS[icon]}
+      </svg>
+      <p className="relative flex items-center justify-between gap-2 text-sm text-muted">
         {label}
         {href && (
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="opacity-0 transition-opacity group-hover:opacity-100">
@@ -97,8 +137,8 @@ function Tile({ label, value, note, href }: { label: string; value: string; note
           </svg>
         )}
       </p>
-      <p className="num mt-1 font-display text-2xl font-semibold tracking-tight sm:text-3xl">{value}</p>
-      <p className="mt-0.5 text-xs text-muted">{note}</p>
+      <p className="num relative mt-1 font-display text-2xl font-semibold tracking-tight sm:text-3xl">{value}</p>
+      <p className="relative mt-0.5 text-xs text-muted">{note}</p>
     </>
   );
   return href ? (
@@ -109,12 +149,12 @@ function Tile({ label, value, note, href }: { label: string; value: string; note
         e.preventDefault();
         router.push(`${href}&at=${Date.now()}`);
       }}
-      className="group rounded-card bg-surface px-5 py-4 transition-colors hover:bg-line/70"
+      className="group relative overflow-hidden rounded-card bg-surface px-5 py-4 transition-colors hover:bg-line/70"
     >
       {body}
     </Link>
   ) : (
-    <div className="rounded-card bg-surface px-5 py-4">{body}</div>
+    <div className="relative overflow-hidden rounded-card bg-surface px-5 py-4">{body}</div>
   );
 }
 
@@ -289,6 +329,8 @@ function TimeSpent({
 
   const [q, setQ] = useState(initial);
   const [sort, setSort] = useState<Sort>("most");
+  const [sortMenu, setSortMenu] = useState(false);
+  const [listOpen, setListOpen] = useState(!!initial.trim());
   const [pins, setPins] = useState<string[]>(savedPins ?? []);
   const [problem, setProblem] = useState<string | null>(null);
   const [, start] = useTransition();
@@ -477,26 +519,69 @@ function TimeSpent({
   const offerPin = canPin && typed && !pinnedKeys.has(key(typed));
   const pinFor = (name: string) => (canPin ? { pinned: pinnedKeys.has(key(name)), onToggle: () => togglePin(name) } : undefined);
 
+  const sortLabel = SORTS.find((o) => o.id === sort)!.label;
   return (
-    <Card
-      title="Time spent"
-      aside={
-        <div role="radiogroup" aria-label="Sort by" className="flex rounded-control bg-surface p-0.5 text-xs">
-          {SORTS.map((o) => (
-            <button
-              key={o.id}
-              type="button"
-              role="radio"
-              aria-checked={sort === o.id}
-              onClick={() => setSort(o.id)}
-              className={`rounded-[9px] px-2.5 py-1 font-semibold transition-colors ${sort === o.id ? "bg-paper text-ink shadow-sm" : "text-muted hover:text-ink"}`}
-            >
-              {o.label}
-            </button>
-          ))}
+    <Card title="Time spent">
+      {problem && <p className="mb-2 text-xs text-danger">{problem}</p>}
+      {pinned.length > 0 && !query && pinnedRows()}
+      {slices.length > 0 ? (
+        <Ring slices={slices} total={pieTotal} tracked={tracked} elapsed={elapsed} range={range} />
+      ) : (
+        <p className="text-sm text-muted">{pinned.length ? "Nothing else tracked yet." : "Nothing tracked yet."}</p>
+      )}
+
+      {/* Every job, folded away to start (open when you came with a search), and how it's sorted. */}
+      <div className="mt-4 flex items-center gap-1 border-t border-line pt-3">
+        <button
+          type="button"
+          onClick={() => setListOpen((v) => !v)}
+          aria-expanded={listOpen}
+          className="flex items-center gap-1.5 rounded-control px-2 py-1.5 text-sm font-semibold text-muted transition-colors hover:bg-surface hover:text-ink"
+        >
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true" className={`transition-transform ${listOpen ? "rotate-90" : ""}`}>
+            <path d="M9 5l7 7-7 7" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          All jobs
+        </button>
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setSortMenu((v) => !v)}
+            aria-haspopup="menu"
+            aria-expanded={sortMenu}
+            aria-label={`Sort: ${sortLabel}`}
+            title={`Sort: ${sortLabel}`}
+            className="grid size-8 place-items-center rounded-control text-muted transition-colors hover:bg-surface hover:text-ink"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+          {sortMenu && (
+            <div role="menu" className="absolute left-0 top-full z-30 mt-1 w-32 rounded-card bg-paper p-1 text-sm shadow-xl shadow-ink/15 ring-1 ring-line">
+              {SORTS.map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={sort === o.id}
+                  onClick={() => {
+                    setSort(o.id);
+                    setSortMenu(false);
+                    setListOpen(true);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-control px-2.5 py-1.5 text-left transition-colors hover:bg-surface ${sort === o.id ? "font-semibold text-ink" : "text-muted"}`}
+                >
+                  {o.label}
+                  {sort === o.id && <span aria-hidden="true">✓</span>}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-      }
-    >
+      </div>
+      {listOpen && (
+        <div className="mt-3">
       <div className="relative mb-3">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted">
           <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2.2" />
@@ -540,7 +625,6 @@ function TimeSpent({
           </span>
         </button>
       )}
-      {problem && <p className="mb-2 text-xs text-danger">{problem}</p>}
       {query && (
         <p className="mb-2 text-sm">
           {one ? (
@@ -558,18 +642,7 @@ function TimeSpent({
           )}
         </p>
       )}
-      {!query && (pinned.length > 0 || slices.length > 0) ? (
-        <>
-          {pinned.length > 0 && pinnedRows()}
-          {slices.length > 0 ? (
-            <Pie slices={slices} total={pieTotal} sort={sort} pinFor={pinFor} tracked={tracked} elapsed={elapsed} range={range} />
-          ) : (
-            <p className="text-sm text-muted">Nothing else tracked yet.</p>
-          )}
-        </>
-      ) : found.length === 0 && !query ? (
-        <p className="text-sm text-muted">Nothing tracked yet.</p>
-      ) : (
+          {query ? (
         <ul>
           {pinned.map((a) => (
             <Row key={`pin-${a.name}`} color={a.color} label={a.name} seconds={a.seconds} max={max} pin={pinFor(a.name)} note={goalNote(a.seconds, metaOf(a.name)?.goal, metaOf(a.name)?.per)} />
@@ -610,6 +683,10 @@ function TimeSpent({
             ),
           )}
         </ul>
+          ) : (
+            <JobList slices={slices} total={pieTotal} sort={sort} pinFor={pinFor} />
+          )}
+        </div>
       )}
       {hidden.length > 0 && !query && (
         <p className="mt-3 text-xs text-muted">
@@ -627,6 +704,10 @@ function TimeSpent({
 function Apps({ apps, icons }: { apps: Stats["apps"]; icons?: Record<string, string | null> }) {
   const [all, setAll] = useState(false);
   const max = apps[0]?.seconds ?? 0;
+  // The bars in your route color (Account: the color your routes and buildings are drawn in).
+  // (White would vanish on the page: a soft grey then.)
+  const route = useRouteColor();
+  const bar = route === "white" ? "#c9b8a6" : paintOf(route).route;
   return (
     <Card title="Screen time by app">
       {apps.length === 0 ? (
@@ -644,7 +725,7 @@ function Apps({ apps, icons }: { apps: Stats["apps"]; icons?: Record<string, str
                   <span className="num text-muted">{hm(a.seconds)}</span>
                 </div>
                 <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface">
-                  <div className="h-full rounded-full bg-[#b9ab9b]" style={{ width: `${max > 0 ? Math.max(2, (a.seconds / max) * 100) : 0}%` }} />
+                  <div className="h-full rounded-full" style={{ background: bar, width: `${max > 0 ? Math.max(2, (a.seconds / max) * 100) : 0}%` }} />
                 </div>
               </div>
             </li>
@@ -685,13 +766,12 @@ const pctOf = (s: number, total: number) => {
   return p > 0 && p < 1 ? "<1%" : `${Math.round(p)}%`;
 };
 
-// A ring of everything tracked, each slice its share, with the list beside it. Pointing at a
-// slice or a row lights up both; a category or Other opens to show what's in it.
-function Pie({
+// The circle, front and center: each slice its share of what's tracked, its name floating
+// beside it (drifting a little), a faint line from the name to its slice. Pointing at a name or
+// a slice stops the drift and shows its share and time; a category or Other opens into its jobs.
+function Ring({
   slices,
   total,
-  sort,
-  pinFor,
   tracked,
   elapsed,
   range,
@@ -701,12 +781,238 @@ function Pie({
   range: Range;
   slices: Slice[];
   total: number;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [w, setW] = useState(0);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    setW(el.clientWidth);
+    const ro = new ResizeObserver(([e]) => setW(e.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const [lit, setLit] = useState<string | null>(null);
+  // A category (or Other) opened up: the circle is just its jobs, with a way back.
+  const [inside, setInside] = useState<string | null>(null);
+  const opened = inside ? slices.find((x) => x.key === inside) : undefined;
+  const shown: Slice[] = opened
+    ? opened.jobs!.map((j) => ({ key: `in:${j.from ?? ""}:${j.name}`, name: j.name, color: j.color, seconds: j.seconds, kind: "job" as const }))
+    : slices;
+  const sum = opened ? opened.seconds : total;
+
+  // The ring's size: big on a wide screen, smaller on a phone (room for the names either side).
+  const narrow = w < 560;
+  const Ro = narrow ? Math.max(50, Math.min(w * 0.17, 100)) : 150;
+  const thick = Ro * 0.34;
+  const R = Ro - thick / 2;
+  const reach = Ro + (narrow ? 18 : 38); // where the names sit, out from the ring
+  const S = narrow ? 32 : 28; // (on a phone a name can take two lines) // names at least this far apart, up and down
+
+  const gap = shown.length > 1 ? 0.012 : 0;
+  const fracs = shown.map((sl) => (sum > 0 ? sl.seconds / sum : 0));
+  const starts = fracs.map((_, i) => fracs.slice(0, i).reduce((t, f) => t + f, 0));
+  const mids = fracs.map((f, i) => starts[i] + f / 2);
+  const sideOf = (m: number) => (Math.sin(m * 2 * Math.PI) >= -0.001 ? 1 : -1);
+  const perSide = Math.max(shown.filter((_, i) => sideOf(mids[i]) > 0).length, shown.filter((_, i) => sideOf(mids[i]) < 0).length);
+  const H = Math.max(2 * reach + 20, perSide * S + 24);
+  const cx = w / 2;
+  const cy = H / 2;
+  const at = (f: number, r: number) => [cx + r * Math.sin(f * 2 * Math.PI), cy - r * Math.cos(f * 2 * Math.PI)] as const;
+  const arc = (a0: number, a1: number) => {
+    if (a1 - a0 >= 0.999) return `M ${cx} ${cy - R} A ${R} ${R} 0 1 1 ${cx - 0.01} ${cy - R}`;
+    const [x0, y0] = at(a0, R);
+    const [x1, y1] = at(a1, R);
+    return `M ${x0} ${y0} A ${R} ${R} 0 ${a1 - a0 > 0.5 ? 1 : 0} 1 ${x1} ${y1}`;
+  };
+
+  // Each name: beside its slice, pushed out to the side (not over the ring's top or bottom),
+  // then spread up and down so none overlap.
+  const labels = shown.map((sl, i) => {
+    const m = mids[i];
+    const side = sideOf(m);
+    const [ax, ay] = at(m, Ro + 2);
+    const [ex, ey] = at(m, Ro + 12);
+    const x = cx + side * Math.max(Math.abs(reach * Math.sin(m * 2 * Math.PI)), Ro * (narrow ? 0.7 : 0.62));
+    return { sl, side, ax, ay, ex, ey, x, y: cy - reach * Math.cos(m * 2 * Math.PI) };
+  });
+  for (const side of [1, -1]) {
+    const col = labels.filter((l) => l.side === side).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < col.length; i++) col[i].y = Math.max(col[i].y, col[i - 1].y + S);
+    if (col.length) col[col.length - 1].y = Math.min(col[col.length - 1].y, H - 12);
+    for (let i = col.length - 2; i >= 0; i--) col[i].y = Math.min(col[i].y, col[i + 1].y - S);
+    if (col.length && col[0].y < 12) {
+      col[0].y = 12;
+      for (let i = 1; i < col.length; i++) col[i].y = Math.max(col[i].y, col[i - 1].y + S);
+    }
+  }
+
+  // The drift: each name bobs on its own slow loop (and its line's end with it). Stops while
+  // anything's pointed at, and for anyone who'd rather things didn't move.
+  const nameEls = useRef<(HTMLElement | null)[]>([]);
+  const lineEls = useRef<(SVGPolylineElement | null)[]>([]);
+  const placed = useRef(labels);
+  const still = useRef(false);
+  useLayoutEffect(() => {
+    placed.current = labels;
+    still.current = lit !== null;
+  });
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let raf = 0;
+    const tick = (t: number) => {
+      raf = requestAnimationFrame(tick);
+      if (still.current) return;
+      placed.current.forEach((l, i) => {
+        const speed = 0.55 + ((i * 37) % 10) / 25;
+        const phase = i * 1.7;
+        const dy = 3.2 * Math.sin((t / 1000) * speed + phase);
+        const dx = 1.6 * Math.cos((t / 1000) * speed * 0.7 + phase);
+        const el = nameEls.current[i];
+        if (el) el.style.translate = `${dx}px ${dy}px`;
+        const ln = lineEls.current[i];
+        if (ln) ln.setAttribute("points", `${l.ax},${l.ay} ${l.ex},${l.ey} ${l.x - l.side * 4 + dx},${l.y + dy}`);
+      });
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  const litSl = lit ? shown.find((x) => x.key === lit) : undefined;
+  const pick = (sl: Slice) => {
+    if (sl.kind === "job") return setLit((k) => (k === sl.key ? null : sl.key)); // (a tap, on a phone)
+    setLit(null);
+    setInside(sl.key);
+  };
+
+  return (
+    <div ref={box} className="relative w-full select-none" style={{ height: w ? H : 320 }}>
+      {w > 0 && (
+        <>
+          <svg width={w} height={H} className="absolute inset-0 overflow-visible" role="img" aria-label="Share of tracked time">
+            {labels.map((l, i) => (
+              <polyline
+                key={`ln-${l.sl.key}`}
+                ref={(el) => {
+                  lineEls.current[i] = el;
+                }}
+                points={`${l.ax},${l.ay} ${l.ex},${l.ey} ${l.x - l.side * 4},${l.y}`}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={lit === l.sl.key ? 1.4 : 1}
+                className={`text-muted transition-opacity ${lit === l.sl.key ? "opacity-80" : lit ? "opacity-15" : "opacity-35"}`}
+              />
+            ))}
+            <circle cx={cx} cy={cy} r={R} fill="none" stroke="var(--surface)" strokeWidth={thick} />
+            {shown.map((sl, i) => {
+              const a0 = starts[i] + gap / 2;
+              const a1 = Math.max(starts[i] + fracs[i] - gap / 2, a0 + 0.002);
+              return (
+                <path
+                  key={sl.key}
+                  d={arc(a0, a1)}
+                  fill="none"
+                  stroke={sl.color}
+                  strokeWidth={lit === sl.key ? thick + 10 : thick}
+                  opacity={lit && lit !== sl.key ? 0.3 : 1}
+                  className="cursor-pointer transition-[opacity,stroke-width] duration-150"
+                  onPointerEnter={() => setLit(sl.key)}
+                  onPointerLeave={() => setLit(null)}
+                  onClick={() => pick(sl)}
+                >
+                  <title>{`${sl.name}: ${hm(sl.seconds)} (${pctOf(sl.seconds, sum)})`}</title>
+                </path>
+              );
+            })}
+          </svg>
+
+          {/* In the hole: what's pointed at, or what's opened, or tracked so far. */}
+          <div
+            className="pointer-events-none absolute flex flex-col items-center justify-center text-center"
+            style={{ left: cx - (R - thick / 2) * 0.86, top: cy - (R - thick / 2) * 0.86, width: (R - thick / 2) * 1.72, height: (R - thick / 2) * 1.72 }}
+          >
+            {litSl ? (
+              <>
+                <span className="line-clamp-2 break-words text-xs leading-tight text-muted">{litSl.name}</span>
+                <span className={`num mt-0.5 font-display font-semibold tracking-tight ${narrow ? "text-base" : "text-2xl"}`}>{hm(litSl.seconds)}</span>
+                <span className="num text-xs text-muted">{pctOf(litSl.seconds, sum)}</span>
+              </>
+            ) : opened ? (
+              <>
+                <span className="line-clamp-2 break-words text-xs leading-tight text-muted">{opened.name}</span>
+                <span className={`num mt-0.5 font-display font-semibold tracking-tight ${narrow ? "text-base" : "text-2xl"}`}>{hm(opened.seconds)}</span>
+                <button
+                  type="button"
+                  onClick={() => setInside(null)}
+                  className="pointer-events-auto mt-1 rounded-full px-2 py-0.5 text-xs font-semibold text-muted transition-colors hover:bg-surface hover:text-ink"
+                >
+                  ← Back
+                </button>
+              </>
+            ) : (
+              <>
+                {/* Tracked out of the time gone by: hours for a day or week, days for a month or year. */}
+                <span className={`num font-display font-semibold tracking-tight ${narrow ? "text-lg" : "text-4xl"}`}>
+                  {amount(tracked, range)}
+                  <span className={`font-medium text-muted ${narrow ? "text-xs" : "text-xl"}`}>/{amount(elapsed, range)}</span>
+                </span>
+                <span className={`text-muted ${narrow ? "text-[10px] leading-tight" : "text-xs"}`}>{range === "day" || range === "week" ? "hours tracked" : "days tracked"}</span>
+              </>
+            )}
+          </div>
+
+          {/* The names. */}
+          {labels.map((l, i) => {
+            const on = lit === l.sl.key;
+            const room = l.side > 0 ? w - l.x - 2 : l.x - 2;
+            return (
+              <button
+                key={`nm-${l.sl.key}`}
+                ref={(el) => {
+                  nameEls.current[i] = el;
+                }}
+                type="button"
+                onPointerEnter={() => setLit(l.sl.key)}
+                onPointerLeave={() => setLit(null)}
+                onFocus={() => setLit(l.sl.key)}
+                onBlur={() => setLit(null)}
+                onClick={() => pick(l.sl)}
+                aria-label={`${l.sl.name}: ${hm(l.sl.seconds)}, ${pctOf(l.sl.seconds, sum)}`}
+                className={`absolute z-10 flex -translate-y-1/2 items-center gap-1.5 rounded-full py-0.5 text-xs ${narrow ? "px-1 text-[11px] leading-tight" : "whitespace-nowrap px-2"} transition-[opacity,background-color,box-shadow] sm:text-sm ${
+                  l.side > 0 ? "" : "flex-row-reverse"
+                } ${on ? "z-20 bg-paper shadow-md ring-1 ring-line" : lit ? "opacity-40" : ""}`}
+                style={{ top: l.y, maxWidth: on ? undefined : room, ...(l.side > 0 ? { left: l.x } : { right: w - l.x }) }}
+              >
+                <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ background: l.sl.color }} />
+                <span className={`min-w-0 font-medium ${narrow ? `line-clamp-2 ${l.side > 0 ? "text-left" : "text-right"}` : "truncate"}`}>{l.sl.name}</span>
+                {on && (
+                  <span className="num shrink-0 text-muted">
+                    {pctOf(l.sl.seconds, sum)} · {hm(l.sl.seconds)}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </>
+      )}
+    </div>
+  );
+}
+
+// Every job, below the circle (folded away to start): in the order picked, a category or
+// Other opening to show what's in it.
+function JobList({
+  slices,
+  total,
+  sort,
+  pinFor,
+}: {
+  slices: Slice[];
+  total: number;
   sort: Sort;
   pinFor: (name: string) => { pinned: boolean; onToggle: () => void } | undefined;
 }) {
-  const [lit, setLit] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
-  const [all, setAll] = useState(false);
   const toggle = (k: string) =>
     setOpen((set) => {
       const next = new Set(set);
@@ -714,80 +1020,15 @@ function Pie({
       else next.add(k);
       return next;
     });
-
-  // The ring (always biggest first, clockwise from the top), a hair of gap between slices.
-  const R = 74;
-  const W = 34;
-  const C = 100;
-  const gap = slices.length > 1 ? 0.012 : 0;
-  const fracs = slices.map((sl) => (total > 0 ? sl.seconds / total : 0));
-  const starts = fracs.map((_, i) => fracs.slice(0, i).reduce((t, f) => t + f, 0));
-  const arcs = slices.map((sl, i) => {
-    const a0 = starts[i] + gap / 2;
-    const a1 = Math.max(starts[i] + fracs[i] - gap / 2, a0 + 0.002);
-    return { sl, a0, a1 };
-  });
-  const point = (f: number, r: number) => [C + r * Math.sin(f * 2 * Math.PI), C - r * Math.cos(f * 2 * Math.PI)];
-  const arc = (a0: number, a1: number, r: number) => {
-    if (a1 - a0 >= 0.999) return `M ${C} ${C - r} A ${r} ${r} 0 1 1 ${C - 0.01} ${C - r}`;
-    const [x0, y0] = point(a0, r);
-    const [x1, y1] = point(a1, r);
-    return `M ${x0} ${y0} A ${r} ${r} 0 ${a1 - a0 > 0.5 ? 1 : 0} 1 ${x1} ${y1}`;
-  };
-  const shown = lit ? slices.find((x) => x.key === lit) : undefined;
-
-  // The list: in the order picked up top (Other always last).
   const other = slices.find((x) => x.kind === "other");
   const listed = slices
     .filter((x) => x.kind !== "other")
     .sort((a, b) => (sort === "az" ? a.name.localeCompare(b.name) : sort === "least" ? a.seconds - b.seconds : b.seconds - a.seconds));
   if (other) listed.push(other);
+  const [all, setAll] = useState(false);
   const rows = all ? listed : listed.slice(0, LIST);
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 sm:grid-cols-[17rem_minmax(0,1fr)] sm:gap-10">
-      <div className="relative mx-auto aspect-square w-64 sm:sticky sm:top-6 sm:w-[17rem]">
-        <svg viewBox="0 0 200 200" className="size-full" role="img" aria-label="Share of tracked time">
-          <circle cx={C} cy={C} r={R} fill="none" stroke="var(--surface)" strokeWidth={W} />
-          {arcs.map(({ sl, a0, a1 }) => (
-            <path
-              key={sl.key}
-              d={arc(a0, a1, R)}
-              fill="none"
-              stroke={sl.color}
-              strokeWidth={lit === sl.key ? W + 8 : W}
-              strokeLinecap="butt"
-              opacity={lit && lit !== sl.key ? 0.3 : 1}
-              className="cursor-pointer transition-[opacity,stroke-width] duration-150"
-              onPointerEnter={() => setLit(sl.key)}
-              onPointerLeave={() => setLit(null)}
-              onClick={() => sl.kind !== "job" && toggle(sl.key)}
-            >
-              <title>{`${sl.name}: ${hm(sl.seconds)} (${pctOf(sl.seconds, total)})`}</title>
-            </path>
-          ))}
-        </svg>
-        {/* (Kept inside the hole: a long name wraps to two lines, then ends in "…".) */}
-        <div className="pointer-events-none absolute inset-y-0 left-1/2 flex w-[46%] -translate-x-1/2 flex-col items-center justify-center text-center">
-          {shown ? (
-            <>
-              <span className="line-clamp-2 break-words text-xs leading-tight text-muted">{shown.name}</span>
-              <span className="num mt-0.5 font-display text-xl font-semibold tracking-tight">{hm(shown.seconds)}</span>
-              <span className="num text-xs text-muted">{pctOf(shown.seconds, total)}</span>
-            </>
-          ) : (
-            <>
-              {/* Tracked out of the time gone by: hours for a day or week, days for a month or year. */}
-              <span className="num font-display text-2xl font-semibold tracking-tight">
-                {amount(tracked, range)}
-                <span className="text-base font-medium text-muted">/{amount(elapsed, range)}</span>
-              </span>
-              <span className="text-xs text-muted">{range === "day" || range === "week" ? "hours tracked" : "days tracked"}</span>
-            </>
-          )}
-        </div>
-      </div>
-
       <div className="min-w-0">
         <ul className="flex flex-col">
           {rows.map((sl) => {
@@ -811,8 +1052,8 @@ function Pie({
               </span>
             );
             return (
-              <li key={sl.key} onPointerEnter={() => setLit(sl.key)} onPointerLeave={() => setLit(null)} className="group">
-                <div className={`-mx-2 flex items-center rounded-control transition-colors ${lit === sl.key ? "bg-surface/80" : ""}`}>
+              <li key={sl.key} className="group">
+                <div className="-mx-2 flex items-center rounded-control transition-colors hover:bg-surface/80">
                   {opens ? (
                     <button type="button" onClick={() => toggle(sl.key)} aria-expanded={isOpen} className="min-w-0 flex-1 px-2 py-2 text-left">
                       {body}
@@ -861,6 +1102,5 @@ function Pie({
           </button>
         )}
       </div>
-    </div>
   );
 }
