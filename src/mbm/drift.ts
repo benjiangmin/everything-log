@@ -43,10 +43,10 @@ export function sideOf(p: Spot, road: [number, number][]): { side: 1 | -1; dist:
 
 // The stretches of seq (indexes, inclusive) to drop. seq's first and last are where the walk
 // really starts and ends (the stops' walls, or the first and last dot): never dropped.
-export function driftRuns(seq: DriftDot[], roads: [number, number][][]): [number, number][] {
+export function driftRuns(seq: DriftDot[], ways: [number, number][][], names?: (string | null)[]): [number, number][] {
   const runs: [number, number][] = [];
   if (seq.length < 3) return runs;
-  for (const road of roads) {
+  for (const road of names ? joinWays(ways, names) : ways) {
     const at = seq.map((p) => sideOf(p, road));
     const start = at.find((s) => s);
     const end = [...at].reverse().find((s) => s);
@@ -56,8 +56,11 @@ export function driftRuns(seq: DriftDot[], roads: [number, number][][]): [number
       if (at[i]?.side !== -home) continue;
       let j = i;
       while (j + 1 < seq.length - 1 && at[j + 1]?.side === -home) j++;
-      // (Back over: the spot after it is on this side again.)
-      const back = at[j + 1]?.side === home && at[i - 1]?.side === home;
+      // (Back over: the spot after it is on this side again, and the one before it was: past
+      // spots beside no part of the street, e.g. round a corner.)
+      const before = at.slice(0, i).reverse().find((s) => s);
+      const after = at.slice(j + 1).find((s) => s);
+      const back = before?.side === home && after?.side === home;
       const far = Math.max(...at.slice(i, j + 1).map((s) => s?.dist ?? 0));
       const t0 = seq[i - 1].t ?? seq[i].t;
       const t1 = seq[j + 1].t ?? seq[j].t;
@@ -73,6 +76,80 @@ export function driftRuns(seq: DriftDot[], roads: [number, number][][]): [number
     const last = out[out.length - 1];
     if (last && r[0] <= last[1] + 1) last[1] = Math.max(last[1], r[1]);
     else out.push([...r]);
+  }
+  return out;
+}
+
+// Your dots inside a building on the way (not the one you left or the one you went to), cutting
+// its corner: QQ's back to Ag Hall (Dec 4), four dots through the corner of the Genetics building
+// on the way to Henry Mall. (Only when the way round is hardly longer: draw.ts checks that, so a
+// real walk through a building, a long way round outside, stays.)
+export function indoorRuns(seq: DriftDot[], buildings: [number, number][][]): [number, number][] {
+  const runs: [number, number][] = [];
+  if (seq.length < 3) return runs;
+  const first = seq[0], last = seq[seq.length - 1];
+  const own = (o: [number, number][]) => near(o, first) || near(o, last);
+  const others = buildings.filter((o) => !own(o));
+  const inOne = seq.map((p) => others.findIndex((o) => inside(o, p)));
+  for (let i = 1; i < seq.length - 1; i++) {
+    if (inOne[i] < 0) continue;
+    let j = i;
+    while (j + 1 < seq.length - 1 && inOne[j + 1] === inOne[i]) j++;
+    if (inOne[i - 1] !== inOne[i] && inOne[j + 1] !== inOne[i]) runs.push([i, j]);
+    i = j;
+  }
+  return runs;
+}
+
+function inside(o: [number, number][], p: Spot) {
+  let c = false;
+  for (let i = 0, j = o.length - 1; i < o.length; j = i++) {
+    const [ya, xa] = o[i];
+    const [yb, xb] = o[j];
+    if (xa > p.lng !== xb > p.lng && p.lat < ((yb - ya) * (p.lng - xa)) / (xb - xa) + ya) c = !c;
+  }
+  return c;
+}
+// (In it, or within a few metres of its walls: the building you're leaving or going into.)
+function near(o: [number, number][], p: Spot) {
+  if (inside(o, p)) return true;
+  for (let i = 1; i < o.length; i++) {
+    const a = xy({ lat: o[i - 1][0], lng: o[i - 1][1] }, p);
+    const b = xy({ lat: o[i][0], lng: o[i][1] }, p);
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const l = dx * dx + dy * dy;
+    const u = l ? Math.max(0, Math.min(1, -(a.x * dx + a.y * dy) / l)) : 0;
+    if (Math.hypot(a.x + u * dx, a.y + u * dy) <= 5) return true;
+  }
+  return false;
+}
+
+// One street is often several ways on the map, end to end (Babcock Dr is four between Linden and
+// Observatory): joined back into one line, when they share an end and a name.
+export function joinWays(ways: [number, number][][], names: (string | null)[]): [number, number][][] {
+  const key = (p: [number, number]) => `${p[0].toFixed(6)},${p[1].toFixed(6)}`;
+  const left = ways.map((w, i) => ({ w: [...w], n: names[i] }));
+  const out: [number, number][][] = [];
+  while (left.length) {
+    const cur = left.shift()!;
+    let line = cur.w;
+    for (let grew = true; grew && cur.n; ) {
+      grew = false;
+      for (let k = 0; k < left.length; k++) {
+        const o = left[k];
+        if (o.n !== cur.n) continue;
+        const a = key(line[0]), b = key(line[line.length - 1]), c = key(o.w[0]), d = key(o.w[o.w.length - 1]);
+        if (b === c) line = [...line, ...o.w.slice(1)];
+        else if (b === d) line = [...line, ...[...o.w].reverse().slice(1)];
+        else if (a === d) line = [...o.w, ...line.slice(1)];
+        else if (a === c) line = [...[...o.w].reverse(), ...line.slice(1)];
+        else continue;
+        left.splice(k, 1);
+        grew = true;
+        break;
+      }
+    }
+    out.push(line);
   }
   return out;
 }

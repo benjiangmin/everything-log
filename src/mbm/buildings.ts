@@ -396,26 +396,27 @@ export async function buildingsIn(south: number, west: number, north: number, ea
 // The same area's buildings and streets (the ones cars use: not footpaths, parking aisles or
 // driveways), from one ask. For telling when your dots went over a street and back: drift.ts.
 const CAR_ROADS = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "service", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"]);
-export async function mapIn(south: number, west: number, north: number, east: number): Promise<{ buildings: Outline[]; roads: [number, number][][]; known: boolean }> {
+export async function mapIn(south: number, west: number, north: number, east: number): Promise<{ buildings: Outline[]; roads: [number, number][][]; roadNames: (string | null)[]; known: boolean }> {
   const r = (x: number) => Math.round(x * 2000) / 2000; // (~50 m grid, so nearby asks share)
   const box = [r(west) - 0.0005, r(south) - 0.0005, r(east) + 0.0005, r(north) + 0.0005].map((x) => x.toFixed(4));
-  const key = `mbm-map:v1:${box.join(",")}`;
+  const key = `mbm-map:v2:${box.join(",")}`;
   try {
     const kept = localStorage.getItem(key);
     if (kept) {
-      const k = JSON.parse(kept) as { at: number; o: [number, number][][]; r: [number, number][][] };
-      if (Date.now() - k.at < 30 * 86400_000) return { buildings: k.o, roads: k.r, known: true };
+      const k = JSON.parse(kept) as { at: number; o: [number, number][][]; r: [number, number][][]; rn: (string | null)[] };
+      if (Date.now() - k.at < 30 * 86400_000) return { buildings: k.o, roads: k.r, roadNames: k.rn ?? k.r.map(() => null), known: true };
     }
   } catch {}
   try {
     const res = await fetch(`https://api.openstreetmap.org/api/0.6/map.json?bbox=${box.join(",")}`, { signal: AbortSignal.timeout(15000), cache: "no-store" });
-    if (!res.ok) return { buildings: [], roads: [], known: false };
+    if (!res.ok) return { buildings: [], roads: [], roadNames: [], known: false };
     type E = { type: string; id: number; lat?: number; lon?: number; nodes?: number[]; tags?: Record<string, string> };
     const els = ((await res.json()) as { elements?: E[] }).elements ?? [];
     const nodes = new Map<number, [number, number]>();
     for (const e of els) if (e.type === "node" && e.lat != null && e.lon != null) nodes.set(e.id, [e.lat, e.lon]);
     const out: [number, number][][] = [];
     const roads: [number, number][][] = [];
+    const roadNames: (string | null)[] = [];
     const line = (e: E) => (e.nodes ?? []).map((n) => nodes.get(n)).filter((p): p is [number, number] => !!p).map(([a, b]) => [+a.toFixed(6), +b.toFixed(6)] as [number, number]);
     for (const e of els) {
       if (e.type !== "way" || !e.nodes) continue;
@@ -426,14 +427,17 @@ export async function mapIn(south: number, west: number, north: number, east: nu
         if (o.length >= 3) out.push(o);
       } else if (e.tags?.highway && CAR_ROADS.has(e.tags.highway) && !["parking_aisle", "driveway", "drive-through"].includes(e.tags.service ?? "")) {
         const l = line(e);
-        if (l.length >= 2) roads.push(l);
+        if (l.length >= 2) {
+          roads.push(l);
+          roadNames.push(e.tags.name ?? null);
+        }
       }
     }
     try {
-      localStorage.setItem(key, JSON.stringify({ at: Date.now(), o: out, r: roads }));
+      localStorage.setItem(key, JSON.stringify({ at: Date.now(), o: out, r: roads, rn: roadNames }));
     } catch {}
-    return { buildings: out, roads, known: true };
+    return { buildings: out, roads, roadNames, known: true };
   } catch {
-    return { buildings: [], roads: [], known: false };
+    return { buildings: [], roads: [], roadNames: [], known: false };
   }
 }
