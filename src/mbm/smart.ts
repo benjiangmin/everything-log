@@ -373,6 +373,7 @@ export type AiAt = { visit: string; place: string | null; picks: AiPick[]; start
 // Once the AI has answered for a stop, only what it rated shows: nothing else fills the list
 // (before, Home topped it up with your recent jobs, and "Shopping" showed up at home).
 export const SUGGEST_AT = 60;
+export const CAL_WHY = "On your calendar then"; // (a pick from your calendar, not the AI's)
 export const LIST_AT = 40;
 const START_AT = 85;
 const KEEP_AT = 25;
@@ -630,7 +631,25 @@ export async function aiAtStop(client: SupabaseClient, opts: { at: Date; tz: str
       }
     }
   }
-  return { visit: v.id, place: placeName, picks, started };
+  // (Not the AI's) What's on your calendar during this stop, by its own name, after the AI's
+  // picks: "Tim's recital", 7:30-8:30, at a stop 7:18-8:39 (the AI's new job has to be general,
+  // "Recital or Concert"; this is the one-off). Only an event that covers half the stop or more,
+  // or half of itself falls in it. Never started by itself.
+  const stopFrom = +new Date(v.arrived_at);
+  const stopTo = v.departed_at ? +new Date(v.departed_at) : +now;
+  const lower = new Map(all.map((a) => [a.name.trim().toLowerCase(), a]));
+  const fromCal: AiPick[] = [];
+  for (const e of (events.data ?? []) as { title: string; starts_at: string; ends_at: string }[]) {
+    const title = e.title.trim().replace(/\s+/g, " ").slice(0, 60);
+    if (!title) continue;
+    const es = +new Date(e.starts_at), ee = +new Date(e.ends_at);
+    const o = Math.min(stopTo, ee) - Math.max(stopFrom, es);
+    if (o <= 0 || (o < (stopTo - stopFrom) / 2 && o < (ee - es) / 2)) continue;
+    const mine = lower.get(title.toLowerCase());
+    if (picks.some((x) => x.name.trim().toLowerCase() === title.toLowerCase()) || fromCal.some((x) => x.name === (mine?.name ?? title))) continue;
+    fromCal.push({ activity_id: mine?.id ?? null, name: mine?.name ?? title, color: mine?.color ?? PALETTE[(all.length + fromCal.length + 3) % PALETTE.length], likelihood: Math.max(LIST_AT, Math.min(80, picks[0]?.likelihood ?? 70)), why: CAL_WHY, new: !mine });
+  }
+  return { visit: v.id, place: placeName, picks: [...picks, ...fromCal.slice(0, 2)], started };
 }
 
 // An entry the AI started, left alone, ends on its own (094): once it's run twice its usual length

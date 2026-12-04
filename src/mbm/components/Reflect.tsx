@@ -118,9 +118,11 @@ function Player({ day, today, title, name, prev, next }: { day: Day; today: bool
     const under = laid.placed.filter((p) => p.lane > 0);
     const out: Scene[] = [];
     for (const p of main) {
-      if (p.end - p.start < 2 * 60_000) continue;
       const a = nameOf(p.block.activity_id);
       const moving = isMoving(a?.name);
+      // (Under 2 minutes is skipped, but not a commute: two minutes over to Chipotle is still a
+      // way you went, and the map has its route to walk.)
+      if (p.end - p.start < (moving ? 20_000 : 2 * 60_000)) continue;
       const places = placesIn(p.start, p.end);
       out.push({
         start: p.start,
