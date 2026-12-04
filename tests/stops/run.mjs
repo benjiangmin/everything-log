@@ -27,8 +27,15 @@ const { db, fails } = await load({ quiet: true });
 if (fails.length) console.log(`(SQL files that didn't load: ${fails.join("; ")})`);
 
 let passed = 0, failed = 0; // prettier-ignore
+// "now-3h", "now+10m": times relative to when the test runs (for what looks at now(): jobs
+// starting and ending).
+const NOW = Date.now();
+const rel = (x) =>
+  typeof x === "string" && /^now([+-]\d+(\.\d+)?[hm])?$/.test(x)
+    ? new Date(NOW + (x.length > 3 ? Number(x.slice(3, -1)) * (x.endsWith("h") ? 3600e3 : 60e3) : 0)).toISOString()
+    : Array.isArray(x) ? x.map(rel) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, rel(v)])) : x;
 for (const f of files) {
-  for (const c of JSON.parse(fs.readFileSync(path.join(DIR, f), "utf8"))) {
+  for (const c of rel(JSON.parse(fs.readFileSync(path.join(DIR, f), "utf8")))) {
     if (only.length && !only.some((o) => c.name.toLowerCase().includes(o.toLowerCase()))) continue;
     const problems = [];
     try {
@@ -55,9 +62,33 @@ for (const f of files) {
             [v.arrived_at, v.departed_at, v.lat, v.lng, v.accuracy_m ?? 10, pl, v.lk_id, !!v.pinned, v.outline_of ? idOf(v.outline_of) : pl],
           );
         }
+        // Jobs (with their places by name), calendar events, and entries already there.
+        const jobs = {};
+        for (const j of c.jobs ?? []) {
+          const r = await tx.query(`insert into activities (name, places, start_mode, stop_at_event_end, stop_on_commute) values ($1, $2, $3, $4, $5) returning id`, [
+            j.name, j.places ? j.places.map(idOf) : null, j.start_mode ?? null, j.stop_at_event_end ?? null, j.stop_on_commute ?? null,
+          ]);
+          jobs[j.name] = r.rows[0].id;
+        }
+        for (const [i, e] of (c.events ?? []).entries())
+          await tx.query(`insert into calendar_events (id, title, starts_at, ends_at, all_day, location, lat, lng) values ($1, $2, $3, $4, false, $5, $6, $7)`, [
+            e.id ?? `test:${i}`, e.title, e.starts_at, e.ends_at, e.location ?? null, e.lat ?? null, e.lng ?? null,
+          ]);
+        for (const b of c.blocks ?? []) await tx.query(`insert into blocks (started_at, ended_at, activity_id, source) values ($1, $2, $3, $4)`, [b.started_at, b.ended_at ?? null, jobs[b.job], b.source ?? "manual"]);
         if (c.sync) {
           const stops = c.sync.stops.map((s) => ({ ...s, bldg: s.bldg?.startsWith("place:") ? `place:${idOf(s.bldg.slice(6))}` : s.bldg }));
           await tx.query(`select sync_locokit_visits($1, $2::jsonb)`, [c.sync.from, JSON.stringify(stops)]);
+        }
+        // Steps, in order ({now-8m} in one: that time; {place:<name>}: that place's id).
+        for (const sql of c.run ?? []) await tx.query(sql.replace(/\{(now[^}]*)\}/g, (_, t) => `'${rel(t)}'`).replace(/\{place:([^}]+)\}/g, (_, n) => `'${idOf(n)}'`));
+        if (c.expect_blocks) {
+          const got = (await tx.query(`select a.name, b.started_at, b.ended_at from blocks b join activities a on a.id = b.activity_id where b.source <> 'location' order by b.started_at`)).rows;
+          const show = (b) => `${b.name} ${new Date(b.started_at).toISOString().slice(11, 16)}–${b.ended_at ? new Date(b.ended_at).toISOString().slice(11, 16) : "now"}`;
+          const near2 = (a, b) => Math.abs(+new Date(a) - +new Date(b)) <= 90_000;
+          const ok =
+            got.length === c.expect_blocks.length &&
+            c.expect_blocks.every((e, i) => got[i].name === e.job && (!e.started_at || near2(got[i].started_at, e.started_at)) && (e.ended_at === undefined || (e.ended_at === "open" ? !got[i].ended_at : got[i].ended_at && near2(got[i].ended_at, e.ended_at))));
+          if (!ok) problems.push(`entries: ${got.map(show).join(", ") || "none"}; wanted ${c.expect_blocks.map((e) => `${e.job} ${e.started_at ? new Date(e.started_at).toISOString().slice(11, 16) : "?"}–${e.ended_at === "open" ? "now" : e.ended_at ? new Date(e.ended_at).toISOString().slice(11, 16) : "?"}`).join(", ")}`);
         }
         if (c.ask) {
           const sql = c.ask.sql.replace(/\{place:([^}]+)\}/g, (_, n) => `'${idOf(n)}'`);
