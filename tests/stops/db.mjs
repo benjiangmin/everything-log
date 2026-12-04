@@ -40,6 +40,8 @@ export async function load({ quiet = false } = {}) {
       fails.push(`${f}: ${String(e.message).split("\n")[0]}`);
     }
   }
+  // (From 126 on, each file says it's been run: mbm_sql_runs, so what's run can be checked.)
+  for (const f of files) if (Number(f.slice(0, 3)) >= 126 && !/insert into mbm_sql_runs/.test(fs.readFileSync(`${DIR}/${f}`, "utf8"))) fails.push(`${f}: doesn't record itself in mbm_sql_runs`);
   if (!quiet) console.log(fails.length ? fails.join("\n") : "all loaded");
   return { db, fails };
 }

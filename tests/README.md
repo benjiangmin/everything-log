@@ -17,7 +17,12 @@ mbm-fixtures/
 - `npm run test:routes`: each saved day drawn from scratch (`drawDayFresh` in `src/mbm/draw.ts`,
   what the map runs), compared with its baseline (how far each trip moved) and its checks.
   `--accept` takes the run as the new baseline, once you've looked at what moved.
-- `npm test`: both. Run before pushing a change to how stops or routes work.
+- `npm run test:speed`: how long the phone's send takes on each route-test day (sent twice:
+  everything, then only what's new). A change that makes it slow fails here, not on your phone.
+- `npm test`: all three. Run before pushing a change to how stops or routes work.
+
+New SQL files end with `insert into mbm_sql_runs (file) values ('NNN') on conflict (file) do update
+set ran_at = now();`, so the database says which have been run (the stop tests check for it).
 
 ## Adding a day
 

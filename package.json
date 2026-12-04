@@ -10,7 +10,8 @@
     "lint": "eslint",
     "test:routes": "tsx tests/routes/run.mts",
     "test:stops": "node tests/stops/run.mjs",
-    "test": "node tests/stops/run.mjs && tsx tests/routes/run.mts"
+    "test": "node tests/stops/run.mjs && node tests/stops/speed.mjs && tsx tests/routes/run.mts",
+    "test:speed": "node tests/stops/speed.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
