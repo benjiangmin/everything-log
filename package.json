@@ -7,7 +7,10 @@
     "dev:fresh": "node -e \"require('fs').rmSync('.next',{recursive:true,force:true})\" && next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:routes": "tsx tests/routes/run.ts",
+    "test:stops": "node tests/stops/run.mjs",
+    "test": "node tests/stops/run.mjs && tsx tests/routes/run.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -29,6 +32,7 @@
     "server-only": "^0.0.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
@@ -36,6 +40,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "^4",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   }
 }
