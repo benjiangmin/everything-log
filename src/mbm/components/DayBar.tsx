@@ -374,23 +374,16 @@ export default function DayBar({
   // Sandwiched: hovering it shows a ↓, and the two around it become one with it under them
   // (tuck_between, 052).
   const sandwich = new Map<string, Block>(); // middle's id → the entry before it
-  // Between two of the same job, with nothing but other entries in between, end to end (a
-  // minute's slack): Work, Coffee, Work; or Work, Commute, Getting subway, Commute, Work, where
-  // any of the three in the middle tucks them all under Work (the same as tuck_between picks: the
-  // nearest entry before that isn't a Commute, and the next one of its job after). Never under a
-  // Commute.
-  const isCommute = (b: Block) => b.source === "location" || byId.get(b.activity_id ?? "")?.name === "Commute";
+  // Right between two of the same job, end to end (a minute's slack each side): Work, Coffee,
+  // Work. Commutes count as a job too, so it goes a step at a time: Getting subway between two
+  // Commutes goes under one Commute; then that Commute, between two Works, under one Work (129).
   main.forEach((p, i) => {
-    if (!p.block.ended_at || !p.block.activity_id) return;
-    let j = i - 1;
-    while (j >= 0 && main[j + 1].start - main[j].end <= 60_000 && (isCommute(main[j].block) || main[j].block.activity_id === p.block.activity_id)) j--;
-    const b = main[j];
-    if (!b || main[j + 1].start - b.end > 60_000 || !b.block.ended_at || isCommute(b.block)) return;
+    const b = main[i - 1];
+    const a = main[i + 1];
+    if (!b || !a || !p.block.ended_at || !b.block.ended_at) return;
+    if (p.start - b.end > 60_000 || a.start - p.end > 60_000) return;
     const job = b.block.activity_id;
-    if (!job || job === p.block.activity_id) return;
-    let k = i + 1;
-    while (k < main.length && main[k].start - main[k - 1].end <= 60_000 && main[k].block.activity_id !== job) k++;
-    if (k >= main.length || main[k].start - main[k - 1].end > 60_000) return;
+    if (!job || job !== a.block.activity_id || job === p.block.activity_id) return;
     sandwich.set(p.block.id, b.block);
   });
   // Under a job (on a row below, all of it inside one entry above): hovering it shows a ↑ that
