@@ -76,6 +76,15 @@ export default function DayBar({
   // Just left the row under: the hover clears in half a second, unless you point at something
   // first (e.g. its ↑, past a small gap).
   const [leftRow, setLeftRow] = useState(false);
+  // Just left an entry under a job, heading up to its ↑ over the bar: the job it's under
+  // (which the pointer crosses on the way) doesn't take the bubble for a moment.
+  // (The entry you left; cleared with the hover, or once you reach its ↑.)
+  // (Kept in a ref: the job's pill is entered in the same moment the row is left, before a
+  // re-render.)
+  const crossing = useRef<string | null>(null);
+  const setCrossing = (id: string | null) => {
+    crossing.current = id;
+  };
   // What the bubble is about: an entry, or an untracked stretch.
   const [hover, setHoverState] = useState<{ start: number; end: number; block?: Block; phone?: PhoneUse; plan?: DayPlan } | null>(null);
   // (The latest onHover, so a re-render doesn't restart the half second.)
@@ -87,12 +96,18 @@ export default function DayBar({
     if (!leftRow) return;
     const t = setTimeout(() => {
       setLeftRow(false);
+      setCrossing(null);
       setHoverState(null);
       tellHover.current?.(null);
-    }, 500);
+    }, 700);
     return () => clearTimeout(t);
   }, [leftRow]);
+  function isCrossing(b?: Block) {
+    const id = crossing.current;
+    return id !== null && (!b || under.get(id)?.id === b.id);
+  }
   const setHover = (h: { start: number; end: number; block?: Block } | null) => {
+    if (isCrossing(h?.block)) return;
     // (Pointing at something new: a pending "clear" from leaving the row under mustn't wipe it.)
     if (h) setLeftRow(false);
     if (hover?.plan) onHoverPlan?.(null);
@@ -386,6 +401,9 @@ export default function DayBar({
     if (p.start - b.end > 60_000 || a.start - p.end > 60_000) return;
     const job = b.block.activity_id;
     if (!job || job !== a.block.activity_id || job === p.block.activity_id) return;
+    // (Under a Commute, only a stop on the way: half an hour at most. Not two hours of Work
+    // between the walk there and the walk home. 132.)
+    if (byId.get(job)?.name === "Commute" && p.end - p.start > 30 * 60_000) return;
     sandwich.set(p.block.id, b.block);
   });
   // Done once it's no longer between the two (it's under the joined one now), or it's gone.
@@ -430,7 +448,7 @@ export default function DayBar({
   // map lights up the one you were at then).
   const pointAt = (x: number, p: Placed) => {
     const el = barRef.current;
-    if (edge) return;
+    if (edge || isCrossing(p.block)) return;
     if (hover?.block?.id !== p.block.id) setHover(p); // (see pointGap)
     if (!onHover || !el) return;
     const r = el.getBoundingClientRect();
@@ -495,21 +513,34 @@ export default function DayBar({
     .filter((u) => u.end > u.start && u.end > from && u.start < to)
     .filter((u) => u.end - u.start >= 60_000 || (u.end - u.start) / (to - from) >= 0.003);
   // Middle of the part of it that's on screen.
-  const hoverMid = hover ? at((Math.max(hover.start, from) + Math.min(hover.end, to)) / 2) : 0;
+  // (The same for any entry: where its bubble's line, and its ↓ or ↑, go.)
+  const mid = (p: { start: number; end: number }) => at((Math.max(p.start, from) + Math.min(p.end, to)) / 2);
+  const hoverMid = hover ? mid(hover) : 0;
   // The bubble sits over the tail, sliding sideways near the ends so it stays on screen
   // (the tail is always inside it).
   const slide = Math.min(90, Math.max(10, hoverMid));
   // Over the map (slim) the bar is near the top of the screen, and the apps line is under the
   // bar: there the bubble goes below instead of above.
   // Either way, it goes to the other side if it wouldn't fit on screen (and the other side would).
-  const below = anchor
-    ? slim || !!hover?.phone
-      ? anchor.down >= 0 || anchor.down >= anchor.up
-      : anchor.up < 0 && anchor.down > anchor.up
-    : slim || !!hover?.phone;
+  // With a ↓ (just under the bar) it always goes up; with a ↑ (over the bar), always down: never
+  // over the button.
+  const tuckable = !!(onTuck && hover?.block && sandwich.has(hover.block.id));
+  const liftable = !!(onLift && hover?.block && under.has(hover.block.id));
+  // (No room above for one with a ↓, say just under the top bar with the map open: below after
+  // all, on a longer line that reaches past the ↓.)
+  const pastTuck = tuckable && !!anchor && anchor.up < 0 && anchor.down > anchor.up;
+  const below = liftable
+    ? true
+    : tuckable
+      ? pastTuck
+      : anchor
+        ? slim || !!hover?.phone
+          ? anchor.down >= 0 || anchor.down >= anchor.up
+          : anchor.up < 0 && anchor.down > anchor.up
+        : slim || !!hover?.phone;
   // Where the line meets what you're pointing at: right at its top edge (bubble above) or its
   // bottom edge (below), measured from the thing itself. (Keyboard focus: the bar's edge.)
-  const LINE = 40; // (the bubble's stalk: it sits a little way out from the bar)
+  const LINE = pastTuck ? 76 : 40; // (the bubble's stalk: it sits a little way out from the bar)
   const pos = anchor
     ? below
       ? { bubble: { top: anchor.bottom + LINE }, line: { top: anchor.bottom, height: LINE }, dot: { top: anchor.bottom } }
@@ -565,7 +596,7 @@ export default function DayBar({
         // Only something you can point at moves the bubble (an entry, untracked time, a plan, the
         // apps line): not the space around them, and not the ↓/↑, so it stays put.
         const t = e.target as HTMLElement;
-        if (t.closest("[data-tuck]")) return;
+        if (t.closest("[data-tuck]") || isCrossing()) return;
         const el = t.closest<HTMLElement>("button, [data-anchor]");
         if (!el) return;
         anchorEl.current = el;
@@ -703,11 +734,46 @@ export default function DayBar({
           );
         });
       })()}
+      {onLift && !edge && (
+        <div className="relative h-0">
+          {/* The ↑ for an entry under a job you're pointing at: over the bar, above it and the job
+              it's under (the bubble drops down, out of its way). */}
+          {side.map((p) => {
+            const w = hover?.block?.id === p.block.id ? under.get(p.block.id) : undefined;
+            if (!w) return null;
+            const outer = nameOf(w)?.name ?? "the one above";
+            return (
+              <button
+                key={`lift-${p.block.id}`}
+                type="button"
+                data-tuck
+                onMouseEnter={() => {
+                  setCrossing(null);
+                  setLeftRow(false);
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setEdgeError(null);
+                  void onLift(p.block).then((problem) => problem && setEdgeError(problem));
+                }}
+                aria-label={`Bring ${nameOf(p.block)?.name ?? "this"} back up, and split ${outer} around it`}
+                className="absolute bottom-1 z-40 grid size-6 -translate-x-1/2 place-items-center rounded-full bg-paper text-ink shadow-md ring-1 ring-ink/20 transition-transform hover:scale-110"
+                style={{ left: `calc(3px + (100% - 6px) * ${mid(p) / 100})` }}
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M12 19V6M6 12l6-6 6 6" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div
         ref={barRef}
         className={`relative overflow-hidden rounded-control bg-paper ring-1 ring-line ${zoomed ? "cursor-grab touch-pan-y active:cursor-grabbing" : ""}`}
         style={{ height, transition: "height 250ms cubic-bezier(0.22,1,0.36,1)" }}
-        onMouseLeave={() => setHover(null)}
+        // (Its ↓ is just under the bar, past a small gap: the bubble waits a moment for you.)
+        onMouseLeave={() => (isCrossing() ? undefined : hover?.block && sandwich.has(hover.block.id) ? setLeftRow(true) : setHover(null))}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -790,48 +856,8 @@ export default function DayBar({
             </span>
           );
         })}
+        {/* eslint-disable-next-line react-hooks/refs -- (the crossing ref is read only in its pointer handlers) */}
         {main.map((p) => entry(p, { ...pill(p.start, p.end), top: 0, bottom: 0 }, "rounded-[9px]", resizable))}
-        {/* The ↓ on a sandwiched entry you're pointing at: under the job either side of it. */}
-        {onTuck &&
-          !edge &&
-          main.map((p) => {
-            const busy = tuck?.id === p.block.id;
-            const around = hover?.block?.id === p.block.id || busy ? sandwich.get(p.block.id) : undefined;
-            if (!around) return null;
-            const outer = nameOf(around)?.name ?? "the one around it";
-            return (
-              <button
-                key={`tuck-${p.block.id}`}
-                type="button"
-                disabled={tuck !== null}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setEdgeError(null);
-                  setTucking({ id: p.block.id, text: `Putting ${nameOf(p.block)?.name ?? "it"} under ${outer}…` });
-                  void onTuck(p.block).then((problem) => {
-                    if (problem) {
-                      setTucking(null);
-                      setEdgeError(problem);
-                    }
-                  });
-                  // (If the day never comes back changed, don't spin forever.)
-                  window.setTimeout(() => setTucking((t) => (t?.id === p.block.id ? null : t)), 10_000);
-                }}
-                aria-label={`Put ${nameOf(p.block)?.name ?? "this"} under ${outer}, and join the two ${outer} entries`}
-                data-tuck
-                className="absolute bottom-1 z-30 grid size-6 -translate-x-1/2 place-items-center rounded-full bg-paper text-ink shadow-md ring-1 ring-ink/20 transition-transform hover:scale-110"
-                style={{ left: `${at((p.start + p.end) / 2)}%` }}
-              >
-                {busy ? (
-                  <span aria-hidden="true" className="size-3.5 animate-spin rounded-full border-2 border-ink/25 border-t-ink motion-reduce:animate-none" />
-                ) : (
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <path d="M12 5v13M6 12l6 6 6-6" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                )}
-              </button>
-            );
-          })}
         {/* While dragging an edge: a line where it'll go. */}
         {edge && <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 z-30 w-0.5 -translate-x-1/2 bg-ink" style={{ left: `${at(edge.at)}%` }} />}
         {/* Faint lines at the time marks. */}
@@ -880,6 +906,52 @@ export default function DayBar({
         </div>
       </div>
 
+      {onTuck && !edge && (
+        <div className="relative z-40 h-0">
+          {/* The ↓ on a sandwiched entry you're pointing at: under the job either side of it. Just
+              under the bar, in line with the bubble's line (the bubble goes up, out of its way). */}
+          {main.map((p) => {
+            const busy = tuck?.id === p.block.id;
+            const around = hover?.block?.id === p.block.id || busy ? sandwich.get(p.block.id) : undefined;
+            if (!around) return null;
+            const outer = nameOf(around)?.name ?? "the one around it";
+            return (
+              <button
+                key={`tuck-${p.block.id}`}
+                type="button"
+                disabled={tuck !== null}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setEdgeError(null);
+                  setTucking({ id: p.block.id, text: `Putting ${nameOf(p.block)?.name ?? "it"} under ${outer}…` });
+                  void onTuck(p.block).then((problem) => {
+                    if (problem) {
+                      setTucking(null);
+                      setEdgeError(problem);
+                    }
+                  });
+                  // (If the day never comes back changed, don't spin forever.)
+                  window.setTimeout(() => setTucking((t) => (t?.id === p.block.id ? null : t)), 10_000);
+                }}
+                aria-label={`Put ${nameOf(p.block)?.name ?? "this"} under ${outer}, and join the two ${outer} entries`}
+                data-tuck
+                onMouseEnter={() => setLeftRow(false)}
+                className="absolute top-1 z-40 grid size-6 -translate-x-1/2 place-items-center rounded-full bg-paper text-ink shadow-md ring-1 ring-ink/20 transition-transform hover:scale-110"
+                style={{ left: `calc(3px + (100% - 6px) * ${mid(p) / 100})` }}
+              >
+                {busy ? (
+                  <span aria-hidden="true" className="size-3.5 animate-spin rounded-full border-2 border-ink/25 border-t-ink motion-reduce:animate-none" />
+                ) : (
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M12 5v13M6 12l6 6 6-6" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {tuck && (
         <p className="mt-1 text-xs opacity-70" role="status">
           {tuck.text}
@@ -893,42 +965,14 @@ export default function DayBar({
           className="relative mt-1 overflow-hidden"
           style={{ height: sideRows * 10 - 2 }}
           onMouseEnter={() => setLeftRow(false)}
-          onMouseLeave={() => setLeftRow(true)} // (not at once: its ↑ is just below, past a small gap)
+          onMouseLeave={() => {
+            // (Not at once: its ↑ is over the bar, up across the job it's under.)
+            if (hover?.block && under.has(hover.block.id)) setCrossing(hover.block.id);
+            setLeftRow(true);
+          }}
         >
+          {/* eslint-disable-next-line react-hooks/refs -- (the crossing ref is read only in its pointer handlers) */}
           {side.map((p) => entry(p, { ...pill(p.start, p.end), top: (p.lane - 1) * 10, height: 8 }, "rounded-full"))}
-        </div>
-      )}
-      {sideRows > 0 && (
-        <div className="relative h-0">
-        {/* The ↑ for an entry under a job you're pointing at: just below it (the row is too thin to
-            hold it, and above it is the job, which would take the pointer first). */}
-        {onLift &&
-          !edge &&
-          side.map((p) => {
-            const w = hover?.block?.id === p.block.id ? under.get(p.block.id) : undefined;
-            if (!w) return null;
-            const outer = nameOf(w)?.name ?? "the one above";
-            return (
-              <button
-                key={`lift-${p.block.id}`}
-                type="button"
-                data-tuck
-                onMouseEnter={() => setLeftRow(false)}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setEdgeError(null);
-                  void onLift(p.block).then((problem) => problem && setEdgeError(problem));
-                }}
-                aria-label={`Bring ${nameOf(p.block)?.name ?? "this"} back up, and split ${outer} around it`}
-                className="absolute top-0.5 z-30 grid size-6 -translate-x-1/2 place-items-center rounded-full bg-paper text-ink shadow-md ring-1 ring-ink/20 transition-transform hover:scale-110"
-                style={{ left: `${at((p.start + p.end) / 2)}%` }}
-              >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path d="M12 19V6M6 12l6-6 6 6" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </button>
-            );
-          })}
         </div>
       )}
 
