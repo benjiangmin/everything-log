@@ -4,14 +4,16 @@
 // Day page: window.__mbmCapture() in the browser's console, which downloads it. Only you have it:
 // it's where you went that day.
 import { drawDayFresh, type DayInput } from "./draw";
+import { forgetBetween, knownBetween } from "./buildings";
 
-export type Fixture = Omit<DayInput, "now"> & { day: string; tz: string; capturedAt: number; net: Record<string, { status: number; body: unknown }>; engine: string };
+export type Fixture = Omit<DayInput, "now"> & { day: string; tz: string; capturedAt: number; net: Record<string, { status: number; body: unknown }>; between: [string, boolean][]; engine: string };
 
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 
 export async function captureDay(d: Omit<DayInput, "now"> & { day: string; tz: string; engine: string }): Promise<Fixture> {
   const net: Fixture["net"] = {};
   const now = Date.now();
+  forgetBetween();
   // Every answer from the map's servers while it draws (the same key the tests look them up by).
   const realFetch = window.fetch;
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -44,7 +46,7 @@ export async function captureDay(d: Omit<DayInput, "now"> & { day: string; tz: s
     Storage.prototype.getItem = getItem;
     Storage.prototype.setItem = setItem;
   }
-  return { day: d.day, tz: d.tz, engine: d.engine, capturedAt: now, visits: d.visits, points: d.points, blocks: d.blocks, cells: d.cells, net };
+  return { day: d.day, tz: d.tz, engine: d.engine, capturedAt: now, visits: d.visits, points: d.points, blocks: d.blocks, cells: d.cells, net, between: knownBetween() };
 }
 
 export function download(name: string, data: unknown) {

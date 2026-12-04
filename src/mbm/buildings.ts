@@ -207,6 +207,11 @@ export function closestOnOutline(o: Outline, lat: number, lng: number): [number,
 // couldn't ask right now.)
 // (Answers kept for this visit: asking the same two spots again is instant.)
 const between = new Map<string, boolean>();
+// (A day saved as a route test starts from nothing, and keeps what was found: the Overpass
+// mirrors are slow and often busy, so the tests use the answers it got then. capture.ts.)
+export const forgetBetween = () => between.clear();
+export const knownBetween = () => [...between.entries()];
+export const seedBetween = (known: [string, boolean][]) => known.forEach(([k, v]) => between.set(k, v));
 
 export async function nothingBetween(a: [number, number], b: [number, number]): Promise<boolean | undefined> {
   const f = (s: [number, number]) => `${s[0].toFixed(6)},${s[1].toFixed(6)}`;

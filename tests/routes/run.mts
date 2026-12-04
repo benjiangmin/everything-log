@@ -52,6 +52,7 @@ const realTimeout = globalThis.setTimeout;
 (globalThis as { setTimeout: unknown }).setTimeout = (f: () => void) => realTimeout(f, 0);
 
 const { drawDayFresh } = await import("@/mbm/draw");
+const { forgetBetween, seedBetween } = await import("@/mbm/buildings");
 
 type Check = { day: string; at: string; kind: "passes" | "avoids"; spot: [number, number]; within: number; note: string };
 type Fixture = {
@@ -63,12 +64,15 @@ type Fixture = {
   blocks: { started_at: string; ended_at: string | null; source: string }[];
   cells: import("@/mbm/draw").DayInput["cells"];
   net: Net;
+  between?: [string, boolean][];
 };
 type Drawn = Record<string, { start: string; end: string; pieces: { missing: boolean; path: [number, number][] }[] }>;
 
 async function drawDay(f: Fixture): Promise<Drawn> {
   net = f.net ?? {};
   store = {};
+  forgetBetween();
+  seedBetween(f.between ?? []);
   const out: Drawn = {};
   for (const t of await drawDayFresh({ visits: f.visits, points: f.points, blocks: f.blocks, cells: f.cells, now: f.capturedAt }))
     out[t.key] = {
