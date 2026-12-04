@@ -125,7 +125,10 @@ export default function DayMap({
         >
           <div className="absolute inset-0">
             {day.pointsLoading ? (
-              <div className="size-full animate-pulse bg-surface" />
+              <div className="relative size-full animate-pulse bg-surface">
+                {/* (The dots are still coming: the routes can't be worked out yet either.) */}
+                <p className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-paper/95 px-3 py-1 text-xs text-muted shadow ring-1 ring-line">Commutes loading…</p>
+              </div>
             ) : (
               <Inner
                 visits={day.visits}

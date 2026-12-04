@@ -615,8 +615,8 @@ function DayMapAll({
         </p>
       )}
       {routesLoading && (
-        <p className="pointer-events-none absolute left-1/2 z-20 -translate-x-1/2 animate-pulse rounded-full bg-paper/95 px-3 py-1 text-xs text-muted shadow ring-1 ring-line" style={{ top: topCover + 12 }}>
-          Commutes loading…
+        <p className="pointer-events-none absolute left-1/2 z-30 -translate-x-1/2 animate-pulse rounded-full bg-paper/95 px-3 py-1 text-xs text-muted shadow ring-1 ring-line" style={{ top: topCover + 12 }}>
+          Commutes loading… {shownTrips.length} of {trips.length}
         </p>
       )}
       {moveNote && !movePending && (
