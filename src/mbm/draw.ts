@@ -740,7 +740,7 @@ export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ 
   }
   if (path) {
     // (the short hop, above)
-  } else if (fit) path = [a, ...alongside(fit.line.slice(1, -1), p.dots!), b];
+  } else if (fit) path = [a, ...alongside(fit.line.slice(1, -1), splitLegs(p.dots!).flatMap((l) => (l.mode === "walk" ? l.dots : []))), b];
   else if (!p.missing) {
     // Only the dots you recorded are snapped, not the stops at either end: snapping to a stop's
     // pin would route you to whatever door the map knows (the library's west entrance) instead
@@ -758,13 +758,19 @@ export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ 
     // streets between the dots either side. drift.ts.)
     const chunks: ({ dots: Dot[] } | { fill: Spot[] })[] = (await driftChunks(p, a, b)) ?? [{ dots: p.dots ?? [] }];
     const drawn: Spot[][] = [];
+    // (The dots you walked, for "which side of the street" below: not a bus's or a car's. Those
+    // are on the road, and moving a ride over to the side its dots were on drew a divot off
+    // Linden Dr along a lane beside it; Dec 4, the bus home from Steenbock.)
+    const walked: Dot[] = [];
     for (let ci = 0; ci < chunks.length; ci++) {
       const c = chunks[ci];
       if ("fill" in c) {
         drawn.push(c.fill);
         continue;
       }
-      const legs = splitLegs(c.dots).map((l) =>
+      const split = splitLegs(c.dots);
+      for (const l of split) if (l.mode === "walk") walked.push(...l.dots);
+      const legs = split.map((l) =>
         center && l.mode === "walk" ? { ...l, dots: center.center(l.dots), known: center.known(l.dots) } : { ...l, known: 0 },
       );
       const lines = await Promise.all(
@@ -817,7 +823,7 @@ export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ 
       const first = head.length ? head[head.length - 1] : null;
       const lead = first && metres(first, body[0]) > 15 ? await joinTo(first, body[0]) : [];
       const tail = p.ends?.to ? await joinTo(body[body.length - 1], b) : [];
-      path = tidyEnds(arriveOnce(despike([...head, ...lead, ...alongside(body, p.dots ?? []), ...tail, ...(p.ends?.to ? [b] : [])], sure)), sure);
+      path = tidyEnds(arriveOnce(despike([...head, ...lead, ...alongside(body, walked), ...tail, ...(p.ends?.to ? [b] : [])], sure)), sure);
     }
     if (thin) {
       // (Too few dots to check a trusted route against: still the best guess, dashed.)
