@@ -1,0 +1,153 @@
+// The route tests: every saved day (a fixture) drawn from scratch, the way the website draws a day
+// it hasn't drawn before, all offline: the route server's, Google's and the map's answers come
+// from the fixture's own saved copies (net). Then compared with the last accepted drawing (the
+// baseline: how far each trip's line moved, in metres) and checked against what you said really
+// happened (checks.json: "went past here", "never here").
+//
+//   npx tsx tests/routes/run.ts             run them all, show what changed and any failed checks
+//   npx tsx tests/routes/run.ts --accept    take this run as the new baseline
+//   npx tsx tests/routes/run.ts 2026-12-03  just that day
+//
+// The fixtures are your own days (where you went), so they're never in this repository: they're
+// in a folder of their own (MBM_FIXTURES, default ../mbm-fixtures/routes). A fixture missing some
+// answers lists them in _wanted.json there (fetched once from a real browser: capture.js).
+import fs from "fs";
+import path from "path";
+import crypto from "crypto";
+
+const DIR = process.env.MBM_FIXTURES ? path.join(process.env.MBM_FIXTURES, "routes") : path.resolve("../mbm-fixtures/routes");
+const args = process.argv.slice(2);
+const accept = args.includes("--accept");
+const only = args.filter((a) => !a.startsWith("--"));
+
+type Net = Record<string, { status: number; body: unknown }>;
+let net: Net = {};
+const wanted: Record<string, { url: string; method: string; body?: string }> = {};
+
+// Asking the network: the saved answer, or (none saved) a 503, noted as wanted. The website treats
+// a 503 as "the server's busy", so a missing answer shows up as a wanted one, not a wrong line.
+export const netKey = (url: string, body?: string) => crypto.createHash("sha1").update(`${url}\n${body ?? ""}`).digest("hex");
+(globalThis as { fetch: unknown }).fetch = async (input: string | URL, init?: { method?: string; body?: string }) => {
+  const url = String(input);
+  const body = typeof init?.body === "string" ? init.body : undefined;
+  const k = netKey(url, body);
+  const a = net[k];
+  if (!a) wanted[k] = { url, method: init?.method ?? "GET", ...(body ? { body } : {}) };
+  const status = a?.status ?? 503;
+  return { ok: status >= 200 && status < 300, status, json: async () => a?.body ?? {}, text: async () => JSON.stringify(a?.body ?? {}) };
+};
+// (Each fixture starts with an empty browser: nothing kept from before.)
+let store: Record<string, string> = {};
+(globalThis as { localStorage: unknown }).localStorage = {
+  getItem: (k: string) => (k in store ? store[k] : null),
+  setItem: (k: string, v: string) => void (store[k] = String(v)),
+  removeItem: (k: string) => void delete store[k],
+  key: (i: number) => Object.keys(store)[i] ?? null,
+  get length() {
+    return Object.keys(store).length;
+  },
+};
+// (No waiting between asks: the website spaces them out for the route server's sake.)
+const realTimeout = globalThis.setTimeout;
+(globalThis as { setTimeout: unknown }).setTimeout = (f: () => void) => realTimeout(f, 0);
+
+const { drawDayFresh } = await import("@/mbm/draw");
+
+type Check = { day: string; at: string; kind: "passes" | "avoids"; spot: [number, number]; within: number; note: string };
+type Fixture = {
+  day: string;
+  tz: string;
+  capturedAt: number;
+  visits: import("@/mbm/data").Visit[];
+  points: import("@/mbm/data").RoutePoint[];
+  blocks: { started_at: string; ended_at: string | null; source: string }[];
+  cells: import("@/mbm/draw").DayInput["cells"];
+  net: Net;
+};
+type Drawn = Record<string, { start: string; end: string; pieces: { missing: boolean; path: [number, number][] }[] }>;
+
+async function drawDay(f: Fixture): Promise<Drawn> {
+  net = f.net ?? {};
+  store = {};
+  const out: Drawn = {};
+  for (const t of await drawDayFresh({ visits: f.visits, points: f.points, blocks: f.blocks, cells: f.cells, now: f.capturedAt }))
+    out[t.key] = {
+      start: new Date(t.start).toISOString(),
+      end: new Date(t.end).toISOString(),
+      pieces: t.pieces.map((p) => ({ missing: !!p.missing, path: p.path.map((s) => [+s.lat.toFixed(6), +s.lng.toFixed(6)] as [number, number]) })),
+    };
+  return out;
+}
+
+// Metres, and how far a spot is from a line.
+const m = (a: [number, number], b: [number, number]) => Math.hypot((a[0] - b[0]) * 110540, (a[1] - b[1]) * 111320 * Math.cos((a[0] * Math.PI) / 180));
+function fromLine(p: [number, number], line: [number, number][]): number {
+  if (line.length === 1) return m(p, line[0]);
+  let best = Infinity;
+  const k = Math.cos((p[0] * Math.PI) / 180);
+  for (let i = 1; i < line.length; i++) {
+    const [ay, ax] = [(line[i - 1][0] - p[0]) * 110540, (line[i - 1][1] - p[1]) * 111320 * k];
+    const [by, bx] = [(line[i][0] - p[0]) * 110540, (line[i][1] - p[1]) * 111320 * k];
+    const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
+    const u = l ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l)) : 0;
+    best = Math.min(best, Math.hypot(ax + u * dx, ay + u * dy));
+  }
+  return best;
+}
+// How far apart two drawings of a trip are: the furthest any point of one is from the other.
+const whole = (t: Drawn[string]) => t.pieces.flatMap((p) => p.path);
+function apart(a: Drawn[string], b: Drawn[string]): number {
+  const A = whole(a), B = whole(b);
+  if (!A.length || !B.length) return A.length || B.length ? Infinity : 0;
+  return Math.max(...A.map((p) => fromLine(p, B)), ...B.map((p) => fromLine(p, A)));
+}
+const clockOf = (iso: string, tz: string) => new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+
+const files = fs.existsSync(DIR) ? fs.readdirSync(DIR).filter((x) => /^\d{4}-\d\d-\d\d\.json$/.test(x)) : [];
+if (!files.length) {
+  console.log(`No fixtures in ${DIR}.`);
+  process.exit(0);
+}
+const checks: Check[] = fs.existsSync(path.join(DIR, "checks.json")) ? JSON.parse(fs.readFileSync(path.join(DIR, "checks.json"), "utf8")) : [];
+fs.mkdirSync(path.join(DIR, "_baseline"), { recursive: true });
+let changed = 0, failed = 0, trips = 0; // prettier-ignore
+for (const file of files.sort()) {
+  const day = file.slice(0, 10);
+  if (only.length && !only.includes(day)) continue;
+  const f = JSON.parse(fs.readFileSync(path.join(DIR, file), "utf8")) as Fixture;
+  const wantedBefore = Object.keys(wanted).length;
+  const drawn = await drawDay(f);
+  const basePath = path.join(DIR, "_baseline", file);
+  const base: Drawn | null = fs.existsSync(basePath) ? JSON.parse(fs.readFileSync(basePath, "utf8")) : null;
+  const lines: string[] = [];
+  for (const [k, t] of Object.entries(drawn)) {
+    trips++;
+    const when = `${clockOf(t.start, f.tz)}–${clockOf(t.end, f.tz)}`;
+    const b = base?.[k];
+    if (base && !b) lines.push(`  new trip ${when}`);
+    else if (b) {
+      const d = apart(t, b);
+      if (d > 3) {
+        changed++;
+        lines.push(`  ${when}: moved up to ${Number.isFinite(d) ? Math.round(d) + " m" : "all of it"}`);
+      }
+    }
+  }
+  if (base) for (const k of Object.keys(base)) if (!drawn[k]) lines.push(`  trip gone: ${clockOf(base[k].start, f.tz)}–${clockOf(base[k].end, f.tz)}`);
+  // What you said really happened.
+  for (const c of checks.filter((x) => x.day === day)) {
+    const t = Object.values(drawn).find((x) => +new Date(x.start) <= +new Date(c.at) && +new Date(x.end) >= +new Date(c.at));
+    const d = t ? fromLine(c.spot, whole(t)) : Infinity;
+    const ok = c.kind === "passes" ? d <= c.within : d > c.within;
+    if (!ok) {
+      failed++;
+      lines.push(`  FAILED (${clockOf(c.at, f.tz)}): ${c.note} (${c.kind === "passes" ? `${Math.round(d)} m away, wants ${c.within}` : `comes within ${Math.round(d)} m`})`);
+    }
+  }
+  const want = Object.keys(wanted).length - wantedBefore;
+  console.log(`${day}: ${Object.keys(drawn).length} trips${want ? `, ${want} answers missing` : ""}${lines.length ? "\n" + lines.join("\n") : ""}`);
+  if (accept) fs.writeFileSync(basePath, JSON.stringify(drawn));
+}
+fs.writeFileSync(path.join(DIR, "_wanted.json"), JSON.stringify(wanted));
+console.log(`\n${trips} trips: ${changed} moved, ${failed} checks failed${Object.keys(wanted).length ? `, ${Object.keys(wanted).length} answers missing (see _wanted.json)` : ""}${accept ? " (accepted as the baseline)" : ""}`);
+process.exit(failed ? 1 : 0);

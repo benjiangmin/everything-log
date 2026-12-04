@@ -3,14 +3,14 @@
 // tests). Nothing here touches the page. The network (the route server, Google's directions, the
 // map's streets) goes through fetch, so a test can answer from saved copies.
 import { dotWorth, worthOf } from "@/mbm/dotworth";
-import { closestOnOutline, contains, nothingBetween, type Streets } from "@/mbm/buildings";
+import { closestOnOutline, contains, entrancesOf, nothingBetween, streetsAround, type Streets } from "@/mbm/buildings";
 import { alongside } from "@/mbm/alongside";
 import { fitsTrusted } from "@/mbm/routefit";
-import { decodePolyline, metres, type Piece, type Spot, type Trip } from "@/mbm/trips";
+import { buildTrips, decodePolyline, fitToEntries, metres, type Piece, type Spot, type Trip } from "@/mbm/trips";
 import { snapLeg } from "@/mbm/snap";
 import { splitLegs, waitSpot, type Dot } from "@/mbm/legs";
-import { despike, smooth, type makeTrails } from "@/mbm/trails";
-import type { Visit } from "@/mbm/data";
+import { despike, makeTrails, smooth } from "@/mbm/trails";
+import type { RoutePoint, Visit } from "@/mbm/data";
 
 const KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_KEY;
 type Trails = ReturnType<typeof makeTrails>;
@@ -759,4 +759,66 @@ export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ 
     path = found ? [a, ...found, b] : null;
   }
   return { path, guess: guessedNow, later };
+}
+
+// A day's trips with each piece's line put in: drawn (its worked-out line, and whether that's a
+// guess), or as it came (a recorded bit with hardly any dots over a real distance is a gap, so
+// it's shown as one). A missed bit then runs from where the piece before it is drawn to end, to
+// where the next one is drawn to start (those were snapped or pulled onto your path, so they're
+// not quite at the raw dots any more): no little gaps where they meet.
+export function assemble(trips: Trip[], drawn: (t: Trip, i: number) => { path: Spot[]; guess: boolean } | undefined): Trip[] {
+  return trips.map((t) => {
+    const pieces = t.pieces.map((p, i) => {
+      const d = drawn(t, i);
+      if (d) return { ...p, path: d.path, ...(d.guess ? { missing: true } : {}) };
+      return (p.dots?.length ?? 0) < 3 && !p.missing && p.path.length >= 2 && metres(p.path[0], p.path[p.path.length - 1]) >= 120 ? { ...p, missing: true } : p;
+    });
+    return {
+      ...t,
+      pieces: pieces.map((p, i) => {
+        if (!p.missing || p.path.length < 2) return p;
+        const before = pieces[i - 1]?.path;
+        const after = pieces[i + 1]?.path;
+        const path = [...p.path];
+        if (before?.length) path[0] = before[before.length - 1];
+        if (after?.length) path[path.length - 1] = after[0];
+        return { ...p, path };
+      }),
+    };
+  });
+}
+
+// A whole day drawn from scratch, the way the map draws a day it's never drawn: no routes you
+// rated, no earlier drawings, nothing kept in the browser. The route tests run this offline on a
+// saved day (tests/routes), and the Day page runs it to save one (capture.ts): the same steps both
+// times. (Bus stops aside: those are drawn on top, on the page only.)
+export type DayInput = {
+  visits: Visit[];
+  points: RoutePoint[];
+  blocks: { started_at: string; ended_at: string | null; source: string }[];
+  cells: Parameters<typeof makeTrails>[0];
+  now: number;
+};
+export async function drawDayFresh(d: DayInput): Promise<Trip[]> {
+  const trips = fitToEntries(buildTrips(d.visits, d.points), d.blocks, d.now);
+  const center = d.points.length ? makeTrails(d.cells ?? []) : null;
+  const got = new Map<string, { path: Spot[]; guess: boolean }>();
+  for (const t of trips)
+    for (let i = 0; i < t.pieces.length; i++) {
+      const r = await drawPiece(t, i, { center, trusted: async () => [], remembered: async () => null });
+      if (r.path && r.path.length >= 2) got.set(`${t.key}#${i}`, { path: noOvershoot(r.path, t.pieces[i]), guess: r.guess });
+    }
+  const filled = assemble(trips, (t, i) => got.get(`${t.key}#${i}`));
+  const doors: Doors = {};
+  const streets: Record<string, Streets> = {};
+  for (const v of d.visits) {
+    if (!v.outline || v.outline.length < 3) continue;
+    const k = doorKey(v.outline);
+    if (doors[k]) continue;
+    const dd = await entrancesOf(v.outline).catch(() => undefined);
+    if (dd) doors[k] = dd;
+    const st = await streetsAround(v.outline).catch(() => undefined);
+    if (st) streets[k] = st;
+  }
+  return toStops(filled, d.visits, doors, streets);
 }

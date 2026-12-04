@@ -12,7 +12,7 @@ import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 // Which version of the path engine drew a route (saved with "Route looks wrong" reports).
 const PATH_ENGINE = "legs+trails+match-v27 (2026-12-04: no over a street and straight back by the stops; 2026-12-03: the last stretch on the stop's side unless your dots steadily weren't; no jog at a seam; 2026-12-03: sidewalk sides weighed along the whole walk, crossing costs, the stops' sides count; 2026-12-03: wobbles inside buildings are just GPS; 2026-12-03: the right side of the street where your dots steadily were; 2026-12-02: sidewalks meet where they really do at shallow corners; one crossing per street where your dots crossed; sidewalk side by any clear lean; hop next door by the crosswalk; up and back is one line; one side per street, clean corners; little loops you made kept; into stops from the spot in front, across by the crosswalk, out-and-backs you walked kept; no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
-import { doorKey, drawPiece, noOvershoot, toSegment, toStops, type Doors } from "@/mbm/draw";
+import { assemble, doorKey, drawPiece, noOvershoot, toSegment, toStops, type Doors } from "@/mbm/draw";
 import type { Activity, Block, BusStop, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";
 import { groundFor, HtmlMarker, KEY, stylesFor, type MapLook } from "./mapBits";
@@ -201,6 +201,26 @@ function DayMapAll({
   useEffect(() => {
     (window as unknown as { __mbm?: unknown }).__mbm = { trips, raw: filled.trips, visits, points, engine: PATH_ENGINE };
   }, [trips, filled.trips, visits, points]);
+  // (Saving this day as a route test: window.__mbmCapture() downloads it. capture.ts.)
+  const notMine = useContext(Others);
+  useEffect(() => {
+    if (notMine || !dayKey) return;
+    (window as unknown as { __mbmCapture?: () => Promise<string> }).__mbmCapture = async () => {
+      let lat0 = Infinity, lat1 = -Infinity, lng0 = Infinity, lng1 = -Infinity; // prettier-ignore
+      for (const p of points) {
+        lat0 = Math.min(lat0, p.lat);
+        lat1 = Math.max(lat1, p.lat);
+        lng0 = Math.min(lng0, p.lng);
+        lng1 = Math.max(lng1, p.lng);
+      }
+      const pad = 0.002;
+      const cells = points.length ? await trailCells({ minLat: lat0 - pad, maxLat: lat1 + pad, minLng: lng0 - pad, maxLng: lng1 + pad }, points[0].at).catch(() => []) : [];
+      const { captureDay, download } = await import("@/mbm/capture");
+      const f = await captureDay({ day: dayKey, tz, engine: PATH_ENGINE, visits, points, blocks: blocks.map((b) => ({ started_at: b.started_at, ended_at: b.ended_at, source: b.source })), cells });
+      download(`mbm-fixture-${dayKey}.json`, f);
+      return `${dayKey}: ${Object.keys(f.net).length} answers saved`;
+    };
+  }, [notMine, dayKey, tz, visits, points, blocks]);
   // Waiting for a ride somewhere that isn't one of your bus stops (yet): a small ring on the route,
   // with "Make this a bus stop" tucked in its •••. (Dec 1: 4½ minutes at the stop by Memorial
   // Union, folded into the Commute, with nothing on the map to say so.)
@@ -1164,29 +1184,11 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
   };
   const filled = useMemo(
     () =>
-      trips.map((t) => {
-        const pieces = t.pieces.map((p, i) => {
-          const k = pieceKey(t, i);
-          const kept = better[k] ? undefined : keptPiece(k);
-          if (kept?.path) return { ...p, path: kept.path, ...(kept.guess ? { missing: true } : {}) };
-          if (!better[k]) return (p.dots?.length ?? 0) < 3 && !p.missing && p.path.length >= 2 && metres(p.path[0], p.path[p.path.length - 1]) >= 120 ? { ...p, missing: true } : p;
-          return { ...p, path: better[k], ...(guessed.has(k) ? { missing: true } : {}) };
-        });
-        // A missed bit runs from where the piece before it is drawn to end, to where the next one
-        // is drawn to start (those were snapped or pulled onto your path, so they're not quite at
-        // the raw dots any more): no little gaps where they meet.
-        return {
-          ...t,
-          pieces: pieces.map((p, i) => {
-            if (!p.missing || p.path.length < 2) return p;
-            const before = pieces[i - 1]?.path;
-            const after = pieces[i + 1]?.path;
-            const path = [...p.path];
-            if (before?.length) path[0] = before[before.length - 1];
-            if (after?.length) path[path.length - 1] = after[0];
-            return { ...p, path };
-          }),
-        };
+      assemble(trips, (t, i) => {
+        const k = pieceKey(t, i);
+        if (better[k]) return { path: better[k], guess: guessed.has(k) };
+        const kept = keptPiece(k);
+        return kept?.path ? { path: kept.path, guess: kept.guess } : undefined;
       }),
     [trips, better, guessed],
   );
