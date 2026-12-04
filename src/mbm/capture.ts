@@ -21,7 +21,9 @@ export async function captureDay(d: Omit<DayInput, "now"> & { day: string; tz: s
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     // (Any server but this site and your database: the route server, Google's directions, the map's
     // buildings, and the Overpass mirrors that answer "is there a building in between?".)
-    if (res.ok && /^https?:/.test(url) && !url.startsWith(location.origin) && !/supabase\.co/.test(url)) {
+    // (And a server's "can't do that one" (400): the website answers it differently, e.g. the plain
+    // match instead of the detailed one, so the tests need to hear it too, not a "busy".)
+    if ((res.ok || res.status === 400) && /^https?:/.test(url) && !url.startsWith(location.origin) && !/supabase\.co/.test(url)) {
       const body = typeof init?.body === "string" ? init.body : undefined;
       try {
         const json = await res.clone().json();
