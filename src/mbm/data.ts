@@ -33,6 +33,7 @@ export type Visit = {
   arriving?: boolean; // (not saved yet: you're standing still in a named place's building, arrival.ts)
   placeOwn?: string | null; // (047) your name for its place
   placeReal?: { name: string; address: string | null } | null; // (047) the actual place it's linked to
+  placeDoor?: { lat: number; lng: number }; // (134) the door you use at its place: routes go in and out by it
 };
 // Using your phone (018_phone_use.sql): unlocked → locked ('phone'), or one app open ('app').
 export type PhoneUse = { id: string; kind: "phone" | "app"; app: string | null; started_at: string; ended_at: string | null };
@@ -178,6 +179,14 @@ export async function getDay(dayKey: string, opts: { points?: boolean } = {}): P
               : {};
         return { ...v, ...pin, ...gps, ...where, ...names, outline: place?.outline ?? v.outline ?? null, auto_name: v.auto_name ?? null, place: place?.name ?? null };
       });
+  // (134) The doors you use, for the places here. (Not run yet: none.)
+  const placeIds = [...new Set(visits.map((v) => v.placeId).filter((x): x is string => !!x))];
+  if (placeIds.length) {
+    const doorRows = await client.from("places").select("id, door_lat, door_lng").in("id", placeIds).not("door_lat", "is", null);
+    if (!doorRows.error)
+      for (const r of (doorRows.data ?? []) as { id: string; door_lat: number; door_lng: number }[])
+        for (const v of visits) if (v.placeId === r.id) v.placeDoor = { lat: r.door_lat, lng: r.door_lng };
+  }
   const points: RoutePoint[] = pointRows;
   const phone: PhoneUse[] = phoneRows.error ? [] : (phoneRows.data as PhoneUse[]); // (018 not run yet: none)
   // (Today: your places with a building, so getting to one shows at once: arrival.ts.)

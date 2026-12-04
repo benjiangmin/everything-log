@@ -6,7 +6,7 @@ import { dotWorth, worthOf } from "@/mbm/dotworth";
 import { closestOnOutline, contains, entrancesOf, nothingBetween, streetsAround, type Streets } from "@/mbm/buildings";
 import { alongside } from "@/mbm/alongside";
 import { fitsTrusted } from "@/mbm/routefit";
-import { buildTrips, decodePolyline, fitToEntries, metres, type Piece, type Spot, type Trip } from "@/mbm/trips";
+import { buildTrips, decodePolyline, fitToEntries, metres, type Piece, type Spot, type Trip, yourDoor } from "@/mbm/trips";
 import { snapLeg } from "@/mbm/snap";
 import { splitLegs, waitSpot, type Dot } from "@/mbm/legs";
 import { despike, makeTrails, smooth } from "@/mbm/trails";
@@ -369,6 +369,18 @@ export function byTheFront(path: Spot[], stop: Visit, dots?: { lat: number; lng:
     if (!pick || pick.cost > metres(at, door) * 3 + 60) return [...head, door];
     return [...way.slice(0, pick.i + 1), ...(metres(way[pick.i], pick.q) > 0.5 ? [pick.q] : []), ...overCrosswalk(pick.c, streets.roads, pick.q), pick.wall];
   };
+  // The door you use here (134): in by it, from the point on your way nearest it. Unless your
+  // last dot, sure of itself (±20 m), is right at another wall well away from it: in that way.
+  const last = dots?.[dots.length - 1];
+  const yours = last ? yourDoor(stop, last) : stop.placeDoor;
+  if (yours) {
+    let pick: { i: number; at: Spot; m: number } | null = null;
+    for (const c of along) {
+      const m = metres(c.at, yours);
+      if (!pick || m < pick.m * 0.75) pick = { i: c.i, at: c.at, m };
+    }
+    if (pick) return goIn(pick.i, pick.at, { lat: yours.lat, lng: yours.lng });
+  }
   // Its doors, where OpenStreetMap has them: the one closest to your way (the main door if it's
   // about as close), else the one your last dot is clearly at.
   if (doors?.length) {

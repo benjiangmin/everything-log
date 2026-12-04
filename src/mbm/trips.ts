@@ -199,7 +199,7 @@ export function buildTrips(visits: Visit[], points: RoutePoint[]): Trip[] {
         }
         const path = run.map(spot);
         if (r === 0 && joinsFrom) {
-          const edge = wall(from!, first);
+          const edge = yourDoor(from!, first) ?? wall(from!, first);
           if (edge) {
             // In a building: from its wall where your dots head off (the door you used), not from
             // its pin (SAC's is on its north side; it only has a west door).
@@ -223,7 +223,8 @@ export function buildTrips(visits: Visit[], points: RoutePoint[]): Trip[] {
         }
         // Into a building: to its wall where your last dot is (the door you went in by), not round
         // to its pin.
-        if (r === runs.length - 1 && joinsTo) path.push(wall(to!, last) ?? spot(to!));
+        // (Or the door you use there, 134.)
+        if (r === runs.length - 1 && joinsTo) path.push(yourDoor(to!, last) ?? wall(to!, last) ?? spot(to!));
         pieces.push({ path, missing: false, ends: { from: r === 0 && !!joinsFrom, to: r === runs.length - 1 && !!joinsTo }, dots: run });
       });
       if (to && !joinsTo) pieces.push({ path: [spot(last), spot(to)], missing: true });
@@ -257,6 +258,20 @@ export function buildTrips(visits: Visit[], points: RoutePoint[]): Trip[] {
     });
   }
   return trips;
+}
+
+// The door you use at a stop's place (134), unless this dot, sure of itself (±20 m), is right at
+// another wall well away from it (you went in another way that time).
+export function yourDoor(stop: Visit, dot: Spot & { acc?: number | null }): Spot | null {
+  const d = stop.placeDoor;
+  if (!d) return null;
+  const o = stop.outline;
+  if (o && o.length >= 3 && (dot.acc ?? 99) <= 20 && !contains(o, dot.lat, dot.lng)) {
+    const [la, ln] = closestOnOutline(o, dot.lat, dot.lng);
+    const w = { lat: la, lng: ln };
+    if (metres(dot, w) <= (dot.acc ?? 20) && metres(w, d) > 2 * (dot.acc ?? 20)) return null;
+  }
+  return { lat: d.lat, lng: d.lng };
 }
 
 // Where a trip meets a stop that's in a building: the point of its wall closest to your dot
