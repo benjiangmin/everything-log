@@ -150,6 +150,30 @@ for (const file of files.sort()) {
       if (d > 1) lines.push(`  NOT THE SAME as the browser drew it (${clockOf(t.start, f.tz)}: ${Number.isFinite(d) ? Math.round(d) + " m" : "missing"})`);
     }
   if (base) for (const k of Object.keys(base)) if (!drawn[k]) lines.push(`  trip gone: ${clockOf(base[k].start, f.tz)}–${clockOf(base[k].end, f.tz)}`);
+  // Through a building: a line shouldn't go 12 m or more through one that isn't where the trip
+  // started or ended (from the map's own building outlines in the saved answers). Shown, not
+  // failed: some are real (a walk through the Union), but each is worth a look.
+  const blds = buildingsOf(f.net);
+  if (blds.length)
+    for (const [k, t] of Object.entries(drawn)) {
+      const ends = f.visits.filter((v) => k.startsWith(v.id) || k.endsWith(v.id)).map((v) => v.outline).filter((o): o is [number, number][] => !!o && o.length >= 3);
+      const line = whole(t);
+      if (line.length < 2) continue;
+      const a = line[0], z = line[line.length - 1];
+      const through = new Map<string, number>();
+      for (let i = 1; i < line.length; i++) {
+        const p = line[i - 1], q = line[i];
+        const len = metresAB(p, q);
+        const n = Math.max(1, Math.round(len / 2));
+        for (let j = 0; j < n; j++) {
+          const x: [number, number] = [p[0] + ((q[0] - p[0]) * (j + 0.5)) / n, p[1] + ((q[1] - p[1]) * (j + 0.5)) / n];
+          if (metresAB(x, a) < 20 || metresAB(x, z) < 20 || ends.some((o) => inPoly(o, x))) continue;
+          for (const b of blds) if (inPoly(b.o, x)) through.set(b.name, (through.get(b.name) ?? 0) + len / n);
+        }
+      }
+      const bad = [...through].filter(([, m]) => m >= 12);
+      if (bad.length) lines.push(`  through a building (${clockOf(t.start, f.tz)}): ${bad.map(([n, m]) => `${n} ${Math.round(m)} m`).join(", ")}`);
+    }
   // What you said really happened.
   for (const c of checks.filter((x) => x.day === day)) {
     const t = Object.values(drawn).find((x) => +new Date(x.start) <= +new Date(c.at) && +new Date(x.end) >= +new Date(c.at));
@@ -167,3 +191,33 @@ for (const file of files.sort()) {
 fs.writeFileSync(path.join(DIR, "_wanted.json"), JSON.stringify(wanted));
 console.log(`\n${trips} trips: ${changed} moved, ${failed} checks failed${Object.keys(wanted).length ? `, ${Object.keys(wanted).length} answers missing (see _wanted.json)` : ""}${accept ? " (accepted as the baseline)" : ""}`);
 process.exit(failed ? 1 : 0);
+
+// (The buildings in a day's saved map answers: OpenStreetMap's own, as the website asked for them.)
+function buildingsOf(net: Net): { name: string; o: [number, number][] }[] {
+  const out = new Map<number, { name: string; o: [number, number][] }>();
+  for (const a of Object.values(net)) {
+    const body = a.body as { version?: string; elements?: { type: string; id: number; lat?: number; lon?: number; nodes?: number[]; tags?: Record<string, string> }[] };
+    if (!body?.version || !Array.isArray(body.elements)) continue;
+    const nodes = new Map<number, [number, number]>();
+    for (const e of body.elements) if (e.type === "node" && e.lat != null && e.lon != null) nodes.set(e.id, [e.lat, e.lon]);
+    for (const e of body.elements) {
+      if (e.type !== "way" || !e.tags?.building || !e.nodes || ["roof", "carport", "parking"].includes(e.tags.building)) continue;
+      const o = e.nodes.map((n) => nodes.get(n)).filter((x): x is [number, number] => !!x);
+      if (o.length >= 3) out.set(e.id, { name: e.tags.name ?? `a building on ${e.tags["addr:street"] ?? "the map"}`, o });
+    }
+  }
+  return [...out.values()];
+}
+function inPoly(o: [number, number][], p: [number, number]) {
+  let c = false;
+  for (let i = 0, j = o.length - 1; i < o.length; j = i++) {
+    const [ya, xa] = o[i];
+    const [yb, xb] = o[j];
+    if (xa > p[1] !== xb > p[1] && p[0] < ((yb - ya) * (p[1] - xa)) / (xb - xa) + ya) c = !c;
+  }
+  return c;
+}
+function metresAB(a: [number, number], b: [number, number]) {
+  const k = Math.cos((a[0] * Math.PI) / 180);
+  return Math.hypot((a[0] - b[0]) * 110540, (a[1] - b[1]) * k * 111320);
+}
