@@ -88,6 +88,15 @@ export default function EntryPanel({
       const lastEnd = day.blocks.reduce((m, b) => (b.ended_at && +new Date(b.ended_at) <= until ? Math.max(m, +new Date(b.ended_at)) : m), 0);
       const from = span ? span.from : lastEnd > dayStart && lastEnd < until ? lastEnd : Math.max(dayStart, until - 30 * 60000);
       const to = span ? span.to : Math.max(from + 60000, until);
+      // Where you were then: the stop at one of your places that covers most of this stretch
+      // (half or more), filled in to start (Tbelly, for the half hour you were at Tbelly).
+      const overlap = (v: (typeof day.visits)[number]) =>
+        Math.max(0, Math.min(to, v.departed_at ? +new Date(v.departed_at) : until) - Math.max(from, +new Date(v.arrived_at)));
+      const at = day.visits.filter((v) => v.placeId).sort((a, b) => overlap(b) - overlap(a))[0];
+      const place0 =
+        at && overlap(at) >= (to - from) / 2
+          ? { place: { kind: "mine" as const, id: at.placeId! }, name: at.placeOwn ?? at.place ?? at.placeReal?.name ?? at.auto_name ?? "This place" }
+          : null;
       body = (
         <BlockEditor
           dayKey={day.dayKey}
@@ -96,6 +105,7 @@ export default function EntryPanel({
           from={from}
           to={to}
           others={others}
+          place0={place0}
           onDone={onClose}
         />
       );

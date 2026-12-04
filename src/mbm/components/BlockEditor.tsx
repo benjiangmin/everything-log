@@ -31,9 +31,11 @@ export default function BlockEditor({
   to,
   others = [],
   merges = [],
+  place0 = null,
   onDone,
 }: {
   merges?: Merge[]; // the same job right before/after: merge into one
+  place0?: PlaceChoice; // (a new entry) where the phone had you then, filled in to start
   others?: { name: string; start: number; end: number | null }[]; // the day's other entries (handy times)
   dayKey: string;
   tz: string;
@@ -79,7 +81,7 @@ export default function BlockEditor({
   ]);
   const [note, setNote] = useState(block?.note ?? "");
   const [showNote, setShowNote] = useState(Boolean(block?.note));
-  const [place, setPlace] = useState<PlaceChoice>(null);
+  const [place, setPlace] = useState<PlaceChoice>(place0);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, run] = useTransition();
   const confirm = useConfirm();
