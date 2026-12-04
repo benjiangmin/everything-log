@@ -9,9 +9,8 @@ import { createPortal } from "react-dom";
 import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutline, moveStop, myPlaces, pastDrawings, rememberedRoute, removeStop, markBusStop, markBusStopAt, unmarkBusStop, nameBusStop, reportRoute, saveDrawing, savedDrawings, trustedRoutes, saveBlock, setPlaceOutline, setStopOutline, setStopPlace, trailCells, type PlaceLite, type PlacePick } from "@/app/mbm/actions";
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
-// Which version of the path engine drew a route (saved with "Route looks wrong" reports).
-const PATH_ENGINE = "legs+trails+match-v27 (2026-12-04: no over a street and straight back by the stops; 2026-12-03: the last stretch on the stop's side unless your dots steadily weren't; no jog at a seam; 2026-12-03: sidewalk sides weighed along the whole walk, crossing costs, the stops' sides count; 2026-12-03: wobbles inside buildings are just GPS; 2026-12-03: the right side of the street where your dots steadily were; 2026-12-02: sidewalks meet where they really do at shallow corners; one crossing per street where your dots crossed; sidewalk side by any clear lean; hop next door by the crosswalk; up and back is one line; one side per street, clean corners; little loops you made kept; into stops from the spot in front, across by the crosswalk, out-and-backs you walked kept; no spike where a leg starts up a side street; no doors round the back; no out-and-back spurs where you turned round, standing still is one dot; walks on the sidewalk, crossing at corners; 2026-12-01: your dots' own way across, e.g. the far crosswalk; into buildings where you turned in)";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { PATH_ENGINE } from "@/mbm/engine";
 import { assemble, doorKey, drawPiece, noOvershoot, toSegment, toStops, type Doors } from "@/mbm/draw";
 import type { Activity, Block, BusStop, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";

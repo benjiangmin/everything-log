@@ -32,7 +32,9 @@ export const netKey = (url: string, body?: string) => crypto.createHash("sha1").
   const body = typeof init?.body === "string" ? init.body : undefined;
   const k = netKey(url, body);
   const a = net[k];
-  if (!a) wanted[k] = { url, method: init?.method ?? "GET", ...(body ? { body } : {}) };
+  // (Not the Overpass mirrors: what they said is kept as answers (between), and a question they
+  // didn't answer then wasn't answered on the day either: the same "don't know" now.)
+  if (!a && !/overpass|interpreter/.test(url)) wanted[k] = { url, method: init?.method ?? "GET", ...(body ? { body } : {}) };
   const status = a?.status ?? 503;
   return { ok: status >= 200 && status < 300, status, json: async () => a?.body ?? {}, text: async () => JSON.stringify(a?.body ?? {}) };
 };
@@ -52,6 +54,7 @@ const realTimeout = globalThis.setTimeout;
 (globalThis as { setTimeout: unknown }).setTimeout = (f: () => void) => realTimeout(f, 0);
 
 const { drawDayFresh } = await import("@/mbm/draw");
+const { PATH_ENGINE: ENGINE } = await import("@/mbm/engine");
 const { forgetBetween, seedBetween } = await import("@/mbm/buildings");
 
 type Check = { day: string; at: string; kind: "passes" | "avoids"; spot: [number, number]; within: number; note: string };
@@ -65,6 +68,8 @@ type Fixture = {
   cells: import("@/mbm/draw").DayInput["cells"];
   net: Net;
   between?: [string, boolean][];
+  drawn?: Record<string, [number, number][][]>; // (what the browser drew when it was saved)
+  engine?: string;
 };
 type Drawn = Record<string, { start: string; end: string; pieces: { missing: boolean; path: [number, number][] }[] }>;
 
@@ -137,6 +142,13 @@ for (const file of files.sort()) {
       }
     }
   }
+  // The same as the browser drew it, when saved with this engine (otherwise the drawing's changed since).
+  if (f.drawn && f.engine === ENGINE)
+    for (const [k, t] of Object.entries(drawn)) {
+      const there = f.drawn[k];
+      const d = there ? apart(t, { start: t.start, end: t.end, pieces: there.map((path) => ({ missing: false, path })) }) : Infinity;
+      if (d > 1) lines.push(`  NOT THE SAME as the browser drew it (${clockOf(t.start, f.tz)}: ${Number.isFinite(d) ? Math.round(d) + " m" : "missing"})`);
+    }
   if (base) for (const k of Object.keys(base)) if (!drawn[k]) lines.push(`  trip gone: ${clockOf(base[k].start, f.tz)}–${clockOf(base[k].end, f.tz)}`);
   // What you said really happened.
   for (const c of checks.filter((x) => x.day === day)) {

@@ -6,7 +6,7 @@
 import { drawDayFresh, type DayInput } from "./draw";
 import { forgetBetween, knownBetween } from "./buildings";
 
-export type Fixture = Omit<DayInput, "now"> & { day: string; tz: string; capturedAt: number; net: Record<string, { status: number; body: unknown }>; between: [string, boolean][]; engine: string };
+export type Fixture = Omit<DayInput, "now"> & { day: string; tz: string; capturedAt: number; net: Record<string, { status: number; body: unknown }>; between: [string, boolean][]; engine: string; drawn: Record<string, [number, number][][]> };
 
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 
@@ -39,14 +39,17 @@ export async function captureDay(d: Omit<DayInput, "now"> & { day: string; tz: s
   Storage.prototype.setItem = function (k: string, v: string) {
     if (!k.startsWith("mbm-")) setItem.call(this, k, v);
   };
+  // (And what it drew here, so the tests can check they draw the same thing outside a browser.)
+  const drawn: Fixture["drawn"] = {};
   try {
-    await drawDayFresh({ visits: d.visits, points: d.points, blocks: d.blocks, cells: d.cells, now });
+    for (const t of await drawDayFresh({ visits: d.visits, points: d.points, blocks: d.blocks, cells: d.cells, now }))
+      drawn[t.key] = t.pieces.map((p) => p.path.map((s) => [+s.lat.toFixed(6), +s.lng.toFixed(6)] as [number, number]));
   } finally {
     window.fetch = realFetch;
     Storage.prototype.getItem = getItem;
     Storage.prototype.setItem = setItem;
   }
-  return { day: d.day, tz: d.tz, engine: d.engine, capturedAt: now, visits: d.visits, points: d.points, blocks: d.blocks, cells: d.cells, net, between: knownBetween() };
+  return { day: d.day, tz: d.tz, engine: d.engine, capturedAt: now, visits: d.visits, points: d.points, blocks: d.blocks, cells: d.cells, net, between: knownBetween(), drawn };
 }
 
 export function download(name: string, data: unknown) {

@@ -18,3 +18,23 @@ mbm-fixtures/
   what the map runs), compared with its baseline (how far each trip moved) and its checks.
   `--accept` takes the run as the new baseline, once you've looked at what moved.
 - `npm test`: both. Run before pushing a change to how stops or routes work.
+
+## Adding a day
+
+1. Open the day on the Day page (signed in), then in the browser's console run `__mbmCapture()`.
+   It draws the day from scratch and downloads `mbm-fixture-YYYY-MM-DD.json` (a minute or two:
+   the route server is asked slowly).
+2. Put it in `mbm-fixtures/routes/` as `YYYY-MM-DD.json` (`collect.py` there does it from Downloads).
+3. `npm run test:routes`: it's a new day, so it has no baseline yet. Look at it on the map, add any
+   checks to `checks.json` for what you know really happened, then `--accept`.
+
+A saved day also holds what the browser drew. While the drawing engine (`src/mbm/engine.ts`) is
+the one it was saved with, the tests check they draw exactly the same thing outside a browser.
+
+## What a change shows
+
+- `moved up to N m`: a trip's line is different from the baseline. Fine if it's what the change
+  was for: look, then `--accept`.
+- `FAILED`: a check, something you said really happened, is broken. Don't push.
+- `answers missing`: the route server or Google was busy when the day was saved, so that bit is
+  drawn as it would be when they're busy. Save the day again to fill it in.
