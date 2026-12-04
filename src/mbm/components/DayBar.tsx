@@ -297,7 +297,10 @@ export default function DayBar({
   const [moves, setMoves] = useState<Record<string, { start: number; end: number; was: string }>>({});
   const [edgeError, setEdgeError] = useState<string | null>(null);
   // A ↓ you clicked: its spinner stays (whatever you point at) until the day comes back joined.
-  const [tucking, setTucking] = useState<{ id: string; text: string } | null>(null);
+  // (ids: the entries it joins, which glide into place when the day comes back.)
+  const [tucking, setTucking] = useState<{ id: string; text: string; ids: string[] } | null>(null);
+  // The ↓ you're pointing at (its middle entry's id): what it'll join lights up, arrows in.
+  const [aim, setAim] = useState<string | null>(null);
   const resizable = !compact && Boolean(onSelect);
   const MIN = 60000;
 
@@ -391,6 +394,7 @@ export default function DayBar({
   // Sandwiched: hovering it shows a ↓, and the two around it become one with it under them
   // (tuck_between, 052).
   const sandwich = new Map<string, Block>(); // middle's id → the entry before it
+  const trio = new Map<string, [Placed, Placed, Placed]>(); // middle's id → before, it, after
   // Right between two of the same job, end to end (a minute's slack each side): Work, Coffee,
   // Work. Commutes count as a job too, so it goes a step at a time: Getting subway between two
   // Commutes goes under one Commute; then that Commute, between two Works, under one Work (129).
@@ -405,9 +409,20 @@ export default function DayBar({
     // between the walk there and the walk home. 132.)
     if (byId.get(job)?.name === "Commute" && p.end - p.start > 30 * 60_000) return;
     sandwich.set(p.block.id, b.block);
+    trio.set(p.block.id, [b, p, a]);
   });
   // Done once it's no longer between the two (it's under the joined one now), or it's gone.
   const tuck = tucking && sandwich.has(tucking.id) ? tucking : null;
+  const aimed = aim && !tuck ? trio.get(aim) : undefined;
+  const aimedIds = new Set(aimed?.map((x) => x.block.id));
+  // Just joined (the day came back): the joined one grows across, what went under drops in.
+  const settling = tucking && !tuck ? new Set(tucking.ids) : null;
+  const settled = settling !== null;
+  useEffect(() => {
+    if (!settled) return;
+    const t = setTimeout(() => setTucking(null), 1200);
+    return () => clearTimeout(t);
+  }, [settled]);
   // Under a job (on a row below, all of it inside one entry above): hovering it shows a ↑ that
   // brings it back up and cuts the job around it (lift_out).
   const under = new Map<string, Block>(); // its id → the entry it's under
@@ -479,10 +494,18 @@ export default function DayBar({
     );
     const label = `${a?.name ?? "Something"}, ${clock(new Date(p.start), tz)} to ${p.block.ended_at ? clock(new Date(p.end), tz) : "now"}`;
     const chip = tiny(p.start, p.end);
-    const cls = `group absolute ${chip ? "z-[15] rounded-full ring-2 ring-paper" : round} transition-[filter,box-shadow] ${p.block.confirmed ? "" : "opacity-60"} ${
-      hover?.block?.id === p.block.id ? "shadow-md brightness-110" : ""
+    const lit = aimed ? aimedIds.has(p.block.id) : null; // (pointing at a ↓: in what it joins, or not)
+    const cls = `group absolute ${chip ? "z-[15] rounded-full ring-2 ring-paper" : round} transition-[filter,box-shadow,opacity] ${
+      lit === false ? "opacity-30" : p.block.confirmed ? "" : "opacity-60"
+    } ${lit ? "brightness-110 ring-2 ring-ink/70" : hover?.block?.id === p.block.id ? "shadow-md brightness-110" : ""} ${
+      settling?.has(p.block.id) && p.lane > 0 ? "tuck-in" : ""
     }`;
-    const look = { ...style, background: a?.color ?? "#a98467" };
+    const look: CSSProperties = {
+      ...style,
+      background: a?.color ?? "#a98467",
+      // (The one being joined: grows across, smoothly, once the day comes back.)
+      ...(tucking?.ids.includes(p.block.id) && p.lane === 0 ? { transition: "left 550ms cubic-bezier(0.22,1,0.36,1), width 550ms cubic-bezier(0.22,1,0.36,1)" } : {}),
+    };
     return onSelect ? (
       <button
         key={p.block.id}
@@ -659,9 +682,6 @@ export default function DayBar({
               {onLift && under.has(hover.block.id) && (
                 <p className="mt-1 text-xs opacity-70">↑ Back up: split {nameOf(under.get(hover.block.id)!)?.name} around it</p>
               )}
-              {onTuck && sandwich.has(hover.block.id) && (
-                <p className="mt-1 text-xs opacity-70">↓ Put it under {nameOf(sandwich.get(hover.block.id)!)?.name}, as one {nameOf(sandwich.get(hover.block.id)!)?.name}</p>
-              )}
             </>
           ) : (
             <>
@@ -747,6 +767,8 @@ export default function DayBar({
                 key={`lift-${p.block.id}`}
                 type="button"
                 data-tuck
+                // (Not taking focus from the entry: its blur would clear the bubble, and this with it, mid-click.)
+                onMouseDown={(e) => e.preventDefault()}
                 onMouseEnter={() => {
                   setCrossing(null);
                   setLeftRow(false);
@@ -858,6 +880,33 @@ export default function DayBar({
         })}
         {/* eslint-disable-next-line react-hooks/refs -- (the crossing ref is read only in its pointer handlers) */}
         {main.map((p) => entry(p, { ...pill(p.start, p.end), top: 0, bottom: 0 }, "rounded-[9px]", resizable))}
+        {/* Pointing at a ↓: an arrow from each side curving in onto what goes under. */}
+        {aimed &&
+          (() => {
+            const [b, m, af] = aimed;
+            const X = (t: number) => (Math.min(100, Math.max(0, at(t))) / 100) * barWidth;
+            const mid = X((Math.max(m.start, from) + Math.min(m.end, to)) / 2);
+            const y = height / 2;
+            // (From inside each one, not far off: a long entry's arrow starts near its edge.)
+            const sx = Math.max(X((Math.max(b.start, from) + Math.min(b.end, to)) / 2), X(m.start) - 70);
+            const ex = Math.min(X((Math.max(af.start, from) + Math.min(af.end, to)) / 2), X(m.end) + 70);
+            const arc = (x0: number, x1: number) => `M${x0},${y + 8} Q${(x0 + x1) / 2},${y - height * 0.42} ${x1},${y - 4}`;
+            return (
+              <svg aria-hidden="true" className="tuck-arrows pointer-events-none absolute inset-0 z-30 overflow-visible" width={barWidth} height={height}>
+                <defs>
+                  <marker id="tuck-head" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                    <path d="M1,1 L8,5 L1,9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  </marker>
+                </defs>
+                {[arc(sx, mid - 5), arc(ex, mid + 5)].map((d) => (
+                  <g key={d}>
+                    <path d={d} fill="none" className="stroke-paper" strokeWidth="5" strokeLinecap="round" />
+                    <path d={d} fill="none" className="text-ink" stroke="currentColor" strokeWidth="2" strokeLinecap="round" markerEnd="url(#tuck-head)" />
+                  </g>
+                ))}
+              </svg>
+            );
+          })()}
         {/* While dragging an edge: a line where it'll go. */}
         {edge && <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 z-30 w-0.5 -translate-x-1/2 bg-ink" style={{ left: `${at(edge.at)}%` }} />}
         {/* Faint lines at the time marks. */}
@@ -923,7 +972,8 @@ export default function DayBar({
                 onClick={(e) => {
                   e.stopPropagation();
                   setEdgeError(null);
-                  setTucking({ id: p.block.id, text: `Putting ${nameOf(p.block)?.name ?? "it"} under ${outer}…` });
+                  setAim(null);
+                  setTucking({ id: p.block.id, text: `Putting ${nameOf(p.block)?.name ?? "it"} under ${outer}…`, ids: (trio.get(p.block.id) ?? []).map((x) => x.block.id) });
                   void onTuck(p.block).then((problem) => {
                     if (problem) {
                       setTucking(null);
@@ -935,7 +985,13 @@ export default function DayBar({
                 }}
                 aria-label={`Put ${nameOf(p.block)?.name ?? "this"} under ${outer}, and join the two ${outer} entries`}
                 data-tuck
-                onMouseEnter={() => setLeftRow(false)}
+                // (Not taking focus from the entry: its blur would clear the bubble, and this with it, mid-click.)
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => {
+                  setLeftRow(false);
+                  if (!tuck) setAim(p.block.id);
+                }}
+                onMouseLeave={() => setAim(null)}
                 className="absolute top-1 z-40 grid size-6 -translate-x-1/2 place-items-center rounded-full bg-paper text-ink shadow-md ring-1 ring-ink/20 transition-transform hover:scale-110"
                 style={{ left: `calc(3px + (100% - 6px) * ${mid(p) / 100})` }}
               >
