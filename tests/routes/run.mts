@@ -170,7 +170,8 @@ for (const file of files.sort()) {
         for (let j = 0; j < n; j++) {
           const x: [number, number] = [p[0] + ((q[0] - p[0]) * (j + 0.5)) / n, p[1] + ((q[1] - p[1]) * (j + 0.5)) / n];
           if (metresAB(x, a) < 20 || metresAB(x, z) < 20 || ends.some((o) => inPoly(o, x))) continue;
-          for (const b of blds) if (inPoly(b.o, x)) through.set(b.name, (through.get(b.name) ?? 0) + len / n);
+          // (Only well inside, 4 m+ from its walls: a sidewalk drawn hard against a wall isn't a cut through.)
+          for (const b of blds) if (inPoly(b.o, x) && wallDist(b.o, x) >= 4) through.set(b.name, (through.get(b.name) ?? 0) + len / n);
         }
       }
       const bad = [...through].filter(([, m]) => m >= 12);
@@ -222,4 +223,16 @@ function inPoly(o: [number, number][], p: [number, number]) {
 function metresAB(a: [number, number], b: [number, number]) {
   const k = Math.cos((a[0] * Math.PI) / 180);
   return Math.hypot((a[0] - b[0]) * 110540, (a[1] - b[1]) * k * 111320);
+}
+function wallDist(o: [number, number][], p: [number, number]) {
+  const k = Math.cos((p[0] * Math.PI) / 180);
+  let best = Infinity;
+  for (let i = 1; i < o.length; i++) {
+    const ax = (o[i - 1][1] - p[1]) * k * 111320, ay = (o[i - 1][0] - p[0]) * 110540;
+    const bx = (o[i][1] - p[1]) * k * 111320, by = (o[i][0] - p[0]) * 110540;
+    const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
+    const u = l ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l)) : 0;
+    best = Math.min(best, Math.hypot(ax + u * dx, ay + u * dy));
+  }
+  return best;
 }
