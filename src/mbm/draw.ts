@@ -3,7 +3,8 @@
 // tests). Nothing here touches the page. The network (the route server, Google's directions, the
 // map's streets) goes through fetch, so a test can answer from saved copies.
 import { dotWorth, worthOf } from "@/mbm/dotworth";
-import { closestOnOutline, contains, entrancesOf, nothingBetween, streetsAround, type Streets } from "@/mbm/buildings";
+import { closestOnOutline, contains, entrancesOf, mapIn, nothingBetween, streetsAround, type Streets } from "@/mbm/buildings";
+import { driftOn, driftRuns } from "@/mbm/drift";
 import { alongside } from "@/mbm/alongside";
 import { fitsTrusted } from "@/mbm/routefit";
 import { buildTrips, decodePolyline, fitToEntries, metres, type Piece, type Spot, type Trip, yourDoor } from "@/mbm/trips";
@@ -668,6 +669,40 @@ export function turn(a: Spot, b: Spot, c: Spot) {
 // server couldn't be asked just now (ask again in a bit; don't keep this). guess: filled in, not
 // from your dots. What it needs from your account comes in deps (the map's own answers come
 // through fetch).
+// A walk's dots in pieces around any stretch that went over a street and back (drift.ts), each
+// such stretch the walking route between the dots either side (or the stop's wall, at an end).
+// Null: none (or it couldn't be worked out just now), so the dots as they are.
+async function driftChunks(p: Piece, a: Spot, b: Spot): Promise<({ dots: Dot[] } | { fill: Spot[] })[] | null> {
+  const dots = p.dots;
+  if (!driftOn() || !dots || dots.length < 3 || p.missing) return null;
+  if (splitLegs(dots).some((l) => l.mode === "ride" || l.mode === "bike")) return null; // (walks only)
+  const head = p.ends?.from ? 1 : 0;
+  const seq = [...(head ? [{ ...a, t: undefined }] : []), ...dots, ...(p.ends?.to ? [{ ...b, t: undefined }] : [])];
+  const lats = seq.map((d) => d.lat), lngs = seq.map((d) => d.lng);
+  if (Math.max(...lats) - Math.min(...lats) > 0.008 || Math.max(...lngs) - Math.min(...lngs) > 0.011) return null; // (a short walk: ~900 m across at most)
+  const map = await mapIn(Math.min(...lats), Math.min(...lngs), Math.max(...lats), Math.max(...lngs)).catch(() => null);
+  if (!map?.known || !map.roads.length) return null;
+  const runs = driftRuns(seq, map.roads);
+  if (!runs.length) return null;
+  const out: ({ dots: Dot[] } | { fill: Spot[] })[] = [];
+  let next = 0; // (the next dot, in dots, not yet in a piece)
+  for (const [i, j] of runs) {
+    const from = seq[i - 1], to = seq[j + 1];
+    const kept = dots.slice(next, i - head);
+    if (kept.length) out.push({ dots: kept });
+    const straight = metres(from, to);
+    const way = straight <= 15 ? [from, to] : await walkingRoute(from, to).catch(() => null);
+    if (!way) return null;
+    let long = 0;
+    for (let k = 1; k < way.length; k++) long += metres(way[k - 1], way[k]);
+    if (long > straight * 2 + 80) return null; // (the streets go well round: not sure enough)
+    out.push({ fill: noReversals(way) });
+    next = j + 1 - head;
+  }
+  if (next < dots.length) out.push({ dots: dots.slice(next) });
+  return out;
+}
+
 export type TrustedRoute = { line: Spot[]; spread: number | null; reversed?: boolean };
 export type PieceDeps = {
   center: Trails | null; // your trails around the day (trails.ts), or none yet
@@ -725,26 +760,41 @@ export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ 
     // never goes through a building. Your dots still win where they're far from any path
     // (a real shortcut the map doesn't know). Unmatched (the server can't say): your dots,
     // smoothed when they're good ones.
-    const legs = (p.dots ? splitLegs(p.dots) : []).map((l) =>
-      center && l.mode === "walk" ? { ...l, dots: center.center(l.dots), known: center.known(l.dots) } : { ...l, known: 0 },
-    );
-    const drawn = await Promise.all(
-      legs.map(async (l, li) => {
-        if (l.mode === "wait") return [waitSpot(l)];
-        // (The first leg walked out of a stop, the last into one: their sides of the street count.)
-        const ends = { from: li === 0 && p.ends?.from ? a : undefined, to: li === legs.length - 1 && p.ends?.to ? b : undefined };
-        const matched = await snapLeg(l.dots, l.mode, () => (later = true), ends);
-        if (matched) return matched;
-        // Not on any path the map knows: your dots, their GPS zigzags evened out, as a curve.
-        return l.mode === "walk" && (l.known >= 0.6 || trustworthy(l.dots)) ? curve(l.dots, true) : curve(l.dots);
-      }),
-    );
+    // (Dots over a street and back that were the GPS, not you, dropped: that bit along the
+    // streets between the dots either side. drift.ts.)
+    const chunks: ({ dots: Dot[] } | { fill: Spot[] })[] = (await driftChunks(p, a, b)) ?? [{ dots: p.dots ?? [] }];
+    const drawn: Spot[][] = [];
+    for (let ci = 0; ci < chunks.length; ci++) {
+      const c = chunks[ci];
+      if ("fill" in c) {
+        drawn.push(c.fill);
+        continue;
+      }
+      const legs = splitLegs(c.dots).map((l) =>
+        center && l.mode === "walk" ? { ...l, dots: center.center(l.dots), known: center.known(l.dots) } : { ...l, known: 0 },
+      );
+      const lines = await Promise.all(
+        legs.map(async (l, li) => {
+          if (l.mode === "wait") return [waitSpot(l)];
+          // (The first leg walked out of a stop, the last into one: their sides of the street count.)
+          const ends = {
+            from: ci === 0 && li === 0 && p.ends?.from ? a : undefined,
+            to: ci === chunks.length - 1 && li === legs.length - 1 && p.ends?.to ? b : undefined,
+          };
+          const matched = await snapLeg(l.dots, l.mode, () => (later = true), ends);
+          if (matched) return matched;
+          // Not on any path the map knows: your dots, their GPS zigzags evened out, as a curve.
+          return l.mode === "walk" && (l.known >= 0.6 || trustworthy(l.dots)) ? curve(l.dots, true) : curve(l.dots);
+        }),
+      );
+      drawn.push(...lines);
+    }
     const sure = (s: Spot) => !!p.dots?.some((d) => (d.acc ?? 99) <= 20 && (d.speed ?? 0) >= 1 && metres(d, s) < 4);
     const body = despike(drawn.flat(), sure);
     // Hardly any dots for a real distance (one or two: the phone barely saw the trip): that's
     // a gap, not a straight line through whatever's between. Filled in like one, below.
     const thin = (p.dots?.length ?? 0) < 3 && metres(a, b) >= 120;
-    if (!thin && legs.length && body.length >= 2) {
+    if (!thin && drawn.length && body.length >= 2) {
       // Joined back to where it really starts and ends. A long way from the last dot to the
       // stop (the phone said you'd arrived while you were still walking up): along the
       // paths, not a straight line through whatever's between.
