@@ -692,7 +692,9 @@ async function driftChunks(p: Piece, a: Spot, b: Spot): Promise<({ dots: Dot[] }
   const drop = new Set<number>();
   for (const [i, j] of runs) for (let k = i; k <= j; k++) drop.add(k - head);
   const kept = dots.filter((_, k) => !drop.has(k));
-  return kept.length >= 2 ? [{ dots: kept }] : null;
+  // (Enough left to match as a walk: else, with only a couple of dots, it'd be drawn as a smooth
+  // guess between them, worse than the dots as they were. Dec 2, a short walk from Theory.)
+  return kept.length >= 4 ? [{ dots: kept }] : null;
 }
 
 export type TrustedRoute = { line: Spot[]; spread: number | null; reversed?: boolean };
