@@ -281,6 +281,8 @@ export default function DayBar({
   // Saved changes, shown until the page's data catches up (was: the entry's times before).
   const [moves, setMoves] = useState<Record<string, { start: number; end: number; was: string }>>({});
   const [edgeError, setEdgeError] = useState<string | null>(null);
+  // A ↓ you clicked: its spinner stays (whatever you point at) until the day comes back joined.
+  const [tucking, setTucking] = useState<{ id: string; text: string } | null>(null);
   const resizable = !compact && Boolean(onSelect);
   const MIN = 60000;
 
@@ -386,6 +388,8 @@ export default function DayBar({
     if (!job || job !== a.block.activity_id || job === p.block.activity_id) return;
     sandwich.set(p.block.id, b.block);
   });
+  // Done once it's no longer between the two (it's under the joined one now), or it's gone.
+  const tuck = tucking && sandwich.has(tucking.id) ? tucking : null;
   // Under a job (on a row below, all of it inside one entry above): hovering it shows a ↑ that
   // brings it back up and cuts the job around it (lift_out).
   const under = new Map<string, Block>(); // its id → the entry it's under
@@ -791,26 +795,40 @@ export default function DayBar({
         {onTuck &&
           !edge &&
           main.map((p) => {
-            const around = hover?.block?.id === p.block.id ? sandwich.get(p.block.id) : undefined;
+            const busy = tuck?.id === p.block.id;
+            const around = hover?.block?.id === p.block.id || busy ? sandwich.get(p.block.id) : undefined;
             if (!around) return null;
             const outer = nameOf(around)?.name ?? "the one around it";
             return (
               <button
                 key={`tuck-${p.block.id}`}
                 type="button"
+                disabled={tuck !== null}
                 onClick={(e) => {
                   e.stopPropagation();
                   setEdgeError(null);
-                  void onTuck(p.block).then((problem) => problem && setEdgeError(problem));
+                  setTucking({ id: p.block.id, text: `Putting ${nameOf(p.block)?.name ?? "it"} under ${outer}…` });
+                  void onTuck(p.block).then((problem) => {
+                    if (problem) {
+                      setTucking(null);
+                      setEdgeError(problem);
+                    }
+                  });
+                  // (If the day never comes back changed, don't spin forever.)
+                  window.setTimeout(() => setTucking((t) => (t?.id === p.block.id ? null : t)), 10_000);
                 }}
                 aria-label={`Put ${nameOf(p.block)?.name ?? "this"} under ${outer}, and join the two ${outer} entries`}
                 data-tuck
                 className="absolute bottom-1 z-30 grid size-6 -translate-x-1/2 place-items-center rounded-full bg-paper text-ink shadow-md ring-1 ring-ink/20 transition-transform hover:scale-110"
                 style={{ left: `${at((p.start + p.end) / 2)}%` }}
               >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path d="M12 5v13M6 12l6 6 6-6" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
+                {busy ? (
+                  <span aria-hidden="true" className="size-3.5 animate-spin rounded-full border-2 border-ink/25 border-t-ink motion-reduce:animate-none" />
+                ) : (
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M12 5v13M6 12l6 6 6-6" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                )}
               </button>
             );
           })}
@@ -862,6 +880,11 @@ export default function DayBar({
         </div>
       </div>
 
+      {tuck && (
+        <p className="mt-1 text-xs opacity-70" role="status">
+          {tuck.text}
+        </p>
+      )}
       {edgeError && <p className="mt-1 text-xs text-danger">{edgeError}</p>}
 
       {/* Running alongside (+ Start): a thin strip per extra row, under the bar. */}
