@@ -95,7 +95,10 @@ export function indoorRuns(seq: DriftDot[], buildings: [number, number][][]): [n
     if (inOne[i] < 0) continue;
     let j = i;
     while (j + 1 < seq.length - 1 && inOne[j + 1] === inOne[i]) j++;
-    if (inOne[i - 1] !== inOne[i] && inOne[j + 1] !== inOne[i]) runs.push([i, j]);
+    // (Two dots or more, one of them well in, 7 m+ from its walls: a dot or two a few metres
+    // inside the shops you walk past is the sidewalk, not a cut through. N Lake St, Nov 10.)
+    const deep = Math.max(...seq.slice(i, j + 1).map((p) => wallDistance(others[inOne[i]], p)));
+    if (inOne[i - 1] !== inOne[i] && inOne[j + 1] !== inOne[i] && j > i && deep >= 7) runs.push([i, j]);
     i = j;
   }
   return runs;
@@ -109,6 +112,18 @@ function inside(o: [number, number][], p: Spot) {
     if (xa > p.lng !== xb > p.lng && p.lat < ((yb - ya) * (p.lng - xa)) / (xb - xa) + ya) c = !c;
   }
   return c;
+}
+function wallDistance(o: [number, number][], p: Spot) {
+  let best = Infinity;
+  for (let i = 1; i < o.length; i++) {
+    const a = xy({ lat: o[i - 1][0], lng: o[i - 1][1] }, p);
+    const b = xy({ lat: o[i][0], lng: o[i][1] }, p);
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const l = dx * dx + dy * dy;
+    const u = l ? Math.max(0, Math.min(1, -(a.x * dx + a.y * dy) / l)) : 0;
+    best = Math.min(best, Math.hypot(a.x + u * dx, a.y + u * dy));
+  }
+  return best;
 }
 // (In it, or within a few metres of its walls: the building you're leaving or going into.)
 function near(o: [number, number][], p: Spot) {
@@ -154,14 +169,14 @@ export function joinWays(ways: [number, number][][], names: (string | null)[]): 
   return out;
 }
 
-// (On while it's being tried out: ?drift=1 on the day page, or MBM_DRIFT=1 for the route tests.)
+// (On. Off with ?drift=0 on the day page, or MBM_DRIFT=0 for the route tests, to compare.)
 export function driftOn(): boolean {
   try {
-    if (typeof process !== "undefined" && process.env?.MBM_DRIFT === "1") return true;
+    if (typeof process !== "undefined" && process.env?.MBM_DRIFT === "0") return false;
   } catch {}
   try {
-    return typeof window !== "undefined" && new URLSearchParams(window.location.search).get("drift") === "1";
+    return typeof window === "undefined" || new URLSearchParams(window.location.search).get("drift") !== "0";
   } catch {
-    return false;
+    return true;
   }
 }
