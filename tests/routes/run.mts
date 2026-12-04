@@ -160,6 +160,8 @@ for (const file of files.sort()) {
       const line = whole(t);
       if (line.length < 2) continue;
       const a = line[0], z = line[line.length - 1];
+      // (And whatever building the trip's own ends are in, whatever the stop's outline says.)
+      for (const bl of blds) if (inPoly(bl.o, a) || inPoly(bl.o, z)) ends.push(bl.o);
       const through = new Map<string, number>();
       for (let i = 1; i < line.length; i++) {
         const p = line[i - 1], q = line[i];
