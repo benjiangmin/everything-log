@@ -806,16 +806,26 @@ function Ring({
   const Ro = narrow ? Math.max(50, Math.min(w * 0.17, 100)) : 150;
   const thick = Ro * 0.34;
   const R = Ro - thick / 2;
-  const reach = Ro + (narrow ? 18 : 38); // where the names sit, out from the ring
-  const S = narrow ? 32 : 28; // (on a phone a name can take two lines) // names at least this far apart, up and down
+  const reach = Ro + (narrow ? 22 : 48); // where the names sit, out from the ring
+  const S = narrow ? 34 : 32; // (on a phone a name can take two lines) // names at least this far apart, up and down
 
   const gap = shown.length > 1 ? 0.012 : 0;
   const fracs = shown.map((sl) => (sum > 0 ? sl.seconds / sum : 0));
   const starts = fracs.map((_, i) => fracs.slice(0, i).reduce((t, f) => t + f, 0));
   const mids = fracs.map((f, i) => starts[i] + f / 2);
   const sideOf = (m: number) => (Math.sin(m * 2 * Math.PI) >= -0.001 ? 1 : -1);
-  const perSide = Math.max(shown.filter((_, i) => sideOf(mids[i]) > 0).length, shown.filter((_, i) => sideOf(mids[i]) < 0).length);
-  const H = Math.max(2 * reach + 20, perSide * S + 24);
+  // Names for the biggest few only (a year can have dozens of jobs, too many to read): the rest
+  // are just slices (pointing at one still says what it is, in the middle), all of them listed
+  // below.
+  const named = new Set(
+    shown
+      .map((sl, i) => ({ i, sec: sl.seconds }))
+      .sort((a, b) => b.sec - a.sec)
+      .slice(0, narrow ? 7 : 10)
+      .map((x) => x.i),
+  );
+  const perSide = Math.max(shown.filter((_, i) => named.has(i) && sideOf(mids[i]) > 0).length, shown.filter((_, i) => named.has(i) && sideOf(mids[i]) < 0).length);
+  const H = Math.max(2 * reach + 56, perSide * S + 40);
   const cx = w / 2;
   const cy = H / 2;
   const at = (f: number, r: number) => [cx + r * Math.sin(f * 2 * Math.PI), cy - r * Math.cos(f * 2 * Math.PI)] as const;
@@ -828,21 +838,22 @@ function Ring({
 
   // Each name: beside its slice, pushed out to the side (not over the ring's top or bottom),
   // then spread up and down so none overlap.
-  const labels = shown.map((sl, i) => {
+  const labels = shown.flatMap((sl, i) => {
+    if (!named.has(i)) return [];
     const m = mids[i];
     const side = sideOf(m);
     const [ax, ay] = at(m, Ro + 2);
     const [ex, ey] = at(m, Ro + 12);
     const x = cx + side * Math.max(Math.abs(reach * Math.sin(m * 2 * Math.PI)), Ro * (narrow ? 0.7 : 0.62));
-    return { sl, side, ax, ay, ex, ey, x, y: cy - reach * Math.cos(m * 2 * Math.PI) };
+    return [{ sl, side, ax, ay, ex, ey, x, y: cy - reach * Math.cos(m * 2 * Math.PI) }];
   });
   for (const side of [1, -1]) {
     const col = labels.filter((l) => l.side === side).sort((a, b) => a.y - b.y);
     for (let i = 1; i < col.length; i++) col[i].y = Math.max(col[i].y, col[i - 1].y + S);
-    if (col.length) col[col.length - 1].y = Math.min(col[col.length - 1].y, H - 12);
+    if (col.length) col[col.length - 1].y = Math.min(col[col.length - 1].y, H - 16);
     for (let i = col.length - 2; i >= 0; i--) col[i].y = Math.min(col[i].y, col[i + 1].y - S);
-    if (col.length && col[0].y < 12) {
-      col[0].y = 12;
+    if (col.length && col[0].y < 16) {
+      col[0].y = 16;
       for (let i = 1; i < col.length; i++) col[i].y = Math.max(col[i].y, col[i - 1].y + S);
     }
   }
@@ -856,6 +867,8 @@ function Ring({
   useLayoutEffect(() => {
     placed.current = labels;
     still.current = lit !== null;
+    // (Centred on its line: the drift keeps this, and with no drift it's just this.)
+    for (const el of nameEls.current) if (el && !el.style.translate) el.style.translate = "0 -50%";
   });
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -864,12 +877,12 @@ function Ring({
       raf = requestAnimationFrame(tick);
       if (still.current) return;
       placed.current.forEach((l, i) => {
-        const speed = 0.55 + ((i * 37) % 10) / 25;
+        const speed = 0.7 + ((i * 37) % 10) / 30; // (radians a second: a slow loop, each its own)
         const phase = i * 1.7;
-        const dy = 3.2 * Math.sin((t / 1000) * speed + phase);
-        const dx = 1.6 * Math.cos((t / 1000) * speed * 0.7 + phase);
+        const dy = 5 * Math.sin((t / 1000) * speed + phase);
+        const dx = 2.5 * Math.cos((t / 1000) * speed * 0.6 + phase);
         const el = nameEls.current[i];
-        if (el) el.style.translate = `${dx}px ${dy}px`;
+        if (el) el.style.translate = `${dx.toFixed(2)}px calc(-50% + ${dy.toFixed(2)}px)`;
         const ln = lineEls.current[i];
         if (ln) ln.setAttribute("points", `${l.ax},${l.ay} ${l.ex},${l.ey} ${l.x - l.side * 4 + dx},${l.y + dy}`);
       });
@@ -978,7 +991,7 @@ function Ring({
                 onBlur={() => setLit(null)}
                 onClick={() => pick(l.sl)}
                 aria-label={`${l.sl.name}: ${hm(l.sl.seconds)}, ${pctOf(l.sl.seconds, sum)}`}
-                className={`absolute z-10 flex -translate-y-1/2 items-center gap-1.5 rounded-full py-0.5 text-xs ${narrow ? "px-1 text-[11px] leading-tight" : "whitespace-nowrap px-2"} transition-[opacity,background-color,box-shadow] sm:text-sm ${
+                className={`absolute z-10 flex items-center gap-1.5 will-change-[translate] rounded-full py-0.5 text-xs ${narrow ? "px-1 text-[11px] leading-tight" : "whitespace-nowrap px-2"} transition-[opacity,background-color,box-shadow] sm:text-sm ${
                   l.side > 0 ? "" : "flex-row-reverse"
                 } ${on ? "z-20 bg-paper shadow-md ring-1 ring-line" : lit ? "opacity-40" : ""}`}
                 style={{ top: l.y, maxWidth: on ? undefined : room, ...(l.side > 0 ? { left: l.x } : { right: w - l.x }) }}
