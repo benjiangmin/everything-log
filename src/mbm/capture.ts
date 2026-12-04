@@ -17,7 +17,9 @@ export async function captureDay(d: Omit<DayInput, "now"> & { day: string; tz: s
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const res = await realFetch(input, init);
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (res.ok && /openstreetmap|valhalla|googleapis/.test(url)) {
+    // (Any server but this site and your database: the route server, Google's directions, the map's
+    // buildings, and the Overpass mirrors that answer "is there a building in between?".)
+    if (res.ok && /^https?:/.test(url) && !url.startsWith(location.origin) && !/supabase\.co/.test(url)) {
       const body = typeof init?.body === "string" ? init.body : undefined;
       try {
         const json = await res.clone().json();

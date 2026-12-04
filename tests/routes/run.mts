@@ -4,9 +4,9 @@
 // baseline: how far each trip's line moved, in metres) and checked against what you said really
 // happened (checks.json: "went past here", "never here").
 //
-//   npx tsx tests/routes/run.ts             run them all, show what changed and any failed checks
-//   npx tsx tests/routes/run.ts --accept    take this run as the new baseline
-//   npx tsx tests/routes/run.ts 2026-12-03  just that day
+//   npx tsx tests/routes/run.mts             run them all, show what changed and any failed checks
+//   npx tsx tests/routes/run.mts --accept    take this run as the new baseline
+//   npx tsx tests/routes/run.mts 2026-12-03  just that day
 //
 // The fixtures are your own days (where you went), so they're never in this repository: they're
 // in a folder of their own (MBM_FIXTURES, default ../mbm-fixtures/routes). A fixture missing some

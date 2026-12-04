@@ -8,9 +8,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:routes": "tsx tests/routes/run.ts",
+    "test:routes": "tsx tests/routes/run.mts",
     "test:stops": "node tests/stops/run.mjs",
-    "test": "node tests/stops/run.mjs && tsx tests/routes/run.ts"
+    "test": "node tests/stops/run.mjs && tsx tests/routes/run.mts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
