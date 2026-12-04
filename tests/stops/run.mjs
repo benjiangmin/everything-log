@@ -80,7 +80,16 @@ for (const f of files) {
           await tx.query(`select sync_locokit_visits($1, $2::jsonb)`, [c.sync.from, JSON.stringify(stops)]);
         }
         // Steps, in order ({now-8m} in one: that time; {place:<name>}: that place's id).
-        for (const sql of c.run ?? []) await tx.query(sql.replace(/\{(now[^}]*)\}/g, (_, t) => `'${rel(t)}'`).replace(/\{place:([^}]+)\}/g, (_, n) => `'${idOf(n)}'`));
+        // ("sync:<name>" in run: play in the phone's send c[<name>], like sync: below.)
+        for (const step of c.run ?? []) {
+          if (step.startsWith("sync:")) {
+            const stops = c[step.slice(5)].map((s) => ({ ...s, bldg: s.bldg?.startsWith("place:") ? `place:${idOf(s.bldg.slice(6))}` : s.bldg }));
+            await tx.query(`select sync_locokit_visits($1, $2::jsonb)`, [stops[0].arrived, JSON.stringify(stops)]);
+            continue;
+          }
+          const sql = step;
+          await tx.query(sql.replace(/\{(now[^}]*)\}/g, (_, t) => `'${rel(t)}'`).replace(/\{place:([^}]+)\}/g, (_, n) => `'${idOf(n)}'`));
+        }
         if (c.expect_blocks) {
           const got = (await tx.query(`select a.name, b.started_at, b.ended_at from blocks b join activities a on a.id = b.activity_id where b.source <> 'location' order by b.started_at`)).rows;
           const show = (b) => `${b.name} ${new Date(b.started_at).toISOString().slice(11, 16)}–${b.ended_at ? new Date(b.ended_at).toISOString().slice(11, 16) : "now"}`;
