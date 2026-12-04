@@ -187,7 +187,22 @@ function judge(raw: Dot[], matchedIn: Spot[], length: number, off?: boolean[]): 
   let len = 0;
   for (let i = 1; i < matched.length; i++) len += metres(matched[i - 1], matched[i]);
   if (len > length * 1.6 + 150) return null; // a long detour: not your route
-  const near = raw.map((d) => project(d, matched).dist <= Math.max(25, accOf(d) * 2.5));
+  // (Past either end of the match: your dots carry on where it stopped, so they're your way there,
+  // not GPS beside it. Dec 4, up to Steenbock: the match turned off 25 m short and the last dots
+  // north were pulled back onto its end.)
+  let total = 0;
+  for (let i = 1; i < matched.length; i++) total += metres(matched[i - 1], matched[i]);
+  const at = raw.map((d) => project(d, matched));
+  const near = raw.map((d, i) => at[i].dist <= Math.max(25, accOf(d) * 2.5));
+  // (Only a real way on: the last dots past its end, going 15 m+ further than it, sure of
+  // themselves.)
+  let k = raw.length;
+  while (k > 0 && at[k - 1].along >= total - 0.5 && at[k - 1].dist > 6) k--;
+  if (k > 0 && k < raw.length) {
+    const run = raw.slice(k - 1);
+    const far = Math.max(...run.map((d) => metres(d, matched[matched.length - 1])));
+    if (far >= 15 && run.every((d) => accOf(d) <= 20)) for (let i = k; i < raw.length; i++) near[i] = false;
+  }
   if (near.filter(Boolean).length < raw.length * 0.4) return null; // mostly somewhere else
   return blend(raw, matched, near, off);
 }
