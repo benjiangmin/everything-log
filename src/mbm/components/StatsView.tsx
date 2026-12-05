@@ -327,7 +327,6 @@ function TimeSpent({
 
   const [q, setQ] = useState(initial);
   const [sort, setSort] = useState<Sort>("most");
-  const [sortMenu, setSortMenu] = useState(false);
   const [listOpen, setListOpen] = useState(!!initial.trim());
   const [pins, setPins] = useState<string[]>(savedPins ?? []);
   const [problem, setProblem] = useState<string | null>(null);
@@ -506,7 +505,6 @@ function TimeSpent({
   const offerPin = canPin && typed && !pinnedKeys.has(key(typed));
   const pinFor = (name: string) => (canPin ? { pinned: pinnedKeys.has(key(name)), onToggle: () => togglePin(name) } : undefined);
 
-  const sortLabel = SORTS.find((o) => o.id === sort)!.label;
   return (
     <Card title="Time spent">
       {problem && <p className="mb-2 text-xs text-danger">{problem}</p>}
@@ -518,55 +516,7 @@ function TimeSpent({
       )}
 
       {/* Every job, folded away to start (open when you came with a search), and how it's sorted. */}
-      <div className="mt-4 flex items-center gap-1 border-t border-line pt-3">
-        <button
-          type="button"
-          onClick={() => setListOpen((v) => !v)}
-          aria-expanded={listOpen}
-          className="flex items-center gap-1.5 rounded-control px-2 py-1.5 text-sm font-semibold text-muted transition-colors hover:bg-surface hover:text-ink"
-        >
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true" className={`transition-transform ${listOpen ? "rotate-90" : ""}`}>
-            <path d="M9 5l7 7-7 7" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          All jobs
-        </button>
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setSortMenu((v) => !v)}
-            aria-haspopup="menu"
-            aria-expanded={sortMenu}
-            aria-label={`Sort: ${sortLabel}`}
-            title={`Sort: ${sortLabel}`}
-            className="grid size-8 place-items-center rounded-control text-muted transition-colors hover:bg-surface hover:text-ink"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
-          {sortMenu && (
-            <div role="menu" className="absolute left-0 top-full z-30 mt-1 w-32 rounded-card bg-paper p-1 text-sm shadow-xl shadow-ink/15 ring-1 ring-line">
-              {SORTS.map((o) => (
-                <button
-                  key={o.id}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={sort === o.id}
-                  onClick={() => {
-                    setSort(o.id);
-                    setSortMenu(false);
-                    setListOpen(true);
-                  }}
-                  className={`flex w-full items-center justify-between rounded-control px-2.5 py-1.5 text-left transition-colors hover:bg-surface ${sort === o.id ? "font-semibold text-ink" : "text-muted"}`}
-                >
-                  {o.label}
-                  {sort === o.id && <span aria-hidden="true">✓</span>}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+      <ListBar label="All jobs" open={listOpen} setOpen={setListOpen} sort={sort} setSort={setSort} />
       {listOpen && (
         <div className="mt-3">
       <div className="relative mb-3">
@@ -746,6 +696,7 @@ function useIconColors(names: string[], icons?: Record<string, string | null>) {
 // together as Other (which opens). The full list folds away below.
 function Apps({ apps, icons }: { apps: Stats["apps"]; icons?: Record<string, string | null> }) {
   const [all, setAll] = useState(false);
+  const [sort, setSort] = useState<Sort>("most");
   const total = apps.reduce((t, a) => t + a.seconds, 0);
   const colors = useIconColors(
     apps.map((a) => a.app),
@@ -772,19 +723,12 @@ function Apps({ apps, icons }: { apps: Stats["apps"]; icons?: Record<string, str
             slices={slices}
             total={total}
             label="Share of screen time"
-            middle={
-              <>
-                <span className="num whitespace-nowrap font-display text-sm font-semibold tracking-tight sm:text-4xl">{hm(total)}</span>
-                <span className="text-[10px] leading-tight text-muted sm:text-xs">screen time</span>
-              </>
-            }
+            middle={{ value: hm(total), caption: "screen time" }}
           />
-          <button type="button" onClick={() => setAll((v) => !v)} className="mt-3 text-sm text-muted underline-offset-4 hover:text-ink hover:underline">
-            {all ? "Hide the list" : `List all ${apps.length} apps`}
-          </button>
+          <ListBar label="All apps" open={all} setOpen={setAll} sort={sort} setSort={setSort} />
           {all && (
-            <ul className="mt-1">
-              {apps.map((a) => (
+            <ul className="mt-2">
+              {[...apps].sort((a, b) => (sort === "az" ? a.app.localeCompare(b.app) : sort === "least" ? a.seconds - b.seconds : b.seconds - a.seconds)).map((a) => (
                 <li key={a.app} className="flex items-center gap-3 py-1.5">
                   <AppIcon name={a.app} src={icons?.[a.app]} />
                   <span className="min-w-0 flex-1 truncate text-sm">{a.app}</span>
@@ -806,12 +750,13 @@ function sharedStart(a: string, b: string) {
   return i;
 }
 
-// The bits under 5% go together as Other, but Other is never more than 10% of the circle: while
+// When there are more than a handful, the bits under 5% go together as Other, but Other is never more than 10% of the circle: while
 // it would be, its biggest comes out on its own (a month or a year has dozens of small jobs).
 // Inside an opened one, the same, as an Other that doesn't open again.
 function foldOther(list: Slice[], total: number, locked = false): Slice[] {
   const sorted = [...list].sort((x, y) => y.seconds - x.seconds);
-  if (total <= 0) return sorted;
+  // (A handful of slices is easy to read, slivers and all: no Other needed.)
+  if (total <= 0 || sorted.length <= 8) return sorted;
   const small = sorted.filter((x) => x.seconds / total < 0.05);
   while (small.length >= 2 && small.reduce((t, x) => t + x.seconds, 0) / total > 0.1) small.shift();
   if (small.length < 2) return sorted;
@@ -825,6 +770,63 @@ function foldOther(list: Slice[], total: number, locked = false): Slice[] {
     jobs: small.flatMap((x) => (x.kind === "cat" ? x.jobs!.map((j) => ({ ...j, from: x.name })) : [{ name: x.name, color: x.color, seconds: x.seconds, ...(x.icon !== undefined ? { icon: x.icon } : {}) }])).sort((a, b) => b.seconds - a.seconds),
   };
   return [...sorted.filter((x) => !small.includes(x)), other];
+}
+
+// The fold-away list's bar: "> All jobs" (or apps) and how it's sorted.
+function ListBar({ label, open, setOpen, sort, setSort }: { label: string; open: boolean; setOpen: (v: boolean) => void; sort: Sort; setSort: (s: Sort) => void }) {
+  const [sortMenu, setSortMenu] = useState(false);
+  const sortLabel = SORTS.find((o) => o.id === sort)!.label;
+  return (
+    <div className="mt-4 flex items-center gap-1 border-t border-line pt-3">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="flex items-center gap-1.5 rounded-control px-2 py-1.5 text-sm font-semibold text-muted transition-colors hover:bg-surface hover:text-ink"
+      >
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true" className={`transition-transform ${open ? "rotate-90" : ""}`}>
+          <path d="M9 5l7 7-7 7" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        {label}
+      </button>
+      <div className="relative">
+        <button
+          type="button"
+          onClick={() => setSortMenu((v) => !v)}
+          aria-haspopup="menu"
+          aria-expanded={sortMenu}
+          aria-label={`Sort: ${sortLabel}`}
+          title={`Sort: ${sortLabel}`}
+          className="grid size-8 place-items-center rounded-control text-muted transition-colors hover:bg-surface hover:text-ink"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+        {sortMenu && (
+          <div role="menu" className="absolute left-0 top-full z-30 mt-1 w-32 rounded-card bg-paper p-1 text-sm shadow-xl shadow-ink/15 ring-1 ring-line">
+            {SORTS.map((o) => (
+              <button
+                key={o.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={sort === o.id}
+                onClick={() => {
+                  setSort(o.id);
+                  setSortMenu(false);
+                  setOpen(true);
+                }}
+                className={`flex w-full items-center justify-between rounded-control px-2.5 py-1.5 text-left transition-colors hover:bg-surface ${sort === o.id ? "font-semibold text-ink" : "text-muted"}`}
+              >
+                {o.label}
+                {sort === o.id && <span aria-hidden="true">✓</span>}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 // ---------- The circle ----------
@@ -873,7 +875,7 @@ function Ring({
   range?: Range;
   slices: Slice[];
   total: number;
-  middle?: ReactNode; // (in the hole, when nothing's pointed at: else tracked out of elapsed)
+  middle?: { value: string; caption: string }; // (in the hole, when nothing's pointed at: else tracked out of elapsed)
   label?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -892,20 +894,53 @@ function Ring({
   // A category (or Other) opened up: the circle is just its jobs, with a way back.
   const [inside, setInside] = useState<string | null>(null);
   const opened = inside ? slices.find((x) => x.key === inside) : undefined;
-  const shown: Slice[] = opened
-    ? foldOther(
-        opened.jobs!.map((j) => ({ key: `in:${j.from ?? ""}:${j.name}`, name: j.name, color: j.color, seconds: j.seconds, kind: "job" as const, ...(j.icon !== undefined ? { icon: j.icon } : {}) })),
-        opened.seconds,
-        true,
-      )
-    : slices;
+  const innerOf = (o: Slice): Slice[] =>
+    foldOther(
+      o.jobs!.map((j) => ({ key: `in:${j.from ?? ""}:${j.name}`, name: j.name, color: j.color, seconds: j.seconds, kind: "job" as const, ...(j.icon !== undefined ? { icon: j.icon } : {}) })),
+      o.seconds,
+      true,
+    );
+  const shown: Slice[] = opened ? innerOf(opened) : slices;
   const sum = opened ? opened.seconds : total;
+
+  // Opening a slice (or going back): it grows round the whole circle as its own slices spread
+  // out of it, and the rest fade away (backwards, going back). The names come back after.
+  const [trans, setTrans] = useState<{ dir: "in" | "out"; key: string; kids: Slice[]; ksum: number } | null>(null);
+  const [p, setP] = useState(1);
+  useEffect(() => {
+    if (!trans) return;
+    let raf = 0;
+    const t0 = performance.now();
+    const step = (t: number) => {
+      const q = Math.min(1, (t - t0) / 480);
+      setP(q);
+      if (q < 1) raf = requestAnimationFrame(step);
+      else setTrans(null);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [trans]);
+  const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const open = (sl: Slice) => {
+    setP(0);
+    if (!calm()) setTrans({ dir: "in", key: sl.key, kids: innerOf(sl), ksum: sl.seconds });
+    setInside(sl.key);
+  };
+  const back = () => {
+    if (!opened) return;
+    setP(0);
+    if (!calm()) setTrans({ dir: "out", key: opened.key, kids: shown, ksum: opened.seconds });
+    setInside(null);
+  };
 
   // The ring's size: big on a wide screen, smaller on a phone (room for the names either side).
   const narrow = w < 560;
   const Ro = narrow ? Math.max(50, Math.min(w * 0.15, 100)) : 150;
   const thick = Ro * 0.34;
   const R = Ro - thick / 2;
+  // (A number in the hole as big as fits across it: shorter ones bigger, never cut off.)
+  const hole = (Ro - thick) * 2;
+  const fit = (chars: number, withName = false) => Math.max(12, Math.min(hole * (withName ? 0.26 : 0.32), (hole * 0.84) / (Math.max(chars, 2) * 0.6)));
 
   const gap = shown.length > 1 ? 0.012 : 0;
   const fracs = shown.map((sl) => (sum > 0 ? sl.seconds / sum : 0));
@@ -918,7 +953,8 @@ function Ring({
     shown
       .map((sl, i) => ({ i, sec: sl.seconds }))
       .sort((a, b) => b.sec - a.sec)
-      .slice(0, narrow ? 7 : 10)
+      .filter((x) => sum > 0 && x.sec / sum >= 0.006)
+      .slice(0, narrow ? 9 : 16)
       .map((x) => x.i),
   );
   // Each name straight out from its slice, like a spoke: its line is one straight line from the
@@ -930,7 +966,7 @@ function Ring({
   // (How wide a name is, measured in the page's own font.)
   const widthOf = (sl: Slice) => {
     const textW = textWidth(sl.name, narrow ? 11 : 14, font);
-    return Math.ceil(Math.min(textW, narrow ? 84 : 230) + (sl.icon !== undefined ? 24 : 8) + 6 + (narrow ? 12 : 16) + 2 + 4);
+    return Math.ceil(Math.min(textW, narrow ? 84 : 230) + (sl.icon !== undefined ? 24 + 4 + 8 : 8) + 6 + (narrow ? 12 : 16) + 2 + 4);
   };
   type Box = { x: number; y: number; w: number; h: number };
   const boxes: Box[] = [];
@@ -952,7 +988,7 @@ function Ring({
     const sl = shown[i];
     const th = mids[i] * 2 * Math.PI;
     const ux = Math.sin(th), uy = -Math.cos(th);
-    const bw = widthOf(sl), bh = (narrow && textWidth(sl.name, 11, font) > 84 ? rowH + 12 : rowH) + (sl.icon !== undefined ? 6 : 0);
+    const bw = widthOf(sl), bh = (narrow && textWidth(sl.name, 11, font) > 84 ? rowH + 12 : rowH) + (sl.icon !== undefined ? 12 : 0);
     // (Mostly to one side: the box starts at the line's end, away from the ring. Near the top or
     // bottom: centred on it, above or below.)
     const side: 1 | -1 | 0 = Math.abs(ux) > 0.35 ? (ux > 0 ? 1 : -1) : 0;
@@ -1027,10 +1063,11 @@ function Ring({
       if (still.current) return;
       placed.current.forEach((l, i) => {
         const speed = 0.7 + ((i * 37) % 10) / 30; // (radians a second: a slow loop, each its own)
+        // (Whole pixels only, so the text stays sharp as it moves.)
         const d = 3.5 * Math.sin((t / 1000) * speed + i * 1.7);
-        const dx = d * l.ux, dy = d * l.uy;
+        const dx = Math.round(d * l.ux), dy = Math.round(d * l.uy);
         const el = nameEls.current[i];
-        if (el) el.style.transform = `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px)`;
+        if (el) el.style.transform = dx || dy ? `translate(${dx}px, ${dy}px)` : "";
         const ln = lineEls.current[i];
         if (ln) {
           ln.setAttribute("x2", (l.lx + dx).toFixed(2));
@@ -1046,7 +1083,7 @@ function Ring({
   const pick = (sl: Slice) => {
     if (sl.kind === "job" || sl.locked) return setLit((k) => (k === sl.key ? null : sl.key)); // (a tap, on a phone)
     setLit(null);
-    setInside(sl.key);
+    open(sl);
   };
 
   return (
@@ -1067,11 +1104,39 @@ function Ring({
                 stroke="currentColor"
                 strokeWidth={lit === l.sl.key ? 2.5 : 2}
                 strokeLinecap="round"
-                className={`text-muted transition-opacity ${lit === l.sl.key ? "opacity-90" : lit ? "opacity-15" : "opacity-50"}`}
+                className={`text-muted transition-opacity ${trans ? "opacity-0 duration-0" : `duration-300 ${lit === l.sl.key ? "opacity-90" : lit ? "opacity-15" : "opacity-50"}`}`}
               />
             ))}
             <circle cx={cx} cy={cy} r={R} fill="none" stroke="var(--surface)" strokeWidth={thick} />
-            {shown.map((sl, i) => {
+            {trans && (() => {
+              // (The outer circle, and where the opened slice sits in it.)
+              const outer = slices;
+              const of = outer.map((sl) => (total > 0 ? sl.seconds / total : 0));
+              const os = of.map((_, i) => of.slice(0, i).reduce((t, f) => t + f, 0));
+              const k = outer.findIndex((x) => x.key === trans.key);
+              const s0 = k >= 0 ? os[k] : 0, s1 = k >= 0 ? os[k] + of[k] : 1;
+              const raw = trans.dir === "in" ? p : 1 - p;
+              const e = raw < 0.5 ? 4 * raw ** 3 : 1 - (-2 * raw + 2) ** 3 / 2;
+              const g = gap;
+              const kf = trans.kids.map((x) => (trans.ksum > 0 ? x.seconds / trans.ksum : 0));
+              const ks = kf.map((_, i) => kf.slice(0, i).reduce((t, f) => t + f, 0));
+              return (
+                <g className="pointer-events-none">
+                  {outer.map((sl, i) =>
+                    i === k ? null : (
+                      <path key={`o-${sl.key}`} d={arc(os[i] + g / 2, Math.max(os[i] + of[i] - g / 2, os[i] + g / 2 + 0.002))} fill="none" stroke={sl.color} strokeWidth={thick} opacity={Math.max(0, 1 - e * 1.6)} />
+                    ),
+                  )}
+                  {trans.kids.map((sl, i) => {
+                    const st = s0 + ks[i] * (s1 - s0) + (ks[i] - (s0 + ks[i] * (s1 - s0))) * e;
+                    const fr = kf[i] * (s1 - s0) + (kf[i] - kf[i] * (s1 - s0)) * e;
+                    const gg = Math.min(g, fr * 0.4);
+                    return <path key={`k-${sl.key}`} d={arc(st + gg / 2, Math.max(st + fr - gg / 2, st + gg / 2 + 0.001))} fill="none" stroke={sl.color} strokeWidth={thick} />;
+                  })}
+                </g>
+              );
+            })()}
+            {!trans && shown.map((sl, i) => {
               const a0 = starts[i] + gap / 2;
               const a1 = Math.max(starts[i] + fracs[i] - gap / 2, a0 + 0.002);
               return (
@@ -1101,32 +1166,46 @@ function Ring({
             {litSl ? (
               <>
                 <span className="line-clamp-2 break-words text-xs leading-tight text-muted">{litSl.name}</span>
-                <span className={`num mt-0.5 font-display font-semibold tracking-tight ${narrow ? "text-base" : "text-2xl"}`}>{hm(litSl.seconds)}</span>
-                <span className="num text-xs text-muted">{pctOf(litSl.seconds, sum)}</span>
+                <span className="num whitespace-nowrap font-display font-semibold leading-none tracking-tight" style={{ fontSize: fit(hm(litSl.seconds).length, true) }}>
+                  {hm(litSl.seconds)}
+                </span>
               </>
             ) : opened ? (
               <>
                 <span className="line-clamp-2 break-words text-xs leading-tight text-muted">{opened.name}</span>
-                <span className={`num mt-0.5 font-display font-semibold tracking-tight ${narrow ? "text-base" : "text-2xl"}`}>{hm(opened.seconds)}</span>
+                <span className="num whitespace-nowrap font-display font-semibold leading-none tracking-tight" style={{ fontSize: fit(hm(opened.seconds).length, true) }}>
+                  {hm(opened.seconds)}
+                </span>
                 <button
                   type="button"
-                  onClick={() => setInside(null)}
+                  onClick={back}
                   className="pointer-events-auto mt-1 rounded-full px-2 py-0.5 text-xs font-semibold text-muted transition-colors hover:bg-surface hover:text-ink"
                 >
                   ← Back
                 </button>
               </>
-            ) : middle ? (
-              middle
             ) : (
-              <>
-                {/* Tracked out of the time gone by: hours for a day or week, days for a month or year. */}
-                <span className={`num font-display font-semibold tracking-tight ${narrow ? "text-lg" : "text-4xl"}`}>
-                  {amount(tracked, range)}
-                  <span className={`font-medium text-muted ${narrow ? "text-xs" : "text-xl"}`}>/{amount(elapsed, range)}</span>
-                </span>
-                <span className={`text-muted ${narrow ? "text-[10px] leading-tight" : "text-xs"}`}>{range === "day" || range === "week" ? "hours tracked" : "days tracked"}</span>
-              </>
+              (() => {
+                // (Tracked out of the time gone by: hours for a day or week, days for a month or year.)
+                const main = middle ? middle.value : amount(tracked, range);
+                const rest = middle ? "" : `/${amount(elapsed, range)}`;
+                const size = fit(main.length + rest.length * 0.5);
+                return (
+                  <>
+                    <span className="num whitespace-nowrap font-display font-semibold leading-none tracking-tight" style={{ fontSize: size }}>
+                      {main}
+                      {rest && (
+                        <span className="font-medium text-muted" style={{ fontSize: size * 0.5 }}>
+                          {rest}
+                        </span>
+                      )}
+                    </span>
+                    <span className={`mt-1 text-muted ${narrow ? "text-[10px] leading-tight" : "text-xs"}`}>
+                      {middle ? middle.caption : range === "day" || range === "week" ? "hours tracked" : "days tracked"}
+                    </span>
+                  </>
+                );
+              })()
             )}
           </div>
 
@@ -1139,8 +1218,8 @@ function Ring({
                 ref={(el) => {
                   nameEls.current[i] = el;
                 }}
-                className={`absolute flex will-change-transform ${on ? "z-20" : "z-10"} ${l.side === 1 ? "justify-start" : l.side === -1 ? "justify-end" : `justify-center ${l.uy < 0 ? "items-end" : "items-start"}`}`}
-                style={{ left: l.bx, top: l.by, width: l.bw, height: l.bh }}
+                className={`absolute flex transition-opacity duration-300 ${trans ? "pointer-events-none opacity-0" : "opacity-100"} ${on ? "z-20" : "z-10"} ${l.side === 1 ? "justify-start" : l.side === -1 ? "justify-end" : `justify-center ${l.uy < 0 ? "items-end" : "items-start"}`}`}
+                style={{ left: Math.round(l.bx), top: Math.round(l.by), width: l.bw, height: l.bh }}
               >
                 <button
                   type="button"
@@ -1150,7 +1229,7 @@ function Ring({
                   onBlur={() => setLit(null)}
                   onClick={() => pick(l.sl)}
                   aria-label={`${l.sl.name}: ${hm(l.sl.seconds)}, ${pctOf(l.sl.seconds, sum)}`}
-                  className={`flex ${on ? "max-w-none" : "max-w-full"} items-center gap-1.5 self-center rounded-full border bg-paper py-0.5 text-xs transition-[opacity,box-shadow,border-color] ${narrow ? "px-1.5 text-[11px] leading-tight" : "whitespace-nowrap px-2 sm:text-sm"} ${
+                  className={`flex ${on ? "max-w-none" : "max-w-full"} items-center self-center rounded-full border bg-paper text-xs ${l.sl.icon !== undefined ? "gap-2 py-1.5" : "gap-1.5 py-0.5"} transition-[opacity,box-shadow,border-color] ${narrow ? `${l.sl.icon !== undefined ? "px-2" : "px-1.5"} text-[11px] leading-tight` : `whitespace-nowrap ${l.sl.icon !== undefined ? "px-2.5" : "px-2"} sm:text-sm`} ${
                     l.side === -1 ? "flex-row-reverse" : ""
                   } ${on ? "border-ink/30 shadow-md" : lit ? "border-line opacity-40" : "border-line"}`}
                 >
@@ -1160,12 +1239,7 @@ function Ring({
                     <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ background: l.sl.color }} />
                   )}
                   <span className={`min-w-0 font-medium ${narrow ? `line-clamp-2 ${l.side === -1 ? "text-right" : "text-left"}` : "truncate"}`}>{l.sl.name}</span>
-                  {on && (
-                    <span className="num shrink-0 text-muted">
-                      {pctOf(l.sl.seconds, sum)}
-                      {narrow ? "" : ` · ${hm(l.sl.seconds)}`}
-                    </span>
-                  )}
+                  {on && <span className="num shrink-0 text-muted">{pctOf(l.sl.seconds, sum)}</span>}
                 </button>
               </div>
             );
