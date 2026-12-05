@@ -522,11 +522,8 @@ function TimeSpent({
 
       {/* Every job, folded away to start (open when you came with a search), and how it's sorted:
           a box of its own, a shade darker, inside the card. */}
-      <div className="mt-5 rounded-card border border-line bg-surface/50 p-3 sm:p-4">
-      <ListBar label="All jobs" open={listOpen} setOpen={setListOpen} sort={sort} setSort={setSort} />
-      {listOpen && (
-        <div className="mt-3">
-      <div className="relative mb-3">
+      <ListBox label="All jobs" open={listOpen} setOpen={setListOpen} sort={sort} setSort={setSort} search={
+      <div className="relative min-w-0 flex-1">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted">
           <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2.2" />
           <path d="M20 20l-3.5-3.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
@@ -538,7 +535,7 @@ function TimeSpent({
           onKeyDown={(e) => e.key === "Escape" && setQ("")}
           placeholder={canPin ? "Search, or pin something…" : "Search your activities…"}
           aria-label="Search your activities"
-          className="w-full rounded-full border border-line bg-paper py-2 pl-9 pr-9 text-sm outline-none transition-colors placeholder:text-muted focus:border-ink [&::-webkit-search-cancel-button]:hidden"
+          className="w-full rounded-control border border-line bg-paper py-1.5 pl-9 pr-9 text-sm outline-none transition-colors placeholder:text-muted focus:border-ink [&::-webkit-search-cancel-button]:hidden"
         />
         {q && (
           <button
@@ -553,6 +550,8 @@ function TimeSpent({
           </button>
         )}
       </div>
+      }>
+        <div className="mt-3">
       {offerPin && (
         <button
           type="button"
@@ -631,8 +630,7 @@ function TimeSpent({
             <JobList slices={slices} total={pieTotal} sort={sort} pinFor={pinFor} />
           )}
         </div>
-      )}
-      </div>
+      </ListBox>
       {hidden.length > 0 && !query && (
         <p className="mt-3 text-xs text-muted">
           Not shown: {hidden.map((a) => a.name).join(", ")} (
@@ -737,9 +735,7 @@ function Apps({ apps, icons }: { apps: Stats["apps"]; icons?: Record<string, str
             label="Share of screen time"
             middle={{ value: hm(total), caption: "screen time" }}
           />
-          <div className="mt-5 rounded-card border border-line bg-surface/50 p-3 sm:p-4">
-          <ListBar label="All apps" open={all} setOpen={setAll} sort={sort} setSort={setSort} />
-          {all && (
+          <ListBox label="All apps" open={all} setOpen={setAll} sort={sort} setSort={setSort}>
             <ul className="mt-2">
               {[...apps].sort((a, b) => (sort === "az" ? a.app.localeCompare(b.app) : sort === "least" ? a.seconds - b.seconds : b.seconds - a.seconds)).map((a) => (
                 // Like the iPhone's Screen Time: the icon on the left; name, time and a bar (in
@@ -758,8 +754,7 @@ function Apps({ apps, icons }: { apps: Stats["apps"]; icons?: Record<string, str
                 </li>
               ))}
             </ul>
-          )}
-          </div>
+          </ListBox>
         </>
       )}
     </Card>
@@ -796,23 +791,64 @@ function foldOther(list: Slice[], total: number, locked = false): Slice[] {
 }
 
 // The fold-away list's bar: "> All jobs" (or apps) and how it's sorted.
-function ListBar({ label, open, setOpen, sort, setSort }: { label: string; open: boolean; setOpen: (v: boolean) => void; sort: Sort; setSort: (s: Sort) => void }) {
+// The fold-away list: a box of its own, a shade darker, inside the card. Shut, the whole box
+// opens it; open, its row has the sort button and (for jobs) the search, faded in.
+function ListBox({
+  label,
+  open,
+  setOpen,
+  sort,
+  setSort,
+  search,
+  children,
+}: {
+  label: string;
+  open: boolean;
+  setOpen: (v: boolean) => void;
+  sort: Sort;
+  setSort: (s: Sort) => void;
+  search?: ReactNode;
+  children: ReactNode;
+}) {
   const [sortMenu, setSortMenu] = useState(false);
   const sortLabel = SORTS.find((o) => o.id === sort)!.label;
+  const menuBox = useRef<HTMLDivElement>(null);
+  // (The sort menu shuts when you click anywhere else.)
+  useEffect(() => {
+    if (!sortMenu) return;
+    const away = (e: PointerEvent) => {
+      if (!menuBox.current?.contains(e.target as Node)) setSortMenu(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setSortMenu(false);
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [sortMenu]);
   return (
+    <div
+      onClick={open ? undefined : () => setOpen(true)}
+      className={`mt-5 rounded-card border border-line bg-surface/50 p-3 transition-colors sm:p-4 ${open ? "" : "cursor-pointer hover:bg-surface"}`}
+    >
     <div className="flex items-center gap-1">
       <button
         type="button"
-        onClick={() => setOpen(!open)}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen(!open);
+        }}
         aria-expanded={open}
-        className="flex items-center gap-1.5 rounded-control px-2 py-1.5 text-sm font-semibold text-muted transition-colors hover:bg-surface hover:text-ink"
+        className="flex shrink-0 items-center gap-1.5 rounded-control px-2 py-1.5 text-sm font-semibold text-muted transition-colors hover:bg-surface hover:text-ink"
       >
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true" className={`transition-transform ${open ? "rotate-90" : ""}`}>
           <path d="M9 5l7 7-7 7" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
         {label}
       </button>
-      <div className="relative">
+      <div className={`flex min-w-0 flex-1 items-center gap-2 transition-[opacity,visibility] duration-200 ${open ? "visible opacity-100" : "invisible opacity-0"}`}>
+      <div className="relative" ref={menuBox}>
         <button
           type="button"
           onClick={() => setSortMenu((v) => !v)}
@@ -848,6 +884,10 @@ function ListBar({ label, open, setOpen, sort, setSort }: { label: string; open:
           </div>
         )}
       </div>
+      {search}
+      </div>
+    </div>
+    {open && children}
     </div>
   );
 }
@@ -980,12 +1020,12 @@ function Ring({
       .slice(0, narrow ? 9 : 16)
       .map((x) => x.i),
   );
-  // The names sit in two columns, left and right of the circle, each on its own row, in the same
-  // order as their slices (so no two lines cross), each joined to its slice by one straight line.
-  // Rows are spread as little as they can be from level with their slice. Out from the circle's
-  // middle the names sit further out (there's the most room there); a name pushed down from near
-  // the top goes further out still, so its line never cuts back across the ring.
-  const gapRow = narrow ? 4 : 6;
+  // Where each name goes. Its best spot is straight out from its slice, just past the ring. It may
+  // go further out along that line (much further for a slice facing left or right, where the
+  // room is; less for one facing up or down), or turn a little from it up or down (a few
+  // degrees), whichever strays least, until it doesn't sit on another name or the ring. (Names
+  // may sit over another's line.) The ones facing most up or down go first: they've the least
+  // room; then those facing sideways fill in, going out as far as they need.
   const rowH = narrow ? 26 : 28;
   // (How wide a name is, measured in the page's own font.)
   const widthOf = (sl: Slice) => {
@@ -995,79 +1035,43 @@ function Ring({
   // (Where the line ends, in from the name's inner edge: under its dot or icon, so the name sits
   // on the line rather than the line stopping at it.)
   const inset = (sl: Slice) => (sl.icon !== undefined ? (narrow ? 8 : 10) + 12 + 1 : (narrow ? 6 : 8) + 4 + 1);
-  const r0 = Ro + (narrow ? 14 : 22); // (level with the slice, a little out from the ring)
-  const clear = Ro + (narrow ? 12 : 26); // (no name nearer the middle than this)
   type Spot = { i: number; side: 1 | -1; ax: number; ay: number; y: number; x: number; bw: number; bh: number; inn: number };
+  type Box = { x: number; y: number; w: number; h: number };
   const spots: Spot[] = [];
-  for (const side of [1, -1] as const) {
-    const items = [...named]
-      .filter((i) => (Math.sin(mids[i] * 2 * Math.PI) >= 0 ? 1 : -1) === side)
-      .map((i) => {
-        const th = mids[i] * 2 * Math.PI;
-        const sl = shown[i];
-        const bh = (narrow && textWidth(sl.name, 11, font) > 84 ? rowH + 12 : rowH) + (sl.icon !== undefined ? 12 : 0);
-        // (Near the top or bottom, out by half its own height more, so it clears the ring.)
-        const want = -Math.cos(th) * (r0 + (Math.abs(Math.cos(th)) * bh) / 2);
-        return { i, ax: (Ro - 2) * Math.sin(th), ay: -(Ro - 2) * Math.cos(th), want, bw: widthOf(sl), bh, inn: inset(sl) };
-      })
-      .sort((a, b) => a.want - b.want);
-    // (Rows: the least moving that keeps them apart. Runs of names that would overlap become one
-    // block, set where it's nearest to where its names want to be, on average.)
-    type Block = { from: number; to: number; top: number };
-    const blocks: Block[] = [];
-    const offs: number[] = [];
-    let acc = 0;
-    items.forEach((it, n) => {
-      offs.push(acc);
-      acc += it.bh + gapRow;
-      blocks.push({ from: n, to: n, top: it.want - it.bh / 2 });
-      const span = (b: Block) => offs[b.to] - offs[b.from] + items[b.to].bh;
-      const place = (b: Block) => {
-        let t = 0;
-        for (let m = b.from; m <= b.to; m++) t += items[m].want - items[m].bh / 2 - (offs[m] - offs[b.from]);
-        b.top = t / (b.to - b.from + 1);
-      };
-      while (blocks.length > 1) {
-        const b = blocks[blocks.length - 1], a = blocks[blocks.length - 2];
-        if (a.top + span(a) + gapRow <= b.top) break;
-        a.to = b.to;
-        blocks.pop();
-        place(a);
-      }
-    });
-    for (const b of blocks) {
-      for (let m = b.from; m <= b.to; m++) {
-        const it = items[m];
-        const y = b.top + (offs[m] - offs[b.from]) + it.bh / 2;
-        // (How far out: clear of the ring at this height…)
-        const far = Math.max(narrow ? 8 : 14, Math.sqrt(Math.max(0, clear * clear - Math.max(0, Math.abs(y) - it.bh / 2) ** 2)));
-        // (…and far enough that the line heads out from the ring, not back across it.)
-        const ux = Math.max(Math.abs(it.ax), 1);
-        const need = (Ro * Ro * 1.04 - y * it.ay) / ux - it.inn;
-        let x = Math.max(far, need);
-        const room = w / 2 - 2 - it.bw;
-        if (x > room) {
-          // (Too wide for its side. Fully above or below the circle it can slide in past the
-          // middle; beside the circle there's no room: a slice without its name.)
-          x = Math.max(room, -w / 2 + 2);
-          const nx = Math.max(x, Math.min(0, x + it.bw)), ny = Math.max(Math.abs(y) - it.bh / 2, 0);
-          if (Math.hypot(nx, ny) < Ro + 4 || x + it.inn < (Ro * Ro - y * it.ay) / ux) continue;
-        }
-        spots.push({ i: it.i, side, ax: it.ax, ay: it.ay, y, x, bw: it.bw, bh: it.bh, inn: it.inn });
-      }
+  const taken: Box[] = [];
+  const gapB = narrow ? 3 : 5;
+  const near = Ro + (narrow ? 10 : 18); // (the nearest a name's line end comes to the middle)
+  const byNeed = [...named].sort((a, b) => Math.abs(Math.cos(mids[b] * 2 * Math.PI)) - Math.abs(Math.cos(mids[a] * 2 * Math.PI)) || shown[b].seconds - shown[a].seconds);
+  for (const i of byNeed) {
+    const sl = shown[i];
+    const th = mids[i] * 2 * Math.PI;
+    const sideways = Math.abs(Math.sin(th)); // (1 facing left or right, 0 facing up or down)
+    const bw = widthOf(sl);
+    const bh = (narrow && textWidth(sl.name, 11, font) > 84 ? rowH + 12 : rowH) + (sl.icon !== undefined ? 12 : 0);
+    const inn = inset(sl);
+    const reach = near + (narrow ? 40 : 70) + (narrow ? 60 : 260) * sideways; // (how far out it may go)
+    const turn = 8 + 10 * (1 - sideways); // (degrees it may turn up or down: more near the top and bottom)
+    const cands: { cost: number; r: number; d: number }[] = [];
+    const start = near + (narrow ? 6 : 34) * sideways; // (sideways ones stand further out to begin with)
+    for (let r = start; r <= reach; r += 5) for (let d = -turn; d <= turn + 0.01; d += 2) cands.push({ cost: (r - start) / 5 + Math.abs(d) * 1.4, r, d });
+    cands.sort((a, b) => a.cost - b.cost);
+    let got: Spot | null = null;
+    for (const c of cands) {
+      const t = th + (c.d * Math.PI) / 180;
+      const px = c.r * Math.sin(t), py = -c.r * Math.cos(t);
+      const side: 1 | -1 = Math.sin(th) >= 0 ? 1 : -1;
+      // (The name's inner edge sits on the spot, its dot right there; level with it.)
+      const x0 = side === 1 ? px - inn : px + inn - bw;
+      const b: Box = { x: x0, y: py - bh / 2, w: bw, h: bh };
+      if (b.x < -w / 2 + 2 || b.x + b.w > w / 2 - 2) continue;
+      const nx = Math.max(b.x, Math.min(0, b.x + b.w)), ny = Math.max(b.y, Math.min(0, b.y + b.h));
+      if (Math.hypot(nx, ny) < Ro + 4) continue; // (on the ring)
+      if (taken.some((o) => b.x < o.x + o.w + gapB && o.x < b.x + b.w + gapB && b.y < o.y + o.h + gapB && o.y < b.y + b.h + gapB)) continue;
+      taken.push(b);
+      got = { i, side, ax: (Ro - 2) * Math.sin(th), ay: -(Ro - 2) * Math.cos(th), y: py, x: side === 1 ? x0 : -(x0 + bw), bw, bh, inn };
+      break;
     }
-  }
-  // (Names slid in past the middle mustn't sit on one from the other side: the smaller slice's
-  // goes.)
-  for (let a = spots.length - 1; a >= 0; a--) {
-    const A = spots[a];
-    const ax0 = A.side === 1 ? A.x : -A.x - A.bw;
-    const hit = spots.some((B, b) => {
-      if (b === a || B.side === A.side) return false;
-      const bx0 = B.side === 1 ? B.x : -B.x - B.bw;
-      return ax0 < bx0 + B.bw + 4 && bx0 < ax0 + A.bw + 4 && Math.abs(A.y - B.y) < (A.bh + B.bh) / 2 + 2 && shown[B.i].seconds >= shown[A.i].seconds;
-    });
-    if (hit) spots.splice(a, 1);
+    if (got) spots.push(got); // (else no room: a slice without its name; pointing at it says what it is)
   }
   const top = Math.min(-Ro, ...spots.map((s) => s.y - s.bh / 2)) - 8;
   const bottom = Math.max(Ro, ...spots.map((s) => s.y + s.bh / 2)) + 8;
@@ -1121,12 +1125,13 @@ function Ring({
       placed.current.forEach((l, i) => {
         const speed = 0.7 + ((i * 37) % 10) / 30; // (radians a second: a slow loop, each its own)
         // (Smooth: fractions of a pixel. Not its own layer, so the text is drawn fresh each frame
-        // rather than a blurred picture of it sliding; shaped by its outlines, not snapped to
-        // the pixel grid, so the letters don't flicker as they cross it.)
+        // rather than a blurred picture of it sliding.)
         const d = 3.5 * Math.sin((t / 1000) * speed + i * 1.7);
         const dx = d * l.ux, dy = d * l.uy;
         const el = nameEls.current[i];
-        if (el) el.style.translate = `${dx.toFixed(2)}px ${dy.toFixed(2)}px`;
+        // (The tiny turn makes the browser lay the letters out freely rather than snapped to whole
+        // pixels, so the words glide with their bubble instead of stepping inside it.)
+        if (el) el.style.transform = `translate(${dx.toFixed(3)}px, ${dy.toFixed(3)}px) rotate(0.02deg)`;
         const ln = lineEls.current[i];
         if (ln) {
           ln.setAttribute("x2", (l.lx + dx).toFixed(2));
