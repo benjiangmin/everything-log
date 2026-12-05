@@ -1049,11 +1049,11 @@ function Ring({
     const bw = widthOf(sl);
     const bh = (narrow && textWidth(sl.name, 11, font) > 84 ? rowH + 12 : rowH) + (sl.icon !== undefined ? 12 : 0);
     const inn = inset(sl);
-    const reach = near + (narrow ? 40 : 70) + (narrow ? 60 : 260) * sideways; // (how far out it may go)
-    const turn = 8 + 10 * (1 - sideways); // (degrees it may turn up or down: more near the top and bottom)
+    const reach = near + (narrow ? 70 : 170) + (narrow ? 50 : 200) * sideways; // (how far out it may go)
+    const turn = 5; // (degrees it may turn up or down: a little, so it still lines up with its slice)
     const cands: { cost: number; r: number; d: number }[] = [];
     const start = near + (narrow ? 6 : 34) * sideways; // (sideways ones stand further out to begin with)
-    for (let r = start; r <= reach; r += 5) for (let d = -turn; d <= turn + 0.01; d += 2) cands.push({ cost: (r - start) / 5 + Math.abs(d) * 1.4, r, d });
+    for (let r = start; r <= reach; r += 5) for (let d = -turn; d <= turn + 0.01; d += 1) cands.push({ cost: (r - start) / 5 + Math.abs(d) * 1.6, r, d });
     cands.sort((a, b) => a.cost - b.cost);
     let got: Spot | null = null;
     for (const c of cands) {
@@ -1124,14 +1124,12 @@ function Ring({
       if (still.current) return;
       placed.current.forEach((l, i) => {
         const speed = 0.7 + ((i * 37) % 10) / 30; // (radians a second: a slow loop, each its own)
-        // (Smooth: fractions of a pixel. Not its own layer, so the text is drawn fresh each frame
-        // rather than a blurred picture of it sliding.)
         const d = 3.5 * Math.sin((t / 1000) * speed + i * 1.7);
         const dx = d * l.ux, dy = d * l.uy;
         const el = nameEls.current[i];
-        // (The tiny turn makes the browser lay the letters out freely rather than snapped to whole
-        // pixels, so the words glide with their bubble instead of stepping inside it.)
-        if (el) el.style.transform = `translate(${dx.toFixed(3)}px, ${dy.toFixed(3)}px) rotate(0.02deg)`;
+        // (Each name is its own layer, moved whole: the words glide with their bubble. Drawn
+        // fresh instead, the bubble glides but the letters snap to whole pixels and step.)
+        if (el) el.style.transform = `translate3d(${dx.toFixed(3)}px, ${dy.toFixed(3)}px, 0)`;
         const ln = lineEls.current[i];
         if (ln) {
           ln.setAttribute("x2", (l.lx + dx).toFixed(2));
@@ -1277,7 +1275,7 @@ function Ring({
                 ref={(el) => {
                   nameEls.current[i] = el;
                 }}
-                className={`absolute flex transition-opacity duration-300 ${trans ? "pointer-events-none opacity-0" : "opacity-100"} ${on ? "z-20" : "z-10"} ${l.side === 1 ? "justify-start" : l.side === -1 ? "justify-end" : `justify-center ${l.uy < 0 ? "items-end" : "items-start"}`}`}
+                className={`absolute flex transition-opacity duration-300 will-change-transform ${trans ? "pointer-events-none opacity-0" : "opacity-100"} ${on ? "z-20" : "z-10"} ${l.side === 1 ? "justify-start" : l.side === -1 ? "justify-end" : `justify-center ${l.uy < 0 ? "items-end" : "items-start"}`}`}
                 style={{ left: Math.round(l.bx), top: Math.round(l.by), width: l.bw, height: l.bh }}
               >
                 <button
