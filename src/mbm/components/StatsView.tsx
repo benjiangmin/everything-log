@@ -8,8 +8,6 @@ import { orderPins, setPinned } from "@/app/mbm/actions";
 import { goalNote as goalOf, type GoalNote } from "@/mbm/goals";
 import { NEWS_DOT } from "@/mbm/useSocialNews";
 import type { JobMeta, Range, Stats } from "@/mbm/stats";
-import { useRouteColor } from "@/mbm/mapLook";
-import { paintOf } from "@/mbm/mapLooks";
 
 // The numbers for a day / week / month / year: totals up top, then time per activity (with a
 // search: "time spent on …") and time per app.
@@ -388,7 +386,7 @@ function TimeSpent({
   };
   // (A function: it uses max and pinFor, worked out further down.)
   const pinnedRows = () => (
-    <ul className="mb-5">
+    <ul className="mb-5 grid gap-x-8 sm:grid-cols-2">
       {pinned.map((a, i) => (
         <li
           key={`pin-${a.name}`}
@@ -493,20 +491,9 @@ function TimeSpent({
   const pieTotal = slices.reduce((t, x) => t + x.seconds, 0);
   slices.sort((x, y) => y.seconds - x.seconds);
   {
-    const small = slices.filter((x) => pieTotal > 0 && x.seconds / pieTotal < 0.05);
-    if (small.length >= 2) {
-      const other: Slice = {
-        key: "other",
-        name: "Other",
-        color: "#b9ab9b",
-        seconds: small.reduce((t, x) => t + x.seconds, 0),
-        kind: "other",
-        jobs: small.flatMap((x) => (x.kind === "cat" ? x.jobs!.map((j) => ({ ...j, from: x.name })) : [{ name: x.name, color: x.color, seconds: x.seconds }])).sort((a, b) => b.seconds - a.seconds),
-      };
-      const big = slices.filter((x) => !small.includes(x));
-      slices.length = 0;
-      slices.push(...big, other);
-    }
+    const folded = foldOther(slices, pieTotal);
+    slices.length = 0;
+    slices.push(...folded);
   }
   const shownRest = items; // (only listed like this while searching: otherwise the circle)
   const max = Math.max(0, ...pinned.map((a) => a.seconds), ...items.map((i) => (i.kind === "job" ? i.a.seconds : i.seconds)));
@@ -701,41 +688,112 @@ function TimeSpent({
   );
 }
 
+// Soft colors for apps whose icon can't be read (no icon, or the picture won't let us look).
+const APP_COLORS = ["#8fb3d9", "#e0a27a", "#9cc59a", "#c9a0d6", "#e6c46b", "#86c4bf", "#e49aa6", "#a9b0c9", "#c7b08a", "#9fb8a0"];
+
+// Each app's color, from its icon: the average of its colorful pixels (white and black edges
+// left out), toned down a little so it sits with the rest of the page.
+function useIconColors(names: string[], icons?: Record<string, string | null>) {
+  const [colors, setColors] = useState<Record<string, string>>({});
+  const key = names.join("\u0000");
+  useEffect(() => {
+    let live = true;
+    for (const name of names) {
+      const src = icons?.[name];
+      if (!src) continue;
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.decoding = "async";
+      img.onload = () => {
+        try {
+          const c = document.createElement("canvas");
+          c.width = c.height = 24;
+          const g = c.getContext("2d", { willReadFrequently: true });
+          if (!g) return;
+          g.drawImage(img, 0, 0, 24, 24);
+          const d = g.getImageData(0, 0, 24, 24).data;
+          let r = 0, gr = 0, b = 0, wsum = 0, ar = 0, ag = 0, ab = 0, n = 0;
+          for (let p = 0; p < d.length; p += 4) {
+            if (d[p + 3] < 200) continue;
+            const R = d[p], G = d[p + 1], B = d[p + 2];
+            ar += R; ag += G; ab += B; n++;
+            const mx = Math.max(R, G, B), mn = Math.min(R, G, B);
+            const sat = mx === 0 ? 0 : (mx - mn) / mx;
+            if (mx < 40 || (mx > 235 && sat < 0.1)) continue;
+            const wt = sat * sat + 0.02;
+            r += R * wt; gr += G * wt; b += B * wt; wsum += wt;
+          }
+          if (!n) return;
+          const [R, G, B] = wsum > 1 ? [r / wsum, gr / wsum, b / wsum] : [ar / n, ag / n, ab / n];
+          // (A touch lighter, like the job colors.)
+          const mix = (v: number) => Math.round(v * 0.85 + 255 * 0.15);
+          if (live) setColors((m) => ({ ...m, [name]: `rgb(${mix(R)}, ${mix(G)}, ${mix(B)})` }));
+        } catch {
+          // (The picture's host doesn't let us read it: the soft color stays.)
+        }
+      };
+      img.src = src;
+    }
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- (the names, joined, are the key)
+  }, [key, icons]);
+  return colors;
+}
+
+// Screen time as a wheel, like the jobs': each app's icon and name round it, the small ones
+// together as Other (which opens). The full list folds away below.
 function Apps({ apps, icons }: { apps: Stats["apps"]; icons?: Record<string, string | null> }) {
   const [all, setAll] = useState(false);
-  const max = apps[0]?.seconds ?? 0;
-  // The bars in your route color (Account: the color your routes and buildings are drawn in).
-  // (White would vanish on the page: a soft grey then.)
-  const route = useRouteColor();
-  const bar = route === "white" ? "#c9b8a6" : paintOf(route).route;
+  const total = apps.reduce((t, a) => t + a.seconds, 0);
+  const colors = useIconColors(
+    apps.map((a) => a.app),
+    icons,
+  );
+  const slices = foldOther(
+    apps.map((a, i) => ({
+      key: `app:${a.app}`,
+      name: a.app,
+      color: colors[a.app] ?? APP_COLORS[i % APP_COLORS.length],
+      seconds: a.seconds,
+      kind: "job" as const,
+      icon: icons?.[a.app] ?? null,
+    })),
+    total,
+  );
   return (
     <Card title="Screen time by app">
       {apps.length === 0 ? (
         <p className="text-sm text-muted">No app use recorded. (It comes from the Shortcuts automation on your phone.)</p>
       ) : (
-        <ul>
-          {(all ? apps : apps.slice(0, LIST)).map((a) => (
-            // Like the iPhone's Screen Time: the app's icon on the left; its name, time and bar
-            // stacked on the right.
-            <li key={a.app} className="flex items-center gap-3 py-2">
-              <AppIcon name={a.app} src={icons?.[a.app]} big />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-baseline gap-2 text-sm">
-                  <span className="min-w-0 flex-1 truncate">{a.app}</span>
-                  <span className="num text-muted">{hm(a.seconds)}</span>
-                </div>
-                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface">
-                  <div className="h-full rounded-full" style={{ background: bar, width: `${max > 0 ? Math.max(2, (a.seconds / max) * 100) : 0}%` }} />
-                </div>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      {apps.length > LIST && (
-        <button type="button" onClick={() => setAll((v) => !v)} className="mt-2 text-sm text-muted underline-offset-4 hover:text-ink hover:underline">
-          {all ? "Show fewer" : `Show all ${apps.length}`}
-        </button>
+        <>
+          <Ring
+            slices={slices}
+            total={total}
+            label="Share of screen time"
+            middle={
+              <>
+                <span className="num whitespace-nowrap font-display text-sm font-semibold tracking-tight sm:text-4xl">{hm(total)}</span>
+                <span className="text-[10px] leading-tight text-muted sm:text-xs">screen time</span>
+              </>
+            }
+          />
+          <button type="button" onClick={() => setAll((v) => !v)} className="mt-3 text-sm text-muted underline-offset-4 hover:text-ink hover:underline">
+            {all ? "Hide the list" : `List all ${apps.length} apps`}
+          </button>
+          {all && (
+            <ul className="mt-1">
+              {apps.map((a) => (
+                <li key={a.app} className="flex items-center gap-3 py-1.5">
+                  <AppIcon name={a.app} src={icons?.[a.app]} />
+                  <span className="min-w-0 flex-1 truncate text-sm">{a.app}</span>
+                  <span className="num text-sm text-muted">{hm(a.seconds)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
     </Card>
   );
@@ -748,15 +806,47 @@ function sharedStart(a: string, b: string) {
   return i;
 }
 
+// The bits under 5% go together as Other, but Other is never more than 10% of the circle: while
+// it would be, its biggest comes out on its own (a month or a year has dozens of small jobs).
+// Inside an opened one, the same, as an Other that doesn't open again.
+function foldOther(list: Slice[], total: number, locked = false): Slice[] {
+  const sorted = [...list].sort((x, y) => y.seconds - x.seconds);
+  if (total <= 0) return sorted;
+  const small = sorted.filter((x) => x.seconds / total < 0.05);
+  while (small.length >= 2 && small.reduce((t, x) => t + x.seconds, 0) / total > 0.1) small.shift();
+  if (small.length < 2) return sorted;
+  const other: Slice = {
+    key: locked ? "other:in" : "other",
+    name: "Other",
+    color: "#b9ab9b",
+    seconds: small.reduce((t, x) => t + x.seconds, 0),
+    kind: "other",
+    locked,
+    jobs: small.flatMap((x) => (x.kind === "cat" ? x.jobs!.map((j) => ({ ...j, from: x.name })) : [{ name: x.name, color: x.color, seconds: x.seconds, ...(x.icon !== undefined ? { icon: x.icon } : {}) }])).sort((a, b) => b.seconds - a.seconds),
+  };
+  return [...sorted.filter((x) => !small.includes(x)), other];
+}
+
 // ---------- The circle ----------
+
+let measurer: CanvasRenderingContext2D | null = null;
+function textWidth(text: string, px: number, family: string) {
+  if (typeof document === "undefined") return text.length * px * 0.55;
+  measurer ??= document.createElement("canvas").getContext("2d");
+  if (!measurer) return text.length * px * 0.55;
+  measurer.font = `500 ${px}px ${family}`;
+  return measurer.measureText(text).width;
+}
 type Slice = {
   key: string;
   name: string;
   color: string;
   seconds: number;
   kind: "job" | "cat" | "other";
+  locked?: boolean; // (an Other inside an opened one: shown, not opened again)
+  icon?: string | null; // (an app's icon: the wheel of screen time)
   note?: GoalNote;
-  jobs?: { name: string; color: string; seconds: number; from?: string }[]; // (a category's, or what's in Other)
+  jobs?: { name: string; color: string; seconds: number; from?: string; icon?: string | null }[]; // (a category's, or what's in Other)
   goal?: number | null;
   per?: "day" | "week";
 };
@@ -772,22 +862,28 @@ const pctOf = (s: number, total: number) => {
 function Ring({
   slices,
   total,
-  tracked,
-  elapsed,
-  range,
+  tracked = 0,
+  elapsed = 0,
+  range = "day",
+  middle,
+  label = "Share of tracked time",
 }: {
-  tracked: number; // all of it, pinned ones too (the circle leaves those out)
-  elapsed: number; // how much of the day / week / … has gone by so far
-  range: Range;
+  tracked?: number; // all of it, pinned ones too (the circle leaves those out)
+  elapsed?: number; // how much of the day / week / … has gone by so far
+  range?: Range;
   slices: Slice[];
   total: number;
+  middle?: ReactNode; // (in the hole, when nothing's pointed at: else tracked out of elapsed)
+  label?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(0);
+  const [font, setFont] = useState("sans-serif");
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
     setW(el.clientWidth);
+    setFont(getComputedStyle(el).fontFamily);
     const ro = new ResizeObserver(([e]) => setW(e.contentRect.width));
     ro.observe(el);
     return () => ro.disconnect();
@@ -797,23 +893,24 @@ function Ring({
   const [inside, setInside] = useState<string | null>(null);
   const opened = inside ? slices.find((x) => x.key === inside) : undefined;
   const shown: Slice[] = opened
-    ? opened.jobs!.map((j) => ({ key: `in:${j.from ?? ""}:${j.name}`, name: j.name, color: j.color, seconds: j.seconds, kind: "job" as const }))
+    ? foldOther(
+        opened.jobs!.map((j) => ({ key: `in:${j.from ?? ""}:${j.name}`, name: j.name, color: j.color, seconds: j.seconds, kind: "job" as const, ...(j.icon !== undefined ? { icon: j.icon } : {}) })),
+        opened.seconds,
+        true,
+      )
     : slices;
   const sum = opened ? opened.seconds : total;
 
   // The ring's size: big on a wide screen, smaller on a phone (room for the names either side).
   const narrow = w < 560;
-  const Ro = narrow ? Math.max(50, Math.min(w * 0.17, 100)) : 150;
+  const Ro = narrow ? Math.max(50, Math.min(w * 0.15, 100)) : 150;
   const thick = Ro * 0.34;
   const R = Ro - thick / 2;
-  const reach = Ro + (narrow ? 22 : 48); // where the names sit, out from the ring
-  const S = narrow ? 34 : 32; // (on a phone a name can take two lines) // names at least this far apart, up and down
 
   const gap = shown.length > 1 ? 0.012 : 0;
   const fracs = shown.map((sl) => (sum > 0 ? sl.seconds / sum : 0));
   const starts = fracs.map((_, i) => fracs.slice(0, i).reduce((t, f) => t + f, 0));
   const mids = fracs.map((f, i) => starts[i] + f / 2);
-  const sideOf = (m: number) => (Math.sin(m * 2 * Math.PI) >= -0.001 ? 1 : -1);
   // Names for the biggest few only (a year can have dozens of jobs, too many to read): the rest
   // are just slices (pointing at one still says what it is, in the middle), all of them listed
   // below.
@@ -824,10 +921,79 @@ function Ring({
       .slice(0, narrow ? 7 : 10)
       .map((x) => x.i),
   );
-  const perSide = Math.max(shown.filter((_, i) => named.has(i) && sideOf(mids[i]) > 0).length, shown.filter((_, i) => named.has(i) && sideOf(mids[i]) < 0).length);
-  const H = Math.max(2 * reach + 56, perSide * S + 40);
+  // Each name straight out from its slice, like a spoke: its line is one straight line from the
+  // ring out to it, never bent. Biggest first, nearest the ring; one that would bump another goes
+  // further out along its own spoke (the room either side of the circle gets used). Worked out
+  // around the circle's middle, then the box is as tall as they need.
+  const pad = 8; // (room for the drift too)
+  const rowH = narrow ? 26 : 28;
+  // (How wide a name is, measured in the page's own font.)
+  const widthOf = (sl: Slice) => {
+    const textW = textWidth(sl.name, narrow ? 11 : 14, font);
+    return Math.ceil(Math.min(textW, narrow ? 84 : 230) + (sl.icon !== undefined ? 24 : 8) + 6 + (narrow ? 12 : 16) + 2 + 4);
+  };
+  type Box = { x: number; y: number; w: number; h: number };
+  const boxes: Box[] = [];
+  // (How near a name comes to the circle's middle: it mustn't sit on the ring.)
+  const offRing = (b: Box) => Math.hypot(Math.max(b.x, Math.min(0, b.x + b.w)), Math.max(b.y, Math.min(0, b.y + b.h)));
+  const segs: { x1: number; y1: number; x2: number; y2: number }[] = [];
+  const crosses = (sg: { x1: number; y1: number; x2: number; y2: number }, b: Box) => {
+    const n = Math.ceil(Math.hypot(sg.x2 - sg.x1, sg.y2 - sg.y1) / 3);
+    for (let k = 0; k <= n; k++) {
+      const x = sg.x1 + ((sg.x2 - sg.x1) * k) / n, y = sg.y1 + ((sg.y2 - sg.y1) * k) / n;
+      if (x > b.x + 2 && x < b.x + b.w - 2 && y > b.y + 2 && y < b.y + b.h - 2) return true;
+    }
+    return false;
+  };
+  const hits = (b: Box) => boxes.some((o) => b.x < o.x + o.w + pad && o.x < b.x + b.w + pad && b.y < o.y + o.h + pad && o.y < b.y + b.h + pad);
+  const order = shown.map((_, i) => i).filter((i) => named.has(i)).sort((a, b) => shown[b].seconds - shown[a].seconds);
+  const spots = new Map<number, { side: 1 | -1 | 0; dx: number; dy: number; px: number; py: number; box: Box }>();
+  for (const i of order) {
+    const sl = shown[i];
+    const th = mids[i] * 2 * Math.PI;
+    const ux = Math.sin(th), uy = -Math.cos(th);
+    const bw = widthOf(sl), bh = (narrow && textWidth(sl.name, 11, font) > 84 ? rowH + 12 : rowH) + (sl.icon !== undefined ? 6 : 0);
+    // (Mostly to one side: the box starts at the line's end, away from the ring. Near the top or
+    // bottom: centred on it, above or below.)
+    const side: 1 | -1 | 0 = Math.abs(ux) > 0.35 ? (ux > 0 ? 1 : -1) : 0;
+    const boxAt = (m: 1 | -1 | 0, px: number, py: number): Box =>
+      m === 1 ? { x: px, y: py - bh / 2, w: bw, h: bh }
+      : m === -1 ? { x: px - bw, y: py - bh / 2, w: bw, h: bh }
+      : { x: px - bw / 2, y: uy < 0 ? py - bh : py, w: bw, h: bh };
+    // (To the side first; if that won't fit, above or below its line's end instead.)
+    const modes: (1 | -1 | 0)[] = side === 0 ? [0] : [side, 0];
+    let best: { m: 1 | -1 | 0; px: number; py: number; box: Box } | null = null;
+    for (const m of modes) {
+      for (let r = Ro + (narrow ? 16 : 26); r < Ro + 600; r += 6) {
+        const px = r * ux, py = r * uy;
+        const b = boxAt(m, px, py);
+        // (Off the side of a narrow screen: slid back in. The line still runs straight to its
+        // spot, which is then under the name.)
+        if (b.w > w - 4) break;
+        b.x = Math.min(Math.max(b.x, -w / 2 + 2), w / 2 - 2 - b.w);
+        if (px < b.x - 1 || px > b.x + b.w + 1) {
+          if (Math.abs(px) > w / 2) break;
+          continue; // (its line must end at it)
+        }
+        if (offRing(b) < Ro + 6 || hits(b)) continue;
+        // (No line through another name, and no name over another's line.)
+        const seg = { x1: (Ro + 3) * ux, y1: (Ro + 3) * uy, x2: px, y2: py };
+        if (boxes.some((o) => crosses(seg, o)) || segs.some((sg) => crosses(sg, b))) continue;
+        best = { m, px, py, box: b };
+        break;
+      }
+      if (best) break;
+    }
+    if (!best) continue; // (no room: a slice without its name; pointing at it says what it is)
+    boxes.push(best.box);
+    segs.push({ x1: (Ro + 3) * ux, y1: (Ro + 3) * uy, x2: best.px, y2: best.py });
+    spots.set(i, { side: best.m, dx: ux, dy: uy, px: best.px, py: best.py, box: best.box });
+  }
+  const top = Math.min(-Ro, ...[...spots.values()].map((s) => s.box.y)) - 6;
+  const bottom = Math.max(Ro, ...[...spots.values()].map((s) => s.box.y + s.box.h)) + 6;
+  const H = bottom - top;
   const cx = w / 2;
-  const cy = H / 2;
+  const cy = -top;
   const at = (f: number, r: number) => [cx + r * Math.sin(f * 2 * Math.PI), cy - r * Math.cos(f * 2 * Math.PI)] as const;
   const arc = (a0: number, a1: number) => {
     if (a1 - a0 >= 0.999) return `M ${cx} ${cy - R} A ${R} ${R} 0 1 1 ${cx - 0.01} ${cy - R}`;
@@ -835,40 +1001,23 @@ function Ring({
     const [x1, y1] = at(a1, R);
     return `M ${x0} ${y0} A ${R} ${R} 0 ${a1 - a0 > 0.5 ? 1 : 0} 1 ${x1} ${y1}`;
   };
-
-  // Each name: beside its slice, pushed out to the side (not over the ring's top or bottom),
-  // then spread up and down so none overlap.
-  const labels = shown.flatMap((sl, i) => {
-    if (!named.has(i)) return [];
-    const m = mids[i];
-    const side = sideOf(m);
-    const [ax, ay] = at(m, Ro + 2);
-    const [ex, ey] = at(m, Ro + 12);
-    const x = cx + side * Math.max(Math.abs(reach * Math.sin(m * 2 * Math.PI)), Ro * (narrow ? 0.7 : 0.62));
-    return [{ sl, side, ax, ay, ex, ey, x, y: cy - reach * Math.cos(m * 2 * Math.PI) }];
+  const labels = order.flatMap((i) => {
+    const sp = spots.get(i);
+    if (!sp) return [];
+    const [ax, ay] = at(mids[i], Ro + 3);
+    return [{ sl: shown[i], side: sp.side, ux: sp.dx, uy: sp.dy, ax, ay, lx: cx + sp.px, ly: cy + sp.py, bx: cx + sp.box.x, by: cy + sp.box.y, bw: sp.box.w, bh: sp.box.h }];
   });
-  for (const side of [1, -1]) {
-    const col = labels.filter((l) => l.side === side).sort((a, b) => a.y - b.y);
-    for (let i = 1; i < col.length; i++) col[i].y = Math.max(col[i].y, col[i - 1].y + S);
-    if (col.length) col[col.length - 1].y = Math.min(col[col.length - 1].y, H - 16);
-    for (let i = col.length - 2; i >= 0; i--) col[i].y = Math.min(col[i].y, col[i + 1].y - S);
-    if (col.length && col[0].y < 16) {
-      col[0].y = 16;
-      for (let i = 1; i < col.length; i++) col[i].y = Math.max(col[i].y, col[i - 1].y + S);
-    }
-  }
 
-  // The drift: each name bobs on its own slow loop (and its line's end with it). Stops while
-  // anything's pointed at, and for anyone who'd rather things didn't move.
+  // The drift: each name bobs in and out along its own line, on its own slow loop (so the line
+  // only gets a little longer or shorter, never bends). Stops while anything's pointed at, and
+  // for anyone who'd rather things didn't move.
   const nameEls = useRef<(HTMLElement | null)[]>([]);
-  const lineEls = useRef<(SVGPolylineElement | null)[]>([]);
+  const lineEls = useRef<(SVGLineElement | null)[]>([]);
   const placed = useRef(labels);
   const still = useRef(false);
   useLayoutEffect(() => {
     placed.current = labels;
     still.current = lit !== null;
-    // (Centred on its line: the drift keeps this, and with no drift it's just this.)
-    for (const el of nameEls.current) if (el && !el.style.translate) el.style.translate = "0 -50%";
   });
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -878,13 +1027,15 @@ function Ring({
       if (still.current) return;
       placed.current.forEach((l, i) => {
         const speed = 0.7 + ((i * 37) % 10) / 30; // (radians a second: a slow loop, each its own)
-        const phase = i * 1.7;
-        const dy = 5 * Math.sin((t / 1000) * speed + phase);
-        const dx = 2.5 * Math.cos((t / 1000) * speed * 0.6 + phase);
+        const d = 3.5 * Math.sin((t / 1000) * speed + i * 1.7);
+        const dx = d * l.ux, dy = d * l.uy;
         const el = nameEls.current[i];
-        if (el) el.style.translate = `${dx.toFixed(2)}px calc(-50% + ${dy.toFixed(2)}px)`;
+        if (el) el.style.transform = `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px)`;
         const ln = lineEls.current[i];
-        if (ln) ln.setAttribute("points", `${l.ax},${l.ay} ${l.ex},${l.ey} ${l.x - l.side * 4 + dx},${l.y + dy}`);
+        if (ln) {
+          ln.setAttribute("x2", (l.lx + dx).toFixed(2));
+          ln.setAttribute("y2", (l.ly + dy).toFixed(2));
+        }
       });
     };
     raf = requestAnimationFrame(tick);
@@ -893,7 +1044,7 @@ function Ring({
 
   const litSl = lit ? shown.find((x) => x.key === lit) : undefined;
   const pick = (sl: Slice) => {
-    if (sl.kind === "job") return setLit((k) => (k === sl.key ? null : sl.key)); // (a tap, on a phone)
+    if (sl.kind === "job" || sl.locked) return setLit((k) => (k === sl.key ? null : sl.key)); // (a tap, on a phone)
     setLit(null);
     setInside(sl.key);
   };
@@ -902,18 +1053,21 @@ function Ring({
     <div ref={box} className="relative w-full select-none" style={{ height: w ? H : 320 }}>
       {w > 0 && (
         <>
-          <svg width={w} height={H} className="absolute inset-0 overflow-visible" role="img" aria-label="Share of tracked time">
+          <svg width={w} height={H} className="absolute inset-0 overflow-visible" role="img" aria-label={label}>
             {labels.map((l, i) => (
-              <polyline
+              <line
                 key={`ln-${l.sl.key}`}
                 ref={(el) => {
                   lineEls.current[i] = el;
                 }}
-                points={`${l.ax},${l.ay} ${l.ex},${l.ey} ${l.x - l.side * 4},${l.y}`}
-                fill="none"
+                x1={l.ax}
+                y1={l.ay}
+                x2={l.lx}
+                y2={l.ly}
                 stroke="currentColor"
-                strokeWidth={lit === l.sl.key ? 1.4 : 1}
-                className={`text-muted transition-opacity ${lit === l.sl.key ? "opacity-80" : lit ? "opacity-15" : "opacity-35"}`}
+                strokeWidth={lit === l.sl.key ? 2.5 : 2}
+                strokeLinecap="round"
+                className={`text-muted transition-opacity ${lit === l.sl.key ? "opacity-90" : lit ? "opacity-15" : "opacity-50"}`}
               />
             ))}
             <circle cx={cx} cy={cy} r={R} fill="none" stroke="var(--surface)" strokeWidth={thick} />
@@ -962,6 +1116,8 @@ function Ring({
                   ← Back
                 </button>
               </>
+            ) : middle ? (
+              middle
             ) : (
               <>
                 {/* Tracked out of the time gone by: hours for a day or week, days for a month or year. */}
@@ -977,33 +1133,41 @@ function Ring({
           {/* The names. */}
           {labels.map((l, i) => {
             const on = lit === l.sl.key;
-            const room = l.side > 0 ? w - l.x - 2 : l.x - 2;
             return (
-              <button
+              <div
                 key={`nm-${l.sl.key}`}
                 ref={(el) => {
                   nameEls.current[i] = el;
                 }}
-                type="button"
-                onPointerEnter={() => setLit(l.sl.key)}
-                onPointerLeave={() => setLit(null)}
-                onFocus={() => setLit(l.sl.key)}
-                onBlur={() => setLit(null)}
-                onClick={() => pick(l.sl)}
-                aria-label={`${l.sl.name}: ${hm(l.sl.seconds)}, ${pctOf(l.sl.seconds, sum)}`}
-                className={`absolute z-10 flex items-center gap-1.5 will-change-[translate] rounded-full py-0.5 text-xs ${narrow ? "px-1 text-[11px] leading-tight" : "whitespace-nowrap px-2"} transition-[opacity,background-color,box-shadow] sm:text-sm ${
-                  l.side > 0 ? "" : "flex-row-reverse"
-                } ${on ? "z-20 bg-paper shadow-md ring-1 ring-line" : lit ? "opacity-40" : ""}`}
-                style={{ top: l.y, maxWidth: on ? undefined : room, ...(l.side > 0 ? { left: l.x } : { right: w - l.x }) }}
+                className={`absolute flex will-change-transform ${on ? "z-20" : "z-10"} ${l.side === 1 ? "justify-start" : l.side === -1 ? "justify-end" : `justify-center ${l.uy < 0 ? "items-end" : "items-start"}`}`}
+                style={{ left: l.bx, top: l.by, width: l.bw, height: l.bh }}
               >
-                <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ background: l.sl.color }} />
-                <span className={`min-w-0 font-medium ${narrow ? `line-clamp-2 ${l.side > 0 ? "text-left" : "text-right"}` : "truncate"}`}>{l.sl.name}</span>
-                {on && (
-                  <span className="num shrink-0 text-muted">
-                    {pctOf(l.sl.seconds, sum)} · {hm(l.sl.seconds)}
-                  </span>
-                )}
-              </button>
+                <button
+                  type="button"
+                  onPointerEnter={() => setLit(l.sl.key)}
+                  onPointerLeave={() => setLit(null)}
+                  onFocus={() => setLit(l.sl.key)}
+                  onBlur={() => setLit(null)}
+                  onClick={() => pick(l.sl)}
+                  aria-label={`${l.sl.name}: ${hm(l.sl.seconds)}, ${pctOf(l.sl.seconds, sum)}`}
+                  className={`flex ${on ? "max-w-none" : "max-w-full"} items-center gap-1.5 self-center rounded-full border bg-paper py-0.5 text-xs transition-[opacity,box-shadow,border-color] ${narrow ? "px-1.5 text-[11px] leading-tight" : "whitespace-nowrap px-2 sm:text-sm"} ${
+                    l.side === -1 ? "flex-row-reverse" : ""
+                  } ${on ? "border-ink/30 shadow-md" : lit ? "border-line opacity-40" : "border-line"}`}
+                >
+                  {l.sl.icon !== undefined ? (
+                    <AppIcon name={l.sl.name} src={l.sl.icon} />
+                  ) : (
+                    <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ background: l.sl.color }} />
+                  )}
+                  <span className={`min-w-0 font-medium ${narrow ? `line-clamp-2 ${l.side === -1 ? "text-right" : "text-left"}` : "truncate"}`}>{l.sl.name}</span>
+                  {on && (
+                    <span className="num shrink-0 text-muted">
+                      {pctOf(l.sl.seconds, sum)}
+                      {narrow ? "" : ` · ${hm(l.sl.seconds)}`}
+                    </span>
+                  )}
+                </button>
+              </div>
             );
           })}
         </>
