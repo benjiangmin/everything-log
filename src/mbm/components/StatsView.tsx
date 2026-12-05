@@ -702,11 +702,13 @@ function Apps({ apps, icons }: { apps: Stats["apps"]; icons?: Record<string, str
     apps.map((a) => a.app),
     icons,
   );
+  const max = Math.max(0, ...apps.map((a) => a.seconds));
+  const colorOf = (app: string) => colors[app] ?? APP_COLORS[Math.max(0, apps.findIndex((a) => a.app === app)) % APP_COLORS.length];
   const slices = foldOther(
-    apps.map((a, i) => ({
+    apps.map((a) => ({
       key: `app:${a.app}`,
       name: a.app,
-      color: colors[a.app] ?? APP_COLORS[i % APP_COLORS.length],
+      color: colorOf(a.app),
       seconds: a.seconds,
       kind: "job" as const,
       icon: icons?.[a.app] ?? null,
@@ -729,10 +731,19 @@ function Apps({ apps, icons }: { apps: Stats["apps"]; icons?: Record<string, str
           {all && (
             <ul className="mt-2">
               {[...apps].sort((a, b) => (sort === "az" ? a.app.localeCompare(b.app) : sort === "least" ? a.seconds - b.seconds : b.seconds - a.seconds)).map((a) => (
-                <li key={a.app} className="flex items-center gap-3 py-1.5">
-                  <AppIcon name={a.app} src={icons?.[a.app]} />
-                  <span className="min-w-0 flex-1 truncate text-sm">{a.app}</span>
-                  <span className="num text-sm text-muted">{hm(a.seconds)}</span>
+                // Like the iPhone's Screen Time: the icon on the left; name, time and a bar (in
+                // the app's color on the wheel) stacked on the right.
+                <li key={a.app} className="flex items-center gap-3 py-2">
+                  <AppIcon name={a.app} src={icons?.[a.app]} big />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline gap-2 text-sm">
+                      <span className="min-w-0 flex-1 truncate">{a.app}</span>
+                      <span className="num text-muted">{hm(a.seconds)}</span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface">
+                      <div className="h-full rounded-full" style={{ background: colorOf(a.app), width: `${max > 0 ? Math.max(2, (a.seconds / max) * 100) : 0}%` }} />
+                    </div>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -1063,11 +1074,13 @@ function Ring({
       if (still.current) return;
       placed.current.forEach((l, i) => {
         const speed = 0.7 + ((i * 37) % 10) / 30; // (radians a second: a slow loop, each its own)
-        // (Whole pixels only, so the text stays sharp as it moves.)
+        // (Smooth, in fractions of a pixel. Not its own layer — no will-change — so the browser
+        // draws the text fresh where it is each frame, and it stays sharp instead of a blurred
+        // picture of it sliding about.)
         const d = 3.5 * Math.sin((t / 1000) * speed + i * 1.7);
-        const dx = Math.round(d * l.ux), dy = Math.round(d * l.uy);
+        const dx = d * l.ux, dy = d * l.uy;
         const el = nameEls.current[i];
-        if (el) el.style.transform = dx || dy ? `translate(${dx}px, ${dy}px)` : "";
+        if (el) el.style.translate = `${dx.toFixed(2)}px ${dy.toFixed(2)}px`;
         const ln = lineEls.current[i];
         if (ln) {
           ln.setAttribute("x2", (l.lx + dx).toFixed(2));
@@ -1189,18 +1202,13 @@ function Ring({
                 // (Tracked out of the time gone by: hours for a day or week, days for a month or year.)
                 const main = middle ? middle.value : amount(tracked, range);
                 const rest = middle ? "" : `/${amount(elapsed, range)}`;
-                const size = fit(main.length + rest.length * 0.5);
                 return (
                   <>
-                    <span className="num whitespace-nowrap font-display font-semibold leading-none tracking-tight" style={{ fontSize: size }}>
+                    <span className={`num whitespace-nowrap font-display font-semibold tracking-tight ${narrow ? "text-lg" : "text-4xl"}`}>
                       {main}
-                      {rest && (
-                        <span className="font-medium text-muted" style={{ fontSize: size * 0.5 }}>
-                          {rest}
-                        </span>
-                      )}
+                      {rest && <span className={`font-medium text-muted ${narrow ? "text-xs" : "text-xl"}`}>{rest}</span>}
                     </span>
-                    <span className={`mt-1 text-muted ${narrow ? "text-[10px] leading-tight" : "text-xs"}`}>
+                    <span className={`text-muted ${narrow ? "text-[10px] leading-tight" : "text-xs"}`}>
                       {middle ? middle.caption : range === "day" || range === "week" ? "hours tracked" : "days tracked"}
                     </span>
                   </>
