@@ -7,7 +7,8 @@ import { NEWS_DOT } from "@/mbm/useSocialNews";
 import { useGoalNudges } from "@/mbm/useGoalNudges";
 import { Glyph, RANGE_COLOR } from "./RangeRail";
 
-// Stats' side menu: Day / Week / Month / Year, then (under a line) Jobs and Places. On wide
+// Stats' side menu: Day / Week / Month / Year at the top; Jobs and Places down at the bottom, in
+// the plain coffee of the page's boxes. On wide
 // screens it sits down the left and folds down to a slim strip of pictures (remembered on this
 // browser); on phones it slides out from the left. A blue dot on Day / Week when a goal's running
 // short (goals.ts).
@@ -39,7 +40,7 @@ const subscribe = (l: () => void) => {
 const OPEN = "15.5rem";
 const FOLDED = "6rem";
 
-type Item = { id: string; label: string; href: string; on: boolean; color: string; glyph: React.ReactNode; dot?: boolean };
+type Item = { id: string; label: string; href: string; on: boolean; color: string; glyph: React.ReactNode; dot?: boolean; plain?: boolean };
 
 export default function StatsNav({ view, range, hrefFor }: { view: StatsViewKind; range: Range; hrefFor: { range: Record<Range, string>; jobs: string; places: string } }) {
   const folded = useSyncExternalStore(subscribe, readFolded, () => false);
@@ -69,20 +70,22 @@ export default function StatsNav({ view, range, hrefFor }: { view: StatsViewKind
     dot: (r === "day" && nudges.day.length > 0) || (r === "week" && nudges.week.length > 0),
   }));
   const views: Item[] = [
-    { id: "jobs", label: "Jobs", href: hrefFor.jobs, on: view === "jobs", color: VIEW_COLOR.jobs, glyph: <JobsGlyph /> },
-    { id: "places", label: "Places", href: hrefFor.places, on: view === "places", color: VIEW_COLOR.places, glyph: <PlacesGlyph /> },
+    { id: "jobs", label: "Jobs", href: hrefFor.jobs, on: view === "jobs", color: VIEW_COLOR.jobs, glyph: <JobsGlyph />, plain: true },
+    { id: "places", label: "Places", href: hrefFor.places, on: view === "places", color: VIEW_COLOR.places, glyph: <PlacesGlyph />, plain: true },
   ];
   const current = [...ranges, ...views].find((i) => i.on);
 
   const list = (slim: boolean, onPick?: () => void) => (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-h-full flex-col gap-3">
       {ranges.map((i) => (
         <Tile key={i.id} item={i} slim={slim} onPick={onPick} />
       ))}
-      <hr className="my-1 border-line" />
-      {views.map((i) => (
-        <Tile key={i.id} item={i} slim={slim} onPick={onPick} />
-      ))}
+      <div className="mt-auto flex flex-col gap-3 pt-3">
+        <hr className="mb-1 border-line" />
+        {views.map((i) => (
+          <Tile key={i.id} item={i} slim={slim} onPick={onPick} />
+        ))}
+      </div>
     </div>
   );
 
@@ -107,7 +110,7 @@ export default function StatsNav({ view, range, hrefFor }: { view: StatsViewKind
         {open && (
           <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label="Stats views">
             <button type="button" aria-label="Close" onClick={() => setOpen(false)} className="absolute inset-0 bg-black/30" />
-            <nav className="absolute inset-y-0 left-0 w-64 overflow-y-auto bg-paper p-4 shadow-2xl panel-slide-left">
+            <nav className="absolute inset-y-0 left-0 flex w-64 flex-col overflow-y-auto bg-paper p-4 shadow-2xl panel-slide-left">
               {list(false, () => setOpen(false))}
             </nav>
           </div>
@@ -118,7 +121,7 @@ export default function StatsNav({ view, range, hrefFor }: { view: StatsViewKind
       <nav
         aria-label="Stats views"
         style={{ width: folded ? FOLDED : OPEN }}
-        className="fixed bottom-0 left-0 top-16 z-30 hidden overflow-y-auto border-r border-line bg-paper px-4 py-4 transition-[width] duration-200 lg:block"
+        className="fixed bottom-0 left-0 top-16 z-30 hidden flex-col overflow-y-auto border-r border-line bg-paper px-4 py-4 transition-[width] duration-200 lg:flex"
       >
         {list(folded)}
       </nav>
@@ -147,13 +150,22 @@ function Tile({ item: i, slim, onPick }: { item: Item; slim: boolean; onPick?: (
       aria-current={i.on ? "page" : undefined}
       aria-label={slim ? i.label : undefined}
       title={slim ? i.label : undefined}
-      className={`relative flex overflow-hidden rounded-[20px] transition-[transform,background-color,box-shadow] duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
-        slim ? "size-16 items-center justify-center" : "min-h-[6rem] flex-col justify-between p-5"
-      } ${i.on ? "text-[#fbf6ef] shadow-lg" : "hover:-translate-y-0.5"}`}
-      style={i.on ? { background: i.color, boxShadow: `0 12px 28px -12px ${i.color}` } : { background: `${i.color}1a`, color: i.color, outlineColor: i.color }}
+      className={`relative flex shrink-0 items-center overflow-hidden rounded-[20px] transition-[transform,background-color,box-shadow] duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
+        slim ? "size-16 justify-center" : "min-h-[4.5rem] gap-4 px-5 py-4"
+      } ${i.on ? "text-[#fbf6ef] shadow-lg" : `hover:-translate-y-0.5 ${i.plain ? "bg-surface text-ink hover:bg-line/70" : ""}`}`}
+      style={
+        // (Jobs and Places: the coffee of the page's boxes, a deeper coffee when picked.)
+        i.plain
+          ? i.on
+            ? { background: "var(--muted)", outlineColor: "var(--muted)" }
+            : { outlineColor: "var(--muted)" }
+          : i.on
+            ? { background: i.color, boxShadow: `0 12px 28px -12px ${i.color}` }
+            : { background: `${i.color}1a`, color: i.color, outlineColor: i.color }
+      }
     >
-      <span className={slim ? "[&>svg]:h-4" : "[&>svg]:h-[22px]"}>{i.glyph}</span>
-      {!slim && <p className="mt-4 font-display text-3xl font-semibold capitalize leading-none">{i.label}</p>}
+      <span className={`flex shrink-0 items-center ${slim ? "[&>svg]:h-4" : "[&>svg]:h-[22px]"} ${i.plain && !i.on ? "text-muted" : ""}`}>{i.glyph}</span>
+      {!slim && <p className="font-display text-2xl font-semibold capitalize leading-none">{i.label}</p>}
       {i.dot && <span aria-label="A goal isn't reached yet" title="A goal isn't reached yet" className={`${NEWS_DOT} absolute right-3 top-3 size-2.5 ring-2 ring-paper`} />}
     </Link>
   );

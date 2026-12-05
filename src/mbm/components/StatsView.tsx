@@ -1051,7 +1051,7 @@ function Ring({
   const labels = order.flatMap((i) => {
     const sp = spots.get(i);
     if (!sp) return [];
-    const [ax, ay] = at(mids[i], Ro + 3);
+    const [ax, ay] = at(mids[i], Ro - 2); // (starts under the slice: no gap)
     return [{ sl: shown[i], side: sp.side, ux: sp.dx, uy: sp.dy, ax, ay, lx: cx + sp.px, ly: cy + sp.py, bx: cx + sp.box.x, by: cy + sp.box.y, bw: sp.box.w, bh: sp.box.h }];
   });
 
@@ -1074,13 +1074,19 @@ function Ring({
       if (still.current) return;
       placed.current.forEach((l, i) => {
         const speed = 0.7 + ((i * 37) % 10) / 30; // (radians a second: a slow loop, each its own)
-        // (Smooth, in fractions of a pixel. Not its own layer — no will-change — so the browser
-        // draws the text fresh where it is each frame, and it stays sharp instead of a blurred
-        // picture of it sliding about.)
+        // (On the screen's own pixel grid: half a pixel on a Retina screen. In between, the text
+        // either blurs, as a picture of it, or its letters shimmer as they're drawn at fractions
+        // of a pixel; whole page pixels jump. Only written when it actually moves a step, and
+        // the line's end takes the very same step.)
+        const px = 1 / (window.devicePixelRatio || 1);
         const d = 3.5 * Math.sin((t / 1000) * speed + i * 1.7);
-        const dx = d * l.ux, dy = d * l.uy;
+        const dx = Math.round((d * l.ux) / px) * px, dy = Math.round((d * l.uy) / px) * px;
+        const key = `${dx} ${dy}`;
         const el = nameEls.current[i];
-        if (el) el.style.translate = `${dx.toFixed(2)}px ${dy.toFixed(2)}px`;
+        if (el && el.dataset.at !== key) {
+          el.dataset.at = key;
+          el.style.translate = `${dx}px ${dy}px`;
+        } else if (el) return;
         const ln = lineEls.current[i];
         if (ln) {
           ln.setAttribute("x2", (l.lx + dx).toFixed(2));
