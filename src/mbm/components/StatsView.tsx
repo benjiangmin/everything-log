@@ -508,14 +508,21 @@ function TimeSpent({
   return (
     <Card title="Time spent">
       {problem && <p className="mb-2 text-xs text-danger">{problem}</p>}
-      {pinned.length > 0 && !query && pinnedRows()}
+      {pinned.length > 0 && !query && (
+        <>
+          {pinnedRows()}
+          <hr className="mb-5 border-line" />
+        </>
+      )}
       {slices.length > 0 ? (
         <Ring slices={slices} total={pieTotal} tracked={tracked} elapsed={elapsed} range={range} />
       ) : (
         <p className="text-sm text-muted">{pinned.length ? "Nothing else tracked yet." : "Nothing tracked yet."}</p>
       )}
 
-      {/* Every job, folded away to start (open when you came with a search), and how it's sorted. */}
+      {/* Every job, folded away to start (open when you came with a search), and how it's sorted:
+          a box of its own, a shade darker, inside the card. */}
+      <div className="mt-5 rounded-card border border-line bg-surface/50 p-3 sm:p-4">
       <ListBar label="All jobs" open={listOpen} setOpen={setListOpen} sort={sort} setSort={setSort} />
       {listOpen && (
         <div className="mt-3">
@@ -625,6 +632,7 @@ function TimeSpent({
           )}
         </div>
       )}
+      </div>
       {hidden.length > 0 && !query && (
         <p className="mt-3 text-xs text-muted">
           Not shown: {hidden.map((a) => a.name).join(", ")} (
@@ -675,8 +683,10 @@ function useIconColors(names: string[], icons?: Record<string, string | null>) {
           }
           if (!n) return;
           const [R, G, B] = wsum > 1 ? [r / wsum, gr / wsum, b / wsum] : [ar / n, ag / n, ab / n];
-          // (A touch lighter, like the job colors.)
-          const mix = (v: number) => Math.round(v * 0.85 + 255 * 0.15);
+          // (Dimmed: toward grey for less shout, and a little toward the page, so they sit with
+          // the job colors.)
+          const grey = (R + G + B) / 3;
+          const mix = (v: number) => Math.round((v * 0.6 + grey * 0.4) * 0.72 + 236 * 0.28);
           if (live) setColors((m) => ({ ...m, [name]: `rgb(${mix(R)}, ${mix(G)}, ${mix(B)})` }));
         } catch {
           // (The picture's host doesn't let us read it: the soft color stays.)
@@ -727,6 +737,7 @@ function Apps({ apps, icons }: { apps: Stats["apps"]; icons?: Record<string, str
             label="Share of screen time"
             middle={{ value: hm(total), caption: "screen time" }}
           />
+          <div className="mt-5 rounded-card border border-line bg-surface/50 p-3 sm:p-4">
           <ListBar label="All apps" open={all} setOpen={setAll} sort={sort} setSort={setSort} />
           {all && (
             <ul className="mt-2">
@@ -740,7 +751,7 @@ function Apps({ apps, icons }: { apps: Stats["apps"]; icons?: Record<string, str
                       <span className="min-w-0 flex-1 truncate">{a.app}</span>
                       <span className="num text-muted">{hm(a.seconds)}</span>
                     </div>
-                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface">
+                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-line/60">
                       <div className="h-full rounded-full" style={{ background: colorOf(a.app), width: `${max > 0 ? Math.max(2, (a.seconds / max) * 100) : 0}%` }} />
                     </div>
                   </div>
@@ -748,6 +759,7 @@ function Apps({ apps, icons }: { apps: Stats["apps"]; icons?: Record<string, str
               ))}
             </ul>
           )}
+          </div>
         </>
       )}
     </Card>
@@ -788,7 +800,7 @@ function ListBar({ label, open, setOpen, sort, setSort }: { label: string; open:
   const [sortMenu, setSortMenu] = useState(false);
   const sortLabel = SORTS.find((o) => o.id === sort)!.label;
   return (
-    <div className="mt-4 flex items-center gap-1 border-t border-line pt-3">
+    <div className="flex items-center gap-1">
       <button
         type="button"
         onClick={() => setOpen(!open)}
@@ -968,76 +980,97 @@ function Ring({
       .slice(0, narrow ? 9 : 16)
       .map((x) => x.i),
   );
-  // Each name straight out from its slice, like a spoke: its line is one straight line from the
-  // ring out to it, never bent. Biggest first, nearest the ring; one that would bump another goes
-  // further out along its own spoke (the room either side of the circle gets used). Worked out
-  // around the circle's middle, then the box is as tall as they need.
-  const pad = 8; // (room for the drift too)
+  // The names sit in two columns, left and right of the circle, each on its own row, in the same
+  // order as their slices (so no two lines cross), each joined to its slice by one straight line.
+  // Rows are spread as little as they can be from level with their slice. Out from the circle's
+  // middle the names sit further out (there's the most room there); a name pushed down from near
+  // the top goes further out still, so its line never cuts back across the ring.
+  const gapRow = narrow ? 4 : 6;
   const rowH = narrow ? 26 : 28;
   // (How wide a name is, measured in the page's own font.)
   const widthOf = (sl: Slice) => {
     const textW = textWidth(sl.name, narrow ? 11 : 14, font);
     return Math.ceil(Math.min(textW, narrow ? 84 : 230) + (sl.icon !== undefined ? 24 + 4 + 8 : 8) + 6 + (narrow ? 12 : 16) + 2 + 4);
   };
-  type Box = { x: number; y: number; w: number; h: number };
-  const boxes: Box[] = [];
-  // (How near a name comes to the circle's middle: it mustn't sit on the ring.)
-  const offRing = (b: Box) => Math.hypot(Math.max(b.x, Math.min(0, b.x + b.w)), Math.max(b.y, Math.min(0, b.y + b.h)));
-  const segs: { x1: number; y1: number; x2: number; y2: number }[] = [];
-  const crosses = (sg: { x1: number; y1: number; x2: number; y2: number }, b: Box) => {
-    const n = Math.ceil(Math.hypot(sg.x2 - sg.x1, sg.y2 - sg.y1) / 3);
-    for (let k = 0; k <= n; k++) {
-      const x = sg.x1 + ((sg.x2 - sg.x1) * k) / n, y = sg.y1 + ((sg.y2 - sg.y1) * k) / n;
-      if (x > b.x + 2 && x < b.x + b.w - 2 && y > b.y + 2 && y < b.y + b.h - 2) return true;
-    }
-    return false;
-  };
-  const hits = (b: Box) => boxes.some((o) => b.x < o.x + o.w + pad && o.x < b.x + b.w + pad && b.y < o.y + o.h + pad && o.y < b.y + b.h + pad);
-  const order = shown.map((_, i) => i).filter((i) => named.has(i)).sort((a, b) => shown[b].seconds - shown[a].seconds);
-  const spots = new Map<number, { side: 1 | -1 | 0; dx: number; dy: number; px: number; py: number; box: Box }>();
-  for (const i of order) {
-    const sl = shown[i];
-    const th = mids[i] * 2 * Math.PI;
-    const ux = Math.sin(th), uy = -Math.cos(th);
-    const bw = widthOf(sl), bh = (narrow && textWidth(sl.name, 11, font) > 84 ? rowH + 12 : rowH) + (sl.icon !== undefined ? 12 : 0);
-    // (Mostly to one side: the box starts at the line's end, away from the ring. Near the top or
-    // bottom: centred on it, above or below.)
-    const side: 1 | -1 | 0 = Math.abs(ux) > 0.35 ? (ux > 0 ? 1 : -1) : 0;
-    const boxAt = (m: 1 | -1 | 0, px: number, py: number): Box =>
-      m === 1 ? { x: px, y: py - bh / 2, w: bw, h: bh }
-      : m === -1 ? { x: px - bw, y: py - bh / 2, w: bw, h: bh }
-      : { x: px - bw / 2, y: uy < 0 ? py - bh : py, w: bw, h: bh };
-    // (To the side first; if that won't fit, above or below its line's end instead.)
-    const modes: (1 | -1 | 0)[] = side === 0 ? [0] : [side, 0];
-    let best: { m: 1 | -1 | 0; px: number; py: number; box: Box } | null = null;
-    for (const m of modes) {
-      for (let r = Ro + (narrow ? 16 : 26); r < Ro + 600; r += 6) {
-        const px = r * ux, py = r * uy;
-        const b = boxAt(m, px, py);
-        // (Off the side of a narrow screen: slid back in. The line still runs straight to its
-        // spot, which is then under the name.)
-        if (b.w > w - 4) break;
-        b.x = Math.min(Math.max(b.x, -w / 2 + 2), w / 2 - 2 - b.w);
-        if (px < b.x - 1 || px > b.x + b.w + 1) {
-          if (Math.abs(px) > w / 2) break;
-          continue; // (its line must end at it)
-        }
-        if (offRing(b) < Ro + 6 || hits(b)) continue;
-        // (No line through another name, and no name over another's line.)
-        const seg = { x1: (Ro + 3) * ux, y1: (Ro + 3) * uy, x2: px, y2: py };
-        if (boxes.some((o) => crosses(seg, o)) || segs.some((sg) => crosses(sg, b))) continue;
-        best = { m, px, py, box: b };
-        break;
+  // (Where the line ends, in from the name's inner edge: under its dot or icon, so the name sits
+  // on the line rather than the line stopping at it.)
+  const inset = (sl: Slice) => (sl.icon !== undefined ? (narrow ? 8 : 10) + 12 + 1 : (narrow ? 6 : 8) + 4 + 1);
+  const r0 = Ro + (narrow ? 14 : 22); // (level with the slice, a little out from the ring)
+  const clear = Ro + (narrow ? 12 : 26); // (no name nearer the middle than this)
+  type Spot = { i: number; side: 1 | -1; ax: number; ay: number; y: number; x: number; bw: number; bh: number; inn: number };
+  const spots: Spot[] = [];
+  for (const side of [1, -1] as const) {
+    const items = [...named]
+      .filter((i) => (Math.sin(mids[i] * 2 * Math.PI) >= 0 ? 1 : -1) === side)
+      .map((i) => {
+        const th = mids[i] * 2 * Math.PI;
+        const sl = shown[i];
+        const bh = (narrow && textWidth(sl.name, 11, font) > 84 ? rowH + 12 : rowH) + (sl.icon !== undefined ? 12 : 0);
+        // (Near the top or bottom, out by half its own height more, so it clears the ring.)
+        const want = -Math.cos(th) * (r0 + (Math.abs(Math.cos(th)) * bh) / 2);
+        return { i, ax: (Ro - 2) * Math.sin(th), ay: -(Ro - 2) * Math.cos(th), want, bw: widthOf(sl), bh, inn: inset(sl) };
+      })
+      .sort((a, b) => a.want - b.want);
+    // (Rows: the least moving that keeps them apart. Runs of names that would overlap become one
+    // block, set where it's nearest to where its names want to be, on average.)
+    type Block = { from: number; to: number; top: number };
+    const blocks: Block[] = [];
+    const offs: number[] = [];
+    let acc = 0;
+    items.forEach((it, n) => {
+      offs.push(acc);
+      acc += it.bh + gapRow;
+      blocks.push({ from: n, to: n, top: it.want - it.bh / 2 });
+      const span = (b: Block) => offs[b.to] - offs[b.from] + items[b.to].bh;
+      const place = (b: Block) => {
+        let t = 0;
+        for (let m = b.from; m <= b.to; m++) t += items[m].want - items[m].bh / 2 - (offs[m] - offs[b.from]);
+        b.top = t / (b.to - b.from + 1);
+      };
+      while (blocks.length > 1) {
+        const b = blocks[blocks.length - 1], a = blocks[blocks.length - 2];
+        if (a.top + span(a) + gapRow <= b.top) break;
+        a.to = b.to;
+        blocks.pop();
+        place(a);
       }
-      if (best) break;
+    });
+    for (const b of blocks) {
+      for (let m = b.from; m <= b.to; m++) {
+        const it = items[m];
+        const y = b.top + (offs[m] - offs[b.from]) + it.bh / 2;
+        // (How far out: clear of the ring at this height…)
+        const far = Math.max(narrow ? 8 : 14, Math.sqrt(Math.max(0, clear * clear - Math.max(0, Math.abs(y) - it.bh / 2) ** 2)));
+        // (…and far enough that the line heads out from the ring, not back across it.)
+        const ux = Math.max(Math.abs(it.ax), 1);
+        const need = (Ro * Ro * 1.04 - y * it.ay) / ux - it.inn;
+        let x = Math.max(far, need);
+        const room = w / 2 - 2 - it.bw;
+        if (x > room) {
+          // (Too wide for its side. Fully above or below the circle it can slide in past the
+          // middle; beside the circle there's no room: a slice without its name.)
+          x = Math.max(room, -w / 2 + 2);
+          const nx = Math.max(x, Math.min(0, x + it.bw)), ny = Math.max(Math.abs(y) - it.bh / 2, 0);
+          if (Math.hypot(nx, ny) < Ro + 4 || x + it.inn < (Ro * Ro - y * it.ay) / ux) continue;
+        }
+        spots.push({ i: it.i, side, ax: it.ax, ay: it.ay, y, x, bw: it.bw, bh: it.bh, inn: it.inn });
+      }
     }
-    if (!best) continue; // (no room: a slice without its name; pointing at it says what it is)
-    boxes.push(best.box);
-    segs.push({ x1: (Ro + 3) * ux, y1: (Ro + 3) * uy, x2: best.px, y2: best.py });
-    spots.set(i, { side: best.m, dx: ux, dy: uy, px: best.px, py: best.py, box: best.box });
   }
-  const top = Math.min(-Ro, ...[...spots.values()].map((s) => s.box.y)) - 6;
-  const bottom = Math.max(Ro, ...[...spots.values()].map((s) => s.box.y + s.box.h)) + 6;
+  // (Names slid in past the middle mustn't sit on one from the other side: the smaller slice's
+  // goes.)
+  for (let a = spots.length - 1; a >= 0; a--) {
+    const A = spots[a];
+    const ax0 = A.side === 1 ? A.x : -A.x - A.bw;
+    const hit = spots.some((B, b) => {
+      if (b === a || B.side === A.side) return false;
+      const bx0 = B.side === 1 ? B.x : -B.x - B.bw;
+      return ax0 < bx0 + B.bw + 4 && bx0 < ax0 + A.bw + 4 && Math.abs(A.y - B.y) < (A.bh + B.bh) / 2 + 2 && shown[B.i].seconds >= shown[A.i].seconds;
+    });
+    if (hit) spots.splice(a, 1);
+  }
+  const top = Math.min(-Ro, ...spots.map((s) => s.y - s.bh / 2)) - 8;
+  const bottom = Math.max(Ro, ...spots.map((s) => s.y + s.bh / 2)) + 8;
   const H = bottom - top;
   const cx = w / 2;
   const cy = -top;
@@ -1048,11 +1081,24 @@ function Ring({
     const [x1, y1] = at(a1, R);
     return `M ${x0} ${y0} A ${R} ${R} 0 ${a1 - a0 > 0.5 ? 1 : 0} 1 ${x1} ${y1}`;
   };
-  const labels = order.flatMap((i) => {
-    const sp = spots.get(i);
-    if (!sp) return [];
-    const [ax, ay] = at(mids[i], Ro - 2); // (starts under the slice: no gap)
-    return [{ sl: shown[i], side: sp.side, ux: sp.dx, uy: sp.dy, ax, ay, lx: cx + sp.px, ly: cy + sp.py, bx: cx + sp.box.x, by: cy + sp.box.y, bw: sp.box.w, bh: sp.box.h }];
+  const labels = spots.map((sp) => {
+    const ax = cx + sp.ax, ay = cy + sp.ay;
+    const lx = cx + sp.side * (sp.x + sp.inn), ly = cy + sp.y;
+    const len = Math.hypot(lx - ax, ly - ay) || 1;
+    return {
+      sl: shown[sp.i],
+      side: sp.side,
+      ux: (lx - ax) / len, // (the drift: along its own line)
+      uy: (ly - ay) / len,
+      ax,
+      ay,
+      lx,
+      ly,
+      bx: sp.side === 1 ? cx + sp.x : cx - sp.x - sp.bw,
+      by: cy + sp.y - sp.bh / 2,
+      bw: sp.bw,
+      bh: sp.bh,
+    };
   });
 
   // The drift: each name bobs in and out along its own line, on its own slow loop (so the line
@@ -1074,19 +1120,13 @@ function Ring({
       if (still.current) return;
       placed.current.forEach((l, i) => {
         const speed = 0.7 + ((i * 37) % 10) / 30; // (radians a second: a slow loop, each its own)
-        // (On the screen's own pixel grid: half a pixel on a Retina screen. In between, the text
-        // either blurs, as a picture of it, or its letters shimmer as they're drawn at fractions
-        // of a pixel; whole page pixels jump. Only written when it actually moves a step, and
-        // the line's end takes the very same step.)
-        const px = 1 / (window.devicePixelRatio || 1);
+        // (Smooth: fractions of a pixel. Not its own layer, so the text is drawn fresh each frame
+        // rather than a blurred picture of it sliding; shaped by its outlines, not snapped to
+        // the pixel grid, so the letters don't flicker as they cross it.)
         const d = 3.5 * Math.sin((t / 1000) * speed + i * 1.7);
-        const dx = Math.round((d * l.ux) / px) * px, dy = Math.round((d * l.uy) / px) * px;
-        const key = `${dx} ${dy}`;
+        const dx = d * l.ux, dy = d * l.uy;
         const el = nameEls.current[i];
-        if (el && el.dataset.at !== key) {
-          el.dataset.at = key;
-          el.style.translate = `${dx}px ${dy}px`;
-        } else if (el) return;
+        if (el) el.style.translate = `${dx.toFixed(2)}px ${dy.toFixed(2)}px`;
         const ln = lineEls.current[i];
         if (ln) {
           ln.setAttribute("x2", (l.lx + dx).toFixed(2));
@@ -1243,7 +1283,7 @@ function Ring({
                   onBlur={() => setLit(null)}
                   onClick={() => pick(l.sl)}
                   aria-label={`${l.sl.name}: ${hm(l.sl.seconds)}, ${pctOf(l.sl.seconds, sum)}`}
-                  className={`flex ${on ? "max-w-none" : "max-w-full"} items-center self-center rounded-full border bg-paper text-xs ${l.sl.icon !== undefined ? "gap-2 py-1.5" : "gap-1.5 py-0.5"} transition-[opacity,box-shadow,border-color] ${narrow ? `${l.sl.icon !== undefined ? "px-2" : "px-1.5"} text-[11px] leading-tight` : `whitespace-nowrap ${l.sl.icon !== undefined ? "px-2.5" : "px-2"} sm:text-sm`} ${
+                  className={`flex [text-rendering:geometricPrecision] ${on ? "max-w-none" : "max-w-full"} items-center self-center rounded-full border bg-paper text-xs ${l.sl.icon !== undefined ? "gap-2 py-1.5" : "gap-1.5 py-0.5"} transition-[opacity,box-shadow,border-color] ${narrow ? `${l.sl.icon !== undefined ? "px-2" : "px-1.5"} text-[11px] leading-tight` : `whitespace-nowrap ${l.sl.icon !== undefined ? "px-2.5" : "px-2"} sm:text-sm`} ${
                     l.side === -1 ? "flex-row-reverse" : ""
                   } ${on ? "border-ink/30 shadow-md" : lit ? "border-line opacity-40" : "border-line"}`}
                 >

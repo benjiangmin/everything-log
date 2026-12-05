@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Range } from "@/mbm/stats";
 import { NEWS_DOT } from "@/mbm/useSocialNews";
@@ -164,10 +164,29 @@ function Tile({ item: i, slim, onPick }: { item: Item; slim: boolean; onPick?: (
             : { background: `${i.color}1a`, color: i.color, outlineColor: i.color }
       }
     >
-      <span className={`flex shrink-0 items-center ${slim ? "[&>svg]:h-4" : "[&>svg]:h-[22px]"} ${i.plain && !i.on ? "text-muted" : ""}`}>{i.glyph}</span>
+      <span className={`flex shrink-0 items-center ${slim ? "[&>svg]:h-4" : "[&>svg]:h-[22px]"} ${i.plain && !i.on ? "text-muted" : ""}`}>
+        <Busy glyph={i.glyph} slim={slim} />
+      </span>
       {!slim && <p className="font-display text-2xl font-semibold capitalize leading-none">{i.label}</p>}
       {i.dot && <span aria-label="A goal isn't reached yet" title="A goal isn't reached yet" className={`${NEWS_DOT} absolute right-3 top-3 size-2.5 ring-2 ring-paper`} />}
     </Link>
+  );
+}
+
+// While the page you picked is on its way: a spinner where its picture was, in the same color.
+function Busy({ glyph, slim }: { glyph: React.ReactNode; slim: boolean }) {
+  const { pending } = useLinkStatus();
+  if (!pending) return <>{glyph}</>;
+  const s = slim ? 16 : 22;
+  // (The picture stays, unseen, holding its room, so the name beside it doesn't jump.)
+  return (
+    <span className={`relative flex items-center ${slim ? "[&>svg]:h-4" : "[&>svg]:h-[22px]"}`}>
+      <span className={`invisible flex ${slim ? "[&>svg]:h-4" : "[&>svg]:h-[22px]"}`}>{glyph}</span>
+      <svg width={s} height={s} viewBox="0 0 24 24" fill="none" role="status" aria-label="Loading" className={`absolute top-1/2 -translate-y-1/2 animate-spin ${slim ? "left-1/2 -ml-2" : "left-0"}`}>
+        <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" opacity="0.25" />
+        <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+      </svg>
+    </span>
   );
 }
 
