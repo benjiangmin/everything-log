@@ -1016,7 +1016,7 @@ function Ring({
     shown
       .map((sl, i) => ({ i, sec: sl.seconds }))
       .sort((a, b) => b.sec - a.sec)
-      .filter((x) => sum > 0 && x.sec / sum >= 0.006)
+      .filter((x) => sum > 0 && x.sec / sum >= 0.03) // (slivers under 3% go without a name: pointing at one says what it is)
       .slice(0, narrow ? 9 : 16)
       .map((x) => x.i),
   );
