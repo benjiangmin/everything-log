@@ -1,8 +1,7 @@
--- 137: a long stay goes by where its dots have settled, not the phone's middle of all of it.
--- Dec 5, home all night: the phone read you by Hamel's corner for hours (Find My too), then caught
--- up and sat in your room for an hour, but the stop kept saying Hamel Music Center: its spot is the
--- phone's middle of the whole stay. Now the last half hour of good dots, when they've settled
--- clearly at a place, decides it. (sync_one_stop, from 136.)
+-- 137: a long stay goes by the place its dots clearly say, not the spot the phone sent.
+-- Dec 5, home all night: the stop said Hamel Music Center the whole time. The phone's spot for it
+-- was inside Hamel, but none of the night's dots were: they sat by your building's west wall
+-- (between Hamel's corner and your room), then in your room. (sync_one_stop, from 136.)
 
 create or replace function sync_one_stop(x lk_stop)
  RETURNS void
@@ -25,44 +24,38 @@ declare
   v_stale boolean;
   v_here uuid;
   v_middle boolean; -- (136) a long stay whose middle clearly says a place
-  v_last timestamptz; -- (137) the stay's latest dots: where they've settled
-  v_first timestamptz;
-  v_lat double precision;
+  v_lat double precision; -- (137) the middle of the stay's own dots
   v_lng double precision;
-  v_n int;
-  v_spread double precision;
 begin
-    -- (137) A long stay goes by where its dots have settled. The phone's spot for a stop is the
-    -- middle of all of it, so a bad start holds on: Dec 5, home all night, but the phone read you
-    -- out by Hamel's corner for hours (Find My said so too). When it caught up, the dots sat in
-    -- your room for an hour, and the stop still said Hamel. Now: a stay of 45 minutes or more
-    -- whose last half hour of good dots (20+ minutes of them, 8+, all within 25 m of each other)
-    -- sits clearly at a place (60+), 25 m+ from the phone's spot, is there, the whole stay.
-    if coalesce(x.departed, now()) - x.arrived >= interval '45 minutes' then
-      select max(p.at) into v_last from points p
+    -- (137) A long stay goes by the place its dots clearly say, not the spot the phone sent.
+    -- Dec 5, home all night: the phone's spot for the stop was inside Hamel Music Center. Its dots
+    -- were never there: for hours they sat by your building's west wall, between Hamel's corner and
+    -- your room (unclear: could be either), then for an hour in your room (clear: Home!). Where
+    -- the still dots clearly say a place (the same 60+ as 136), the place they say most is the
+    -- stay's, and its spot is the middle of those dots. Dots that say nothing clearly don't count.
+    if coalesce(x.departed, now()) - x.arrived >= interval '15 minutes' then
+      with d as (
+        select round(p.lat::numeric, 4) as la, round(p.lng::numeric, 4) as ln, count(*) as n,
+               avg(p.lat) as lat, avg(p.lng) as lng, avg(coalesce(p.accuracy_m, 20)) as acc
+        from points p
         where p.user_id = auth.uid() and p.source = 'locokit' and p.at >= x.arrived and p.at <= coalesce(x.departed, now())
-          and coalesce(p.accuracy_m, 99) <= 20;
-      if v_last is not null then
-        select percentile_cont(0.5) within group (order by p.lat), percentile_cont(0.5) within group (order by p.lng), count(*), min(p.at)
-          into v_lat, v_lng, v_n, v_first
-          from points p
-          where p.user_id = auth.uid() and p.source = 'locokit' and p.at >= greatest(x.arrived, v_last - interval '30 minutes') and p.at <= v_last
-            and coalesce(p.accuracy_m, 99) <= 20;
-        select max(meters_between(p.lat, p.lng, v_lat, v_lng)) into v_spread
-          from points p
-          where p.user_id = auth.uid() and p.source = 'locokit' and p.at >= greatest(x.arrived, v_last - interval '30 minutes') and p.at <= v_last
-            and coalesce(p.accuracy_m, 99) <= 20;
-        if v_n >= 8 and v_last - v_first >= interval '20 minutes' and v_spread <= 25
-           and meters_between(v_lat, v_lng, x.lat, x.lng) >= 25
-           and coalesce((select max(score) from place_scores(v_lat, v_lng, 20, null::text)), 0) >= 60 then
-          x.lat := v_lat;
-          x.lng := v_lng;
-          x.radius := least(coalesce(x.radius, 20), 20);
-          x.bldg := null;
-        end if;
+          and coalesce(p.speed_mps, 0) <= 0.8 and coalesce(p.accuracy_m, 0) <= 65
+        group by 1, 2
+      ), said as (
+        select d.*, s.place_id from d
+        cross join lateral (select ps.place_id, ps.score from place_scores(d.lat, d.lng, d.acc, null::text) ps order by ps.score desc limit 1) s
+        where s.score >= 60
+      ), top as (
+        select place_id from said group by place_id order by sum(n) desc limit 1
+      )
+      select sum(lat * n) / sum(n), sum(lng * n) / sum(n) into v_lat, v_lng
+        from said where place_id = (select place_id from top);
+      if v_lat is not null then
+        x.lat := v_lat;
+        x.lng := v_lng;
+        x.bldg := null;
       end if;
     end if;
-    if x.departed is not null and x.departed < x.arrived then return; end if;
     -- (136) Where you walked in only helps a short stop, whose middle can't be trusted. A stay of
     -- 15 minutes or more, whose middle clearly says a place (60+: inside it, a spot you taught,
     -- the phone said so), is that place. Dec 4, home at 10:30 PM: the walk up from University Ave
