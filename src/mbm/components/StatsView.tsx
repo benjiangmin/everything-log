@@ -1022,9 +1022,9 @@ function Ring({
   );
   // Where each name goes. Its best spot is straight out from its slice, just past the ring. It may
   // go further out along that line (much further for a slice facing left or right, where the
-  // room is; less for one facing up or down), or turn a little from it up or down (a few
-  // degrees), whichever strays least, until it doesn't sit on another name or the ring. (Names
-  // may sit over another's line.) The ones facing most up or down go first: they've the least
+  // room is), never off it, so its line always runs straight on from its slice, until it doesn't
+  // sit on another name or the ring; if there's no such spot, it goes without. (Names may sit
+  // over another's line.) The ones facing most up or down go first: they've the least
   // room; then those facing sideways fill in, going out as far as they need.
   const rowH = narrow ? 26 : 28;
   // (How wide a name is, measured in the page's own font.)
@@ -1049,8 +1049,8 @@ function Ring({
     const bw = widthOf(sl);
     const bh = (narrow && textWidth(sl.name, 11, font) > 84 ? rowH + 12 : rowH) + (sl.icon !== undefined ? 12 : 0);
     const inn = inset(sl);
-    const reach = near + (narrow ? 70 : 170) + (narrow ? 50 : 200) * sideways; // (how far out it may go)
-    const turn = 5; // (degrees it may turn up or down: a little, so it still lines up with its slice)
+    const reach = near + (narrow ? 90 : 220) + (narrow ? 60 : 220) * sideways; // (how far out it may go)
+    const turn = 0; // (no turning: its line runs straight on from its slice, a spoke)
     const cands: { cost: number; r: number; d: number }[] = [];
     const start = near + (narrow ? 6 : 34) * sideways; // (sideways ones stand further out to begin with)
     for (let r = start; r <= reach; r += 5) for (let d = -turn; d <= turn + 0.01; d += 1) cands.push({ cost: (r - start) / 5 + Math.abs(d) * 1.6, r, d });
