@@ -834,6 +834,7 @@ export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ 
         // (On the streets' middles, roads.ts; a few steps off the street right at a stop left off.)
         const line = despike([...(p.ends?.from ? [] : head), ...lead, ...body, ...tail, ...(p.ends?.to ? [] : [b])], sure);
         const marked = await ontoStreetsMarked(line);
+        if (marked.unknown) later = true; // (drawn for now; not kept: the map's asked again next time)
         path = offStreetEnds(marked.path, marked.street, i === 0 && !!t.fromId, i === t.pieces.length - 1 && !!t.toId);
         streeted = true;
       } else
@@ -871,6 +872,7 @@ export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ 
   // (A route found rather than walked (the short hop, a gap): on the streets' middles too.)
   if (roads && path && path.length >= 2 && !streeted) {
     const marked = await ontoStreetsMarked(path);
+    if (marked.unknown) later = true;
     path = offStreetEnds(marked.path, marked.street, i === 0 && !!t.fromId, i === t.pieces.length - 1 && !!t.toId);
   }
   return { path, guess: guessedNow, later };

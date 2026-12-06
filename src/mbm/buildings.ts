@@ -393,6 +393,20 @@ export async function buildingsIn(south: number, west: number, north: number, ea
   return (await mapIn(south, west, north, east)).buildings;
 }
 
+let mapChain: Promise<unknown> = Promise.resolve();
+function mapQueue(ask: () => Promise<Response>): Promise<Response | null> {
+  const run = mapChain.then(async () => {
+    for (let k = 0; k < 4; k++) {
+      const res = await ask().catch(() => null);
+      if (res && (res.ok || ![429, 500, 502, 503, 504, 509].includes(res.status))) return res;
+      await new Promise((r) => setTimeout(r, 1500 * 2 ** k));
+    }
+    return null;
+  });
+  mapChain = run.catch(() => null);
+  return run;
+}
+
 // The same area's buildings and streets (the ones cars use: not footpaths, parking aisles or
 // driveways), from one ask. For telling when your dots went over a street and back: drift.ts.
 const CAR_ROADS = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "service", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"]);
@@ -410,8 +424,11 @@ export async function mapIn(south: number, west: number, north: number, east: nu
     }
   } catch {}
   try {
-    const res = await fetch(`https://api.openstreetmap.org/api/0.6/map.json?bbox=${box.join(",")}`, { signal: AbortSignal.timeout(15000), cache: "no-store" });
-    if (!res.ok) return { buildings: [], roads: [], roadNames: [], walks: [], walkNames: [], known: false };
+    // (One ask at a time, and again after a wait when the map server says it's busy: a day of
+    // trips asks for a few dozen areas at once, and the server turned most of them away, Dec 6,
+    // leaving those walks off the streets' middles.)
+    const res = await mapQueue(() => fetch(`https://api.openstreetmap.org/api/0.6/map.json?bbox=${box.join(",")}`, { signal: AbortSignal.timeout(15000), cache: "no-store" }));
+    if (!res?.ok) return { buildings: [], roads: [], roadNames: [], walks: [], walkNames: [], known: false };
     type E = { type: string; id: number; lat?: number; lon?: number; nodes?: number[]; tags?: Record<string, string> };
     const els = ((await res.json()) as { elements?: E[] }).elements ?? [];
     const nodes = new Map<number, [number, number]>();

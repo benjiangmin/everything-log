@@ -52,8 +52,10 @@ export async function ontoStreets(line: Spot[]): Promise<Spot[]> {
 }
 
 // The same, and which points of it are on a street (street[i]).
-export async function ontoStreetsMarked(line: Spot[]): Promise<{ path: Spot[]; street: boolean[] }> {
-  const as = (path: Spot[], on: boolean) => ({ path, street: path.map(() => on) });
+// (unknown: some of the map couldn't be had just now, so this isn't the line to keep.)
+export async function ontoStreetsMarked(line: Spot[]): Promise<{ path: Spot[]; street: boolean[]; unknown?: boolean }> {
+  let unknown = false;
+  const as = (path: Spot[], on: boolean) => ({ path, street: path.map(() => on), unknown });
   if (line.length < 2) return as(line, false);
   const lat0 = line[0].lat, lng0 = line[0].lng, kx = kLng(lat0);
   const xy = (la: number, ln: number): XY => ({ x: (ln - lng0) * kx, y: (la - lat0) * K_LAT });
@@ -73,22 +75,26 @@ export async function ontoStreetsMarked(line: Spot[]): Promise<{ path: Spot[]; s
   }
   if (run < 10) return as(line, false);
 
-  // The streets around it, asked a few hundred metres at a time (the map server answers small
-  // areas).
+  // The streets around it, asked by fixed squares of the map (about 330 by 330 m), so every trip
+  // through the same part of town asks for the same ones and they're kept for next time.
   // (A street is one street by its name, however many pieces the map has it in.)
   const segs: { a: XY; b: XY; road: string }[] = [];
+  const seen = new Set<string>();
+  let roadId = 0;
   // (Buildings: a street's middle that's inside one (a lane under a museum, a loading dock) isn't
   // where a walk beside it went.)
   const blds: { pts: XY[]; x0: number; x1: number; y0: number; y1: number }[] = [];
   const seenB = new Set<string>();
-  const seen = new Set<string>();
-  let roadId = 0;
-  for (let from = 0; from < S.length; ) {
-    let to = from;
-    while (to + 1 < S.length && S[to + 1].s - S[from].s < 300) to++;
-    const part = S.slice(from, to + 1).map(back);
-    const lats = part.map((s) => s.lat), lngs = part.map((s) => s.lng);
-    const map = await mapIn(Math.min(...lats), Math.min(...lngs), Math.max(...lats), Math.max(...lngs)).catch(() => null);
+  const TILE_LAT = 0.003, TILE_LNG = 0.004;
+  const tiles = new Set<string>();
+  for (const p of S) {
+    const g = back(p);
+    tiles.add(`${Math.floor(g.lat / TILE_LAT)},${Math.floor(g.lng / TILE_LNG)}`);
+  }
+  for (const tile of tiles) {
+    const [ti, tj] = tile.split(",").map(Number);
+    const map = await mapIn(ti * TILE_LAT, tj * TILE_LNG, (ti + 1) * TILE_LAT, (tj + 1) * TILE_LNG).catch(() => null);
+    if (!map?.known) unknown = true;
     if (map?.known)
       for (const o of map.buildings) {
         const key = `${o[0][0]},${o[0][1]},${o.length}`;
@@ -105,7 +111,6 @@ export async function ontoStreetsMarked(line: Spot[]): Promise<{ path: Spot[]; s
         const id = name ? `name:${name}` : `way:${roadId++}`;
         for (let k = 1; k < r.length; k++) segs.push({ a: xy(r[k - 1][0], r[k - 1][1]), b: xy(r[k][0], r[k][1]), road: id });
       }
-    from = to + 1;
   }
   if (!segs.length) return as(line, false);
 
@@ -207,7 +212,7 @@ export async function ontoStreetsMarked(line: Spot[]): Promise<{ path: Spot[]; s
   }
   const out: (XY & { st: boolean })[] = runs.flatMap((r) => r.pts.map((p) => ({ ...p, st: r.road !== null })));
   const kept = tidy(simplify(out, 0.8).map((p) => ({ ...back(p), st: p.st })));
-  return { path: kept.map(({ lat, lng }) => ({ lat, lng })), street: kept.map((p) => p.st) };
+  return { path: kept.map(({ lat, lng }) => ({ lat, lng })), street: kept.map((p) => p.st), unknown };
 }
 
 // A stop's end of the line: a short bit off the street right at the end (the GPS by the door, a
