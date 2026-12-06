@@ -195,7 +195,9 @@ function DayMapAll({
   }, [visits]);
   const trips: Trip[] = useMemo(
     () => {
-      const raw = lockedNow ? reattach(lockedNow as unknown as Trip[], visits) : filled.trips;
+      // (Not moved onto the stops' spots with simpler routes: they end on the street, and toOutlines
+      // joins them to the building, as when drawn.)
+      const raw = lockedNow ? (roadsOn() ? (lockedNow as unknown as Trip[]) : reattach(lockedNow as unknown as Trip[], visits)) : filled.trips;
       // (Simpler routes: each ends at its stop's building's outline, roads.ts. A finished day's saved
       // routes too: they're only used when drawn this same way (data.ts), saved before their ends.)
       return throughBus(roadsOn() ? toOutlines(raw, visits) : toStops(raw, visits, doors, streets), busWaits);
