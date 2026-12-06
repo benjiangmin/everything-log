@@ -12,6 +12,7 @@ import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { PATH_ENGINE } from "@/mbm/engine";
 import { roadsOn } from "@/mbm/roads";
+import { googleOn } from "@/mbm/groutes";
 import { assemble, doorKey, drawPiece, noOvershoot, toPins, toSegment, toStops, type Doors } from "@/mbm/draw";
 import type { Activity, Block, BusStop, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";
@@ -160,7 +161,8 @@ function DayMapAll({
   // like SAC on Nov 22: the saved trip ran straight through it). Then it's worked out again, and
   // saved again once drawn.
   const stale = useMemo(() => !!locked && !lockFits(locked, visits), [locked, visits]);
-  const lockedNow = stale ? null : locked;
+  // (Trying Google's routes, ?routes=google: never the saved ones, drawn fresh, and not saved.)
+  const lockedNow = stale || googleOn() ? null : locked;
   const unlocked = useRef(false);
   useEffect(() => {
     if (!stale || !dayKey || unlocked.current) return;
@@ -253,7 +255,7 @@ function DayMapAll({
   // A finished day, all drawn: save its routes, so it's never redrawn differently later.
   const saved = useRef(false);
   useEffect(() => {
-    if (lockedNow || !finished || !dayKey || !filled.settled || saved.current || !filled.trips.length) return;
+    if (lockedNow || googleOn() || !finished || !dayKey || !filled.settled || saved.current || !filled.trips.length) return;
     const t = setTimeout(() => {
       saved.current = true;
       const strip = (x: Trip): LockedTrip => ({
@@ -1372,21 +1374,22 @@ function Route({ path, dashed, dotted = false, lit, faded }: { path: Spot[]; das
         map,
         clickable: false,
         strokeOpacity: 0,
-        zIndex: lit ? 2 : 1,
+        zIndex: lit ? 4 : 2,
         icons: [{ icon: { path: google.maps.SymbolPath.CIRCLE, fillColor: color, fillOpacity: 1, strokeColor: "#ffffff", strokeWeight: 1, scale: lit ? 3 : 2.5 }, offset: "0", repeat: "9px" }],
       });
       return () => dots.setMap(null);
     }
     const edge = dashed
       ? null
-      : new maps.Polyline({ path, map, clickable: false, strokeColor: "#ffffff", strokeOpacity: 1, strokeWeight: weight + 3, zIndex: lit ? 2 : 1 });
+      : // (Every white edge under every line, so where two lines meet the edge never cuts across one.)
+        new maps.Polyline({ path, map, clickable: false, strokeColor: "#ffffff", strokeOpacity: 1, strokeWeight: weight + 3, zIndex: lit ? 3 : 1 });
     const line = new maps.Polyline({
       path,
       map,
       clickable: false,
       strokeColor: color,
       strokeWeight: weight,
-      zIndex: lit ? 2 : 1,
+      zIndex: lit ? 4 : 2,
       // Dashed: no line, just a repeating dash along it.
       strokeOpacity: dashed ? 0 : opacity,
       icons: dashed
@@ -2020,7 +2023,7 @@ type BusWait = { stop: BusStop; waits: Span[]; next?: Spot | null }; // (next: w
 function waitsAt(stops: BusStop[], points: RoutePoint[], visits: Visit[]): BusWait[] {
   if (!stops.length || !points.length) return [];
   const at = visits.map((v) => [+new Date(v.arrived_at), v.departed_at ? +new Date(v.departed_at) : Infinity] as const);
-  const good = points.filter((p) => (p.accuracy_m ?? 0) <= 65).map((p) => ({ t: +new Date(p.at), lat: p.lat, lng: p.lng }));
+  const good = points.filter((p) => (p.accuracy_m ?? 0) <= 65).map((p) => ({ t: +new Date(p.at), lat: p.lat, lng: p.lng, motion: p.motion ?? null }));
   const near = (p: Spot) => stops.some((b) => fromStop(p, b) <= 50);
   const runs: { start: number; end: number; dots: Spot[] }[] = [];
   let run: { start: number; end: number; dots: Spot[] } | null = null;
@@ -2049,6 +2052,16 @@ function waitsAt(stops: BusStop[], points: RoutePoint[], visits: Visit[]): BusWa
   const nexts = new globalThis.Map<string, Spot | null>();
   for (const r of runs) {
     const mid = { lat: r.dots.reduce((x, d) => x + d.lat, 0) / r.dots.length, lng: r.dots.reduce((x, d) => x + d.lng, 0) / r.dots.length };
+    // (Only a wait when a ride came after it: in the next 10 minutes the phone said bus or car, or
+    // you were 300 m+ off at more than walking pace. Standing outside University Theatre by East
+    // Campus's stop wasn't waiting for a bus, Dec 5.)
+    const rode = good.some(
+      (p) =>
+        p.t > r.end &&
+        p.t <= r.end + 10 * 60_000 &&
+        (["automotive", "bus", "train"].includes(p.motion ?? "") || (metres(p, mid) >= 300 && metres(p, mid) / Math.max(1, (p.t - r.end) / 1000) >= 3)),
+    );
+    if (!rode) continue;
     const next = good.find((p) => p.t > r.end && p.t <= r.end + 3 * 60_000 && metres(p, mid) >= 60);
     const stop = pickStop(stops.filter((b) => fromStop(mid, b) <= 50), mid, next ?? null);
     if (!stop) continue;

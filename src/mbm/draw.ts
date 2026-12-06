@@ -911,8 +911,10 @@ async function drawPieceSimply(t: Trip, i: number): Promise<{ path: Spot[] | nul
   const toStop = i === t.pieces.length - 1 && !!t.toId;
   // (Being tried, ?routes=google: a whole trip between two stops as Google's route your dots fit
   // best, google.ts. Nothing fits: the map matcher, below.)
-  if (googleOn() && t.pieces.length === 1 && !p.missing && p.dots?.length && t.pins?.from && t.pins?.to) {
-    const g = await googleTrip(p.dots, t.pins.from, t.pins.to, byCar(t) ? "DRIVE" : "WALK").catch(() => null);
+  // (All on foot or all by car: a walk to a bus and the ride isn't one of Google's routes.)
+  const kinds = p.dots ? new Set(splitLegs(p.dots).filter((l) => l.mode !== "wait").map((l) => (l.mode === "ride" ? "ride" : "walk"))) : new Set();
+  if (googleOn() && t.pieces.length === 1 && !p.missing && p.dots?.length && kinds.size === 1 && t.pins?.from && t.pins?.to) {
+    const g = await googleTrip(p.dots, t.pins.from, t.pins.to, kinds.has("ride") ? "DRIVE" : "WALK").catch(() => null);
     if (g?.later) later = true;
     else if (g && g.path.length >= 2) return { path: g.path, guess: false, later };
   }

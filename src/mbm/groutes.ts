@@ -113,12 +113,21 @@ function along(dots: Dot[]): Spot[] {
 
 const FITS = 0.85; // (this share of your clear dots near it: it's the way you went)
 
-export async function googleTrip(dots: Dot[], from: Spot, to: Spot, mode: Mode): Promise<{ path: Spot[]; later: boolean } | null> {
+export async function googleTrip(dots: Dot[], fromStop: Spot, toStop: Spot, mode: Mode): Promise<{ path: Spot[]; later: boolean } | null> {
   const good = clear(dots);
+  // From where your dots start to where they end (the stops' pins joined on dotted): Google sends a
+  // route to a building's pin to whichever street it calls the front, often not the side you used
+  // (Home, Dec 5: round to the street east of it, when you'd come up Lake St).
+  // (The first clear dot near the stop it left, the last near the one it got to: within 60 m. None
+  // that close (the phone was unsure leaving): the stop itself.)
+  const firstNear = good.find((d) => metres(d, fromStop) <= 60);
+  const lastNear = [...good].reverse().find((d) => metres(d, toStop) <= 60);
+  const from = firstNear && good.indexOf(firstNear) <= good.length / 3 ? { lat: firstNear.lat, lng: firstNear.lng } : fromStop;
+  const to = lastNear && good.indexOf(lastNear) >= (2 * good.length) / 3 ? { lat: lastNear.lat, lng: lastNear.lng } : toStop;
   let spread = 0;
-  for (const d of good) spread = Math.max(spread, metres(d, from));
+  for (const d of good) spread = Math.max(spread, metres(d, fromStop));
   // Out and back to the same place: through points along where you went.
-  if (metres(from, to) < 120 && spread > 200) {
+  if (metres(fromStop, toStop) < 120 && spread > 200) {
     const routes = await routesBetween(from, to, along(dots), mode);
     if (!routes) return { path: [], later: true };
     return routes[0] && fit(routes[0], dots).share >= 0.7 ? { path: routes[0], later: false } : null;
@@ -143,5 +152,5 @@ export async function googleTrip(dots: Dot[], from: Spot, to: Spot, mode: Mode):
     const f = fit(again[0], dots);
     if (f.share > best.share) best = { r: again[0], ...f };
   }
-  return best.share >= 0.7 ? { path: best.r, later: false } : null;
+  return best.share >= 0.8 ? { path: best.r, later: false } : null;
 }
