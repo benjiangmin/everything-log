@@ -224,7 +224,7 @@ export async function ontoStreetsMarked(line: Spot[], noise = 0): Promise<{ path
     const c = meet(segs[A.seg1], segs[B.seg0]);
     if (!c) continue;
     const ea = A.pts[A.pts.length - 1], sb = B.pts[0];
-    if (Math.hypot(c.x - ea.x, c.y - ea.y) > 30 || Math.hypot(c.x - sb.x, c.y - sb.y) > 30) continue;
+    if (Math.hypot(c.x - ea.x, c.y - ea.y) > 45 || Math.hypot(c.x - sb.x, c.y - sb.y) > 45) continue;
     A.pts = [...A.pts.slice(0, nearest(A.pts, c, true) + 1), c];
     B.pts = [c, ...B.pts.slice(nearest(B.pts, c))];
   }
@@ -449,8 +449,21 @@ function tidy<T extends Spot>(path: T[]): T[] {
       let arc = 0;
       for (let m = i + 1; m <= k; m++) arc += metres(out[m - 1], out[m]);
       const back = metres(out[i], nearestOnSeg(out[k], out[k + 1], out[i]));
-      if (arc < 30 && back * 3 < arc) {
+      if (arc < 45 && back * 3 < arc) {
         out = [...out.slice(0, i + 1), ...out.slice(k + 1)];
+        break;
+      }
+    }
+  // (Or on past a corner along a long straight, and back to the corner: the line comes back onto
+  // the straight it came along. Cut where it gets back to it. Dec 4, north up Mills St 26 m past
+  // Spring St and back to turn east along it.)
+  for (let i = 1; i + 1 < out.length; i++)
+    for (let k = i + 1; k <= Math.min(i + 3, out.length - 1); k++) {
+      let arc = 0;
+      for (let m = i + 1; m <= k; m++) arc += metres(out[m - 1], out[m]);
+      const q = nearestOnSeg(out[i - 1], out[i], out[k]);
+      if (arc < 45 && metres(q, out[k]) < 6 && metres(q, out[i]) >= 5 && metres(q, out[i]) <= 30) {
+        out = [...out.slice(0, i), { ...out[i], ...q }, ...out.slice(k + (metres(q, out[k]) < 0.5 ? 1 : 0))];
         break;
       }
     }
@@ -469,7 +482,7 @@ function nearestOnSeg(a: Spot, b: Spot, p: Spot): Spot {
 
 // The streets and buildings this browser has already looked up (mapIn keeps them), for joining
 // a line to its stop. (Read again only when more have been looked up.)
-let known: { n: number; segs: { a: Spot; b: Spot }[]; blds: [number, number][][] } = { n: -1, segs: [], blds: [] };
+let known: { n: number; segs: { a: Spot; b: Spot }[]; ways: { a: Spot; b: Spot }[]; blds: [number, number][][] } = { n: -1, segs: [], ways: [], blds: [] };
 function knownMap(): typeof known {
   try {
     const keys: string[] = [];
@@ -479,12 +492,21 @@ function knownMap(): typeof known {
     }
     if (keys.length === known.n) return known;
     const segs: { a: Spot; b: Spot }[] = [];
+    const ways: { a: Spot; b: Spot }[] = [];
     const blds: [number, number][][] = [];
+    const seenWay = new Set<string>();
     const seen = new Set<string>();
     for (const key of keys) {
-      const v = JSON.parse(localStorage.getItem(key) ?? "{}") as { o?: [number, number][][]; r?: [number, number][][]; w?: [number, number][][] };
+      const v = JSON.parse(localStorage.getItem(key) ?? "{}") as { o?: [number, number][][]; r?: [number, number][][]; w?: [number, number][][]; p?: [number, number][][] };
       for (const r of [...(v.r ?? []), ...(v.w ?? [])])
         for (let k = 1; k < r.length; k++) segs.push({ a: { lat: r[k - 1][0], lng: r[k - 1][1] }, b: { lat: r[k][0], lng: r[k][1] } });
+      // (Every way you can walk or drive: streets, footpaths, driveways, for the way in to a stop.)
+      for (const r of [...(v.r ?? []), ...(v.w ?? []), ...(v.p ?? [])]) {
+        const id = r.map(([a, b]) => `${a},${b}`).join(";");
+        if (seenWay.has(id)) continue;
+        seenWay.add(id);
+        for (let k = 1; k < r.length; k++) ways.push({ a: { lat: r[k - 1][0], lng: r[k - 1][1] }, b: { lat: r[k][0], lng: r[k][1] } });
+      }
       for (const o of v.o ?? []) {
         const id = `${o[0]?.[0]},${o[0]?.[1]},${o.length}`;
         if (o.length >= 3 && !seen.has(id)) {
@@ -493,11 +515,93 @@ function knownMap(): typeof known {
         }
       }
     }
-    known = { n: keys.length, segs, blds };
+    known = { n: keys.length, segs, ways, blds };
     return known;
   } catch {
     return known;
   }
+}
+
+
+// The shortest way between two spots along the map's ways (streets, footpaths, driveways), each
+// end joined straight to the nearest way within 30 m. Null if there's none.
+function wayBetween(a: Spot, b: Spot): Spot[] | null {
+  const { ways } = knownMap();
+  const lo = { lat: Math.min(a.lat, b.lat) - 0.0008, lng: Math.min(a.lng, b.lng) - 0.0011 }, hi = { lat: Math.max(a.lat, b.lat) + 0.0008, lng: Math.max(a.lng, b.lng) + 0.0011 };
+  const near = ways.filter((g) => Math.max(g.a.lat, g.b.lat) >= lo.lat && Math.min(g.a.lat, g.b.lat) <= hi.lat && Math.max(g.a.lng, g.b.lng) >= lo.lng && Math.min(g.a.lng, g.b.lng) <= hi.lng);
+  if (!near.length) return null;
+  const id = new Map<string, number>();
+  const node: Spot[] = [];
+  const edges: { to: number; c: number }[][] = [];
+  const at = (p: Spot) => {
+    const k = `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`;
+    let i = id.get(k);
+    if (i === undefined) {
+      i = node.length;
+      id.set(k, i);
+      node.push(p);
+      edges.push([]);
+    }
+    return i;
+  };
+  const link = (i: number, j: number) => {
+    if (i === j) return;
+    const c = metres(node[i], node[j]);
+    edges[i].push({ to: j, c });
+    edges[j].push({ to: i, c });
+  };
+  for (const g of near) link(at(g.a), at(g.b));
+  const join = (p: Spot) => {
+    let best: { g: { a: Spot; b: Spot }; q: Spot; d: number } | null = null;
+    for (const g of near) {
+      const q = nearestOn([[g.a.lat, g.a.lng], [g.b.lat, g.b.lng]], p);
+      const d = metres(p, q);
+      if (d <= 30 && (!best || d < best.d)) best = { g, q, d };
+    }
+    if (!best) return null;
+    const i = at(p), qi = at(best.q);
+    link(i, qi);
+    link(qi, at(best.g.a));
+    link(qi, at(best.g.b));
+    return i;
+  };
+  const s0 = join(a), s1 = join(b);
+  if (s0 === null || s1 === null) return null;
+  const dist = new Array(node.length).fill(Infinity), prev = new Array(node.length).fill(-1), done = new Array(node.length).fill(false);
+  dist[s0] = 0;
+  for (;;) {
+    let u = -1;
+    for (let k = 0; k < node.length; k++) if (!done[k] && dist[k] < Infinity && (u < 0 || dist[k] < dist[u])) u = k;
+    if (u < 0 || u === s1) break;
+    done[u] = true;
+    for (const e of edges[u]) if (dist[u] + e.c < dist[e.to]) {
+      dist[e.to] = dist[u] + e.c;
+      prev[e.to] = u;
+    }
+  }
+  if (dist[s1] === Infinity) return null;
+  const out: Spot[] = [];
+  for (let k = s1; k >= 0; k = prev[k]) out.unshift(node[k]);
+  return out;
+}
+const lengthOf = (q: Spot[]) => q.reduce((t, p, k) => t + (k ? metres(q[k - 1], p) : 0), 0);
+
+// Where the ways come up to a stop's building: the point of the map's ways nearest its pin, outside
+// it and within 25 m of its walls (a driveway up to McDonald's, the path up to Ag Hall's door).
+function wayUpTo(stop: Stop, toward?: Spot): Spot | null {
+  const o = stop.outline;
+  if (!o || o.length < 3) return null;
+  let best: { q: Spot; d: number } | null = null;
+  for (const g of knownMap().ways) {
+    if (Math.abs(g.a.lat - stop.lat) > 0.002 || Math.abs(g.a.lng - stop.lng) > 0.003) continue;
+    // (Of those, the one nearest where your way comes by: McDonald's, out its east side to Mills
+    // St, not round its drive-through on the far side.)
+    const q = nearestOn([[g.a.lat, g.a.lng], [g.b.lat, g.b.lng]], toward ?? stop);
+    if (inside(o, q) || metres(q, nearestOn(o, q)) > 25) continue;
+    const d = metres(q, toward ?? stop);
+    if (!best || d < best.d) best = { q, d };
+  }
+  return best?.q ?? null;
 }
 
 // Whether a straight bit goes through a building other than the stop's own (the stop's: any
@@ -559,7 +663,26 @@ function inside(o: [number, number][], p: Spot): boolean {
 type Stop = { lat: number; lng: number; outline?: [number, number][] | null; placeDoor?: Spot; doors?: { lat: number; lng: number; n: number }[] };
 function intoStop(path: Spot[], stop: Stop, by?: Spot[]): Spot[] {
   const c = cutIn(path, stop, by);
-  return [...path.slice(0, c.keep), ...c.tail];
+  return [...path.slice(0, c.keep), ...unturn(c.tail)];
+}
+
+// No turning back on itself over a few metres (a step over to a door 4 m off the path, and back
+// on to the pin past it): that point left out.
+function unturn(q: Spot[]): Spot[] {
+  const out: Spot[] = [];
+  for (const p of q) {
+    if (out.length && metres(out[out.length - 1], p) < 0.5) continue;
+    out.push(p);
+    while (out.length >= 3) {
+      const [a, b, c] = out.slice(-3);
+      const kx = kLng(b.lat);
+      const ux = (a.lng - b.lng) * kx, uy = (a.lat - b.lat) * K_LAT, vx = (c.lng - b.lng) * kx, vy = (c.lat - b.lat) * K_LAT;
+      const back = (ux * vx + uy * vy) / ((Math.hypot(ux, uy) * Math.hypot(vx, vy)) || 1) > Math.cos((35 * Math.PI) / 180);
+      if (back && Math.min(Math.hypot(ux, uy), Math.hypot(vx, vy)) < 10) out.splice(out.length - 2, 1);
+      else break;
+    }
+  }
+  return out;
 }
 
 // (The same, as where the line's cut (its first keep points stay) and what's added after.)
@@ -599,6 +722,26 @@ function cutIn(path: Spot[], stop: Stop, by?: Spot[]): { keep: number; tail: Spo
   // buildings and near your way (60 m).)
   const clear = (q: Spot[]) => q.every((x, k) => k === 0 || !throughOthers(q[k - 1], x, middle, o));
   const used = stop.placeDoor ? [{ ...stop.placeDoor, n: Infinity }] : (stop.doors ?? []);
+  // (Your dots walking on by the building to where you went in (by, trips.ts), when the line stops
+  // short of them: along the map's ways to the last of them, then by the door there if there's one
+  // within 40 m, then in. Home to SAC, Nov 21: down Lake St, then west along University Ave by SAC's
+  // north side; the line stopped at the corner and went in from there.)
+  const lastBy = by?.length ? by[by.length - 1] : null;
+  if (o && lastBy && metres(out[end].p, lastBy) > 15) {
+    const c = out[end];
+    const w1 = wayBetween(c.p, lastBy);
+    if (w1 && lengthOf(w1) <= 1.4 * metres(c.p, lastBy) + 20) {
+      const tail = [c.p, ...w1.slice(1, -1)];
+      const at = tail[tail.length - 1];
+      const near = used.filter((d) => metres(d, at) <= 40).sort((a, b) => metres(a, at) - metres(b, at))[0];
+      if (near) {
+        const w2 = wayBetween(at, near);
+        if (w2 && lengthOf(w2) <= 1.4 * metres(at, near) + 15) tail.push(...w2.slice(1));
+      }
+      tail.push(middle);
+      if (clear(tail)) return { keep: c.seg, tail };
+    }
+  }
   if (o && used.length) {
     const top = Math.max(...used.map((d) => d.n));
     let from = end, back = 0;
@@ -606,12 +749,33 @@ function cutIn(path: Spot[], stop: Stop, by?: Spot[]): { keep: number; tail: Spo
       back += metres(out[from - 1].p, out[from].p);
       from--;
     }
-    let best: { k: number; d: Spot; m: number } | null = null;
-    for (const d of used.filter((x) => x.n * 4 >= top))
+    // (The door: the one your way comes nearest, counting a door you use more as that much nearer
+    // (10 m nearer for each doubling): Theory's main door over its side ones, unless you clearly
+    // came by a side one.)
+    let best: { k: number; d: Spot; m: number; score: number } | null = null;
+    for (const d of used.filter((x) => x.n * 4 >= top)) {
+      const bonus = Number.isFinite(d.n) ? 10 * Math.log2(d.n) : 0;
       for (let k = from; k <= end; k++) {
         const m = metres(out[k].p, d);
-        if (!best || m < best.m) best = { k, d: { lat: d.lat, lng: d.lng }, m };
+        if (!best || m - bonus < best.score) best = { k, d: { lat: d.lat, lng: d.lng }, m, score: m - bonus };
       }
+    }
+    // (From there along the map's ways to it (the path up to the door), when that's hardly round
+    // about. Or, when your way never comes near it (60 m+), on from where your way ends, along the
+    // streets and paths, up to 250 m: Home to SAC, Nov 21, your way stopped at Lake St and University
+    // Ave, and its door's round on East Campus Mall.)
+    // (Only a door your way comes near (25 m), or, when your way stops short of the building
+    // altogether (40 m+), the door it'd go on to. Otherwise you went in elsewhere that time.)
+    if (best && (best.m <= 25 || least > 40)) {
+      const k = best.m <= 25 ? best.k : end;
+      const c = out[k];
+      const way = wayBetween(c.p, best.d);
+      const straight = metres(c.p, best.d);
+      if (way && lengthOf(way) <= 1.25 * straight + 15 && lengthOf(way) <= 250) {
+        const tail = [c.p, ...way.slice(1), best.d, middle];
+        if (clear(tail)) return { keep: c.seg, tail };
+      }
+    }
     // (Further, when it's on from where your way ends: the line stopped short, at the end of the
     // street it came down, and the door's on past it. SAC, Nov 23: down East Campus Mall to its
     // west door.)
@@ -623,6 +787,16 @@ function cutIn(path: Spot[], stop: Stop, by?: Spot[]): { keep: number; tail: Spo
   }
   const door = by?.length ? by[by.length - 1] : null;
   let way = { keep: pick.seg, tail: [pick.p, middle] };
+  // (No door known: along the map's ways to where they come up to the building (a driveway, the
+  // path to its door), when that's hardly longer than straight. McDonald's from Mills St, Dec 4.)
+  const up = o ? wayUpTo(stop, pick.p) : null;
+  if (up && metres(pick.p, up) > 3) {
+    const w = wayBetween(pick.p, up);
+    if (w && lengthOf(w) <= 1.2 * metres(pick.p, up) + 8) {
+      const tail = [pick.p, ...w.slice(1), up, middle];
+      if (clear(tail)) way = { keep: pick.seg, tail };
+    }
+  }
   if (o && door) {
     let k0 = pickAt;
     while (k0 > 0 && metres(out[k0].p, pick.p) < 20) k0--;
@@ -683,9 +857,9 @@ function cutIn(path: Spot[], stop: Stop, by?: Spot[]): { keep: number; tail: Spo
 }
 
 // A trip's line ends at the stop's building and starts at the one it left (intoStop, both ways).
-export function toOutlines<T extends { pieces: { path: Spot[]; by?: { from?: Spot[]; to?: Spot[] } }[]; fromId?: string | null; toId?: string | null }>(
+export function toOutlines<T extends { pieces: { path: Spot[]; missing?: boolean; by?: { from?: Spot[]; to?: Spot[] } }[]; fromId?: string | null; toId?: string | null }>(
   trips: T[],
-  visits: { id: string; lat: number; lng: number; outline?: [number, number][] | null }[],
+  visits: (Stop & { id: string })[],
 ): T[] {
   const byId = new Map(visits.map((v) => [v.id, v]));
   return trips.map((t) => {
@@ -695,6 +869,17 @@ export function toOutlines<T extends { pieces: { path: Spot[]; by?: { from?: Spo
     const from = t.fromId ? byId.get(t.fromId) : undefined;
     const last = pieces[pieces.length - 1];
     const first = pieces[0];
+    // (A hop next door the phone never saw (no dots, one gap): out by one's door, along the streets
+    // and paths, in by the other's. Walgreens to the Book Store, Dec 2: straight through the shops.)
+    if (pieces.length === 1 && first.missing && from && to) {
+      const doorOf = (s: Stop) => (s.placeDoor ? s.placeDoor : s.doors?.length ? s.doors[0] : wayUpTo(s));
+      const a = doorOf(from), b = doorOf(to);
+      const way = a && b ? wayBetween(a, b) : null;
+      if (way && lengthOf(way) <= 2 * metres(a!, b!) + 60) {
+        first.path = unturn([{ lat: from.lat, lng: from.lng }, a!, ...way, b!, { lat: to.lat, lng: to.lng }]);
+        return { ...t, pieces };
+      }
+    }
     // (One piece, both ends: each cut on the line as drawn, not one after the other: the first end
     // joined would count as the line's last pass by the other building, when a walk goes out and
     // back home (Nov 21's loop round campus, drawn as just its two ends).)
@@ -704,7 +889,7 @@ export function toOutlines<T extends { pieces: { path: Spot[]; by?: { from?: Spo
       const s0 = cutIn([...p].reverse(), from, first.by?.from ? [...first.by.from].reverse() : undefined);
       const a = n - s0.keep;
       if (a < e.keep) {
-        last.path = [...[...s0.tail].reverse(), ...p.slice(a, e.keep), ...e.tail];
+        last.path = [...unturn([...s0.tail].reverse()), ...p.slice(a, e.keep), ...unturn(e.tail)];
         return { ...t, pieces };
       }
     }
