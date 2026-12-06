@@ -111,7 +111,8 @@ export default function NowPanel({ switching = false, initial = "", onClose }: {
                   key={g.activity_id}
                   type="button"
                   disabled={pending}
-                  onClick={() => go(g.name)}
+                  // (Fills it in, so you can still change when it started before starting it.)
+                  onClick={() => setText(g.name)}
                   className="flex items-center gap-3 rounded-control bg-surface px-3.5 py-2.5 text-left ring-1 ring-line transition-colors hover:bg-line/60"
                 >
                   <span aria-hidden="true" className="size-3 shrink-0 rounded-full" style={{ background: g.color }} />
@@ -119,12 +120,12 @@ export default function NowPanel({ switching = false, initial = "", onClose }: {
                     <span className="block font-semibold text-ink">{g.name}</span>
                     {g.why[0] && <span className="block truncate text-xs text-muted">{g.why.slice(0, 2).join(" · ")}</span>}
                   </span>
-                  <span className="shrink-0 text-xs font-semibold text-muted">Start →</span>
+                  <span className="shrink-0 text-xs font-semibold text-muted">Pick</span>
                 </button>
               ))}
             </div>
           )}
-          <ActivityInput activities={info.activities} value={text} onChange={setText} onEnter={go} placeholder={guesses.length ? "Or type something else…" : "Cooking, Class, Gaming…"} autoFocus />
+          <ActivityInput activities={info.activities} value={text} onChange={setText} onEnter={go} pickOnly placeholder={guesses.length ? "Or type something else…" : "Cooking, Class, Gaming…"} autoFocus />
 
           {/* Started when: stacked rows, like the phone */}
           <div>

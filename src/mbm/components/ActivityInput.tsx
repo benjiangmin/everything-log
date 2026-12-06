@@ -14,6 +14,7 @@ export default function ActivityInput({
   autoFocus,
   className = "",
   trailing,
+  pickOnly = false,
 }: {
   activities: Activity[];
   value: string;
@@ -23,6 +24,7 @@ export default function ActivityInput({
   autoFocus?: boolean;
   className?: string;
   trailing?: React.ReactNode; // inside the box, on the right (e.g. "+ Note")
+  pickOnly?: boolean; // picking from the list only fills the box (Enter on a closed list still goes): time to change the rest first
 }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -80,7 +82,7 @@ export default function ActivityInput({
             const pick = showing && active < matches.length ? matches[active].name : value;
             onChange(pick);
             setOpen(false);
-            onEnter?.(pick);
+            if (!(pickOnly && showing)) onEnter?.(pick);
           } else if (e.key === "Escape") setOpen(false);
         }}
         role="combobox"
@@ -111,7 +113,7 @@ export default function ActivityInput({
                 onClick={() => {
                   onChange(a.name);
                   setOpen(false);
-                  onEnter?.(a.name);
+                  if (!pickOnly) onEnter?.(a.name);
                 }}
                 className={`flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-sm ${i === active ? "bg-surface" : ""}`}
               >
@@ -128,7 +130,7 @@ export default function ActivityInput({
                 onMouseMove={() => setActive(matches.length)}
                 onClick={() => {
                   setOpen(false);
-                  onEnter?.(value);
+                  if (!pickOnly) onEnter?.(value);
                 }}
                 className={`flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-sm ${active === matches.length ? "bg-surface" : ""}`}
               >

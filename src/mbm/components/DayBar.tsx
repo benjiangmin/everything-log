@@ -442,6 +442,7 @@ export default function DayBar({
   const tuck = tucking && (parentOf.get(tucking.id)?.block.id ?? null) === tucking.from && shownPlaced.some((q) => q.block.id === tucking.id) ? tucking : null;
   const aimed = aim && !tuck ? trio.get(aim) : undefined;
   const aimedIds = new Set(aimed?.map((x) => x.block.id));
+  const dimByMarks = true; // (marks shown by dimming the rest, not outlines and arrows)
   // Just joined (the day came back): the joined one grows across, what went under drops in.
   const settling = tucking && !tuck ? new Set(tucking.ids) : null;
   const settled = settling !== null;
@@ -525,10 +526,13 @@ export default function DayBar({
     );
     const label = `${a?.name ?? "Something"}, ${clock(new Date(p.start), tz)} to ${p.block.ended_at ? clock(new Date(p.end), tz) : "now"}`;
     const chip = tiny(p.start, p.end);
-    const lit = aimed ? aimedIds.has(p.block.id) : null; // (pointing at a ↓: in what it joins, or not)
+    // (Pointing at a ↓: in what it joins, or not. Pointing at something on the map: the entries it
+    // covers stay, the rest dim, instead of an outline round slivers that half hid it, Dec 6.)
+    const marked = marks?.length ? marks.some((m) => m.start < p.end && m.end > p.start) : null;
+    const lit = aimed ? aimedIds.has(p.block.id) : marked;
     const cls = `group absolute ${chip ? "z-[15] rounded-full ring-2 ring-paper" : round} transition-[filter,box-shadow,opacity] ${
-      lit === false ? "opacity-30" : p.block.confirmed ? "" : "opacity-60"
-    } ${lit ? "brightness-110 ring-2 ring-ink/70" : hover?.block?.id === p.block.id ? "shadow-md brightness-110" : ""} ${
+      lit === false ? "opacity-25" : p.block.confirmed ? "" : "opacity-60"
+    } ${lit ? "z-[16] brightness-110" : hover?.block?.id === p.block.id ? "shadow-md brightness-110" : ""} ${
       settling?.has(p.block.id) && p.block.id !== tucking?.from ? (tucking?.kind === "lift" ? "lift-in" : p.lane > 0 ? "tuck-in" : "") : ""
     }`;
     const look: CSSProperties = {
@@ -602,7 +606,13 @@ export default function DayBar({
       {plus && <path d="M10.5 7.5v6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />}
     </svg>
   );
+  // (Pointing at a ↓: what it'll do, in words, by the zoom icons.)
+  const aimNote = aimed
+    ? `Join the two ${nameOf(aimed[0].block)?.name ?? "entries"} into one, and move ${nameOf(aimed[1].block)?.name ?? "the one between"} below it`
+    : null;
   const zoomTo = (
+    <span className="flex items-center gap-2">
+    {aimNote && <span className="max-w-[22rem] truncate text-xs text-ink">{aimNote}</span>}
     <span role="group" aria-label="Zoom" className="flex items-center gap-0.5 rounded-full bg-surface p-0.5 text-muted">
       <button
         type="button"
@@ -629,6 +639,7 @@ export default function DayBar({
       >
         {lens(false)}
       </button>
+    </span>
     </span>
   );
 
@@ -743,7 +754,7 @@ export default function DayBar({
       {/* A little "v" over each, pointing down at it: a sliver, or one the same color as the
           outline, is easy to miss. Centred on what's outlined (marks back to back are one
           outline, so one "v" over the middle of them all). */}
-      {markArrows && (() => {
+      {markArrows && !dimByMarks && (() => {
         const spans = (marks ?? [])
           .map((m) => ({ start: Math.max(m.start, dayStart), end: Math.min(m.end, dayEnd) }))
           .filter((m) => m.end > m.start)
@@ -1006,7 +1017,8 @@ export default function DayBar({
                     <path d="M1,1 L8,5 L1,9" fill="none" stroke={ink} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                   </marker>
                 </defs>
-                {[arc(sx, mid - 5), arc(ex, mid + 5)].map((d) => (
+                {/* (Onto its two edges, so a sliver's arrows meet right at it.) */}
+                {[arc(sx, Math.min(mid - 2, X(Math.max(m.start, from)) + 1)), arc(ex, Math.max(mid + 2, X(Math.min(m.end, to)) - 1))].map((d) => (
                   <path key={d} d={d} fill="none" stroke={ink} strokeWidth="2" strokeLinecap="round" markerEnd="url(#tuck-head)" />
                 ))}
               </svg>
@@ -1034,24 +1046,6 @@ export default function DayBar({
                 left: `min(calc(${left}% + 1px), calc(${(left + right) / 2}% - 6px))`,
                 width: `max(calc(${right - left}% - 2px), 12px)`,
                 animation: `bar-spotlight ${spotlight.ms}ms ease-out forwards`,
-              }}
-            />
-          );
-        })}
-        {marks?.map((m, i) => {
-          // (Not stopped at the bar's ends: zoomed in, it's cut off where the entry under it is.)
-          const left = at(Math.max(m.start, dayStart));
-          const right = at(Math.min(m.end, dayEnd));
-          if (right <= 0 || left >= 100) return null;
-          return (
-            <div
-              key={i}
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 z-10 rounded-[9px] bg-ink/10 ring-2 ring-inset ring-ink"
-              // (A short one, a 3-minute Commute, is still a box you can see: at least 12 px, centered on it.)
-              style={{
-                left: `min(calc(${left}% + 1px), calc(${(left + right) / 2}% - 6px))`,
-                width: `max(calc(${right - left}% - 2px), 12px)`,
               }}
             />
           );
