@@ -257,6 +257,29 @@ export async function addStop(input: { start: string; end: string | null; place:
   const { data: pl } = await client.from("places").select("lat, lng").eq("id", placeId).maybeSingle();
   if (!pl) return fail("That place is gone.");
   const { lat, lng } = pl as { lat: number; lng: number };
+  // A stop already there for (most of) that stretch: it's that stop you're naming. It gets the
+  // place, and these times, and keeps them (yours now: pinned). Before, adding a place over the
+  // phone's stop said "There's already a stop starting then." (Dec 5: naming the stop at Mochi.)
+  const { data: over } = await client
+    .from("visits")
+    .select("id, arrived_at, departed_at")
+    .lt("arrived_at", end.toISOString())
+    .or(`departed_at.is.null,departed_at.gt.${start.toISOString()}`);
+  const span = end.getTime() - start.getTime();
+  const overlap = (v: { arrived_at: string; departed_at: string | null }) =>
+    Math.min(end.getTime(), v.departed_at ? +new Date(v.departed_at) : Date.now()) - Math.max(start.getTime(), +new Date(v.arrived_at));
+  const same = ((over ?? []) as { id: string; arrived_at: string; departed_at: string | null }[])
+    .filter((v) => overlap(v) * 2 >= span || +new Date(v.arrived_at) === start.getTime())
+    .sort((a, b) => overlap(b) - overlap(a))[0];
+  if (same) {
+    const { error } = await client
+      .from("visits")
+      .update({ arrived_at: start.toISOString(), departed_at: end.toISOString(), lat, lng, place_id: placeId, pinned: true })
+      .eq("id", same.id);
+    if (error) return fail(/visits_arrival/.test(error.message) ? "There's already a stop starting then." : error.message);
+    refresh();
+    return { ok: true };
+  }
   const { error } = await client.from("visits").insert({
     arrived_at: start.toISOString(),
     departed_at: end.toISOString(),
