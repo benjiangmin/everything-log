@@ -11,7 +11,7 @@
 //     points?: [[at, lat, lng, acc, speed?, motion?]], visits?: [{ lk_id, arrived_at, departed_at, lat, lng, place?, pinned?, outline_of? }],
 //     sync?: { from, stops: [{ id, arrived, departed, lat, lng, radius, bldg? }] },     ("place:<name>" in bldg: that place)
 //     ask?: { sql, expect },                                                              (a query; "{place:<name>}" in it: that place's id)
-//     expect?: [{ lk_id, place?, arrived_at?, departed_at? }] }                           (times: within a minute)
+//     expect?: [{ lk_id, place?, arrived_at?, departed_at?, gone? }] }  (gone: no stop left)                           (times: within a minute)
 import fs from "fs";
 import path from "path";
 import { load } from "./db.mjs";
@@ -110,6 +110,10 @@ for (const f of files) {
         for (const e of c.expect ?? []) {
           const r = await tx.query(`select v.*, p.name as place_name from visits v left join places p on p.id = v.place_id where v.lk_id = $1`, [e.lk_id]);
           const v = r.rows[0];
+          if (e.gone) {
+            if (v) problems.push(`${e.lk_id}: still a stop${v.place_name ? ` (at ${v.place_name})` : ""}, wanted none`);
+            continue;
+          }
           if (!v) {
             problems.push(`${e.lk_id}: no stop`);
             continue;

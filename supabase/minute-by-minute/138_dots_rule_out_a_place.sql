@@ -4,6 +4,9 @@
 -- dots inside Vilas, across the mall. "Clearly outside": further than the dots' own uncertainty
 -- (twice the larger of their spread and their accuracy), not a fixed distance. (sync_one_stop,
 -- from 137.)
+-- And a few minutes' parking isn't a stop: got out of a car, then went on foot, not at one of your places.
+-- And getting home starts when your still dots reached a spot you taught is home, not when they crept
+-- inside the building's outline.
 
 create or replace function sync_one_stop(x lk_stop)
  RETURNS void
@@ -146,6 +149,26 @@ begin
       delete from visits where user_id = auth.uid() and lk_id = x.id;
       return;
     end if;
+    -- (138) Parking, not a stop: a few minutes (the same under 4 as a crossing, above) where you
+    -- got out of a car (the dots go 6 m/s+, as above, in the 3 minutes before) and then went on
+    -- foot (walking dots in the 3 minutes after, nothing that fast), not at one of your places.
+    -- The drive and the walk on are one Commute. Dec 5: parked by Fried & Fabulous on Gorham,
+    -- under four minutes sorting out the parking, then walked to SGD on State St; it showed as a
+    -- stop at Fried & Fabulous. (089 still holds: driven to and driven away from is a place you
+    -- went, and so is anything longer: a shop by where you parked isn't lost.)
+    if x.departed is not null and x.departed - x.arrived < interval '4 minutes'
+       and exists (select 1 from points p where p.user_id = auth.uid() and p.source = 'locokit'
+                   and p.at < x.arrived and p.at > x.arrived - interval '3 minutes' and p.speed_mps >= 6)
+       and exists (select 1 from points p where p.user_id = auth.uid() and p.source = 'locokit'
+                   and p.at > x.departed and p.at < x.departed + interval '3 minutes' and p.speed_mps between 0.5 and 3)
+       and not exists (select 1 from points p where p.user_id = auth.uid() and p.source = 'locokit'
+                       and p.at > x.departed and p.at < x.departed + interval '3 minutes' and p.speed_mps >= 6)
+       and building_place(x.lat, x.lng, 10) is null
+       and place_at(x.lat, x.lng, x.radius, x.bldg) is null
+       and not exists (select 1 from visits vv where vv.user_id = auth.uid() and vv.lk_id = x.id and vv.pinned) then
+      delete from visits where user_id = auth.uid() and lk_id = x.id;
+      return;
+    end if;
     select id, place_id, pinned, outline into v_id, v_place, v_pinned, v_outline from visits where user_id = auth.uid() and lk_id = x.id;
     -- (113) A stop you moved yourself, that the phone has since made into a stop somewhere else
     -- (it reuses a stop: Chipotle, then the bus stop by Memorial Union, Dec 1): it keeps its own
@@ -266,6 +289,25 @@ begin
           and outline_distance(v_outline, w.lat, w.lng) <= 12;
       x.arrived := coalesce(v_edge, ft.arr);
       x.departed := ft.dep;
+      -- (138) Or earlier still, when you'd already been standing still at a spot you taught is this
+      -- place (the phone misreads you there): from the first of those still dots, back to the
+      -- last time you moved (within the same 15 minutes as 019). Dec 5: home at 6:07, the dots sat
+      -- by the building's west wall, the spot you taught is Home!, until 6:16 when they crept
+      -- inside; the stop began at 6:16 and the walk home took ten minutes for one block.
+      if coalesce(v_place, v_here) is not null then
+        select min(p.at) into v_edge from points p
+          where p.user_id = auth.uid() and p.source = 'locokit' and p.at < x.arrived and p.at > x.arrived - interval '15 minutes'
+            and coalesce(p.speed_mps, 0) <= 0.8
+            and exists (select 1 from place_misreads m where m.user_id = auth.uid() and m.place_id = coalesce(v_place, v_here)
+                        and meters_between(m.lat, m.lng, p.lat, p.lng) <= 2 * greatest(m.spread_m, coalesce(p.accuracy_m, 0)))
+            and not exists (select 1 from points q where q.user_id = auth.uid() and q.source = 'locokit'
+              and q.at > p.at and q.at < x.arrived
+              and (coalesce(q.speed_mps, 0) > 0.8
+                   or (outline_distance(v_outline, q.lat, q.lng) > 0
+                       and not exists (select 1 from place_misreads m where m.user_id = auth.uid() and m.place_id = coalesce(v_place, v_here)
+                                       and meters_between(m.lat, m.lng, q.lat, q.lng) <= 2 * greatest(m.spread_m, coalesce(q.accuracy_m, 0))))));
+        if v_edge is not null then x.arrived := v_edge; end if;
+      end if;
     else
       -- Otherwise (as in 019): when the route dots stopped moving close by, and last were still.
       select min(p.at) into v_edge from points p
