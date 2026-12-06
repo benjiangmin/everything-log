@@ -272,9 +272,7 @@ export function foldBoxes(path: Spot[], raw: Dot[]): Spot[] {
 // back: a 60-80 m spur up the road with none of your dots near its end. Cut back to the last
 // spot your dots reach (within 20 m), and on from where the line comes back past it.
 export function noSpurs(path: Spot[], raw: Dot[]): Spot[] {
-  // (Near: a dot within 12 m. Dec 4, north up Mills St: the match ran 27 m past University Ave
-  // and back, your dots turning 15 m short of its tip, on the far sidewalk.)
-  const near = (p: Spot) => raw.some((d) => metres(d, p) <= 12);
+  const near = (p: Spot) => raw.some((d) => metres(d, p) <= 20);
   let out = path;
   for (let i = 0; i < out.length; i++) {
     let found = false;
@@ -430,7 +428,7 @@ export function encodePolyline(path: Spot[], precision: number) {
 function blend(raw: Dot[], matched: Spot[], near: boolean[], off?: boolean[]): Spot[] {
   const ok = near.map((n, i) => !off?.[i] && (n || (i > 0 && i < near.length - 1 && near[i - 1] && near[i + 1])));
   // (A lobe: your dots going steadily off the match and steadily back, 4+ dots over 20 s+.
-  // GPS wandering zig-zags; a lobe (20 m+ out, and back to the match at both ends) is you, even within what the phone said it was sure of.
+  // GPS wandering zig-zags; a lobe (20 m+ out) is you, even within what the phone said it was sure of.
   // Dec 3: down into the parking lot by Mills and Dayton and back.)
   {
     const d = raw.map((q) => project(q, matched).dist);
@@ -446,7 +444,7 @@ function blend(raw: Dot[], matched: Spot[], near: boolean[], off?: boolean[]): S
       for (let k = i + 1; k <= j; k++) steps += metres(raw[k - 1], raw[k]);
       let turns = 0;
       for (let k = i + 1; k <= j; k++) if ((d[k] - d[k - 1]) * (k <= top ? 1 : -1) < -3) turns++;
-      if (i > 0 && j < raw.length - 1 && j - i + 1 >= 4 && raw[j].t - raw[i].t >= 20_000 && d[top] >= 20 && turns <= 1 && steps <= 4 * d[top]) for (let k = i; k <= j; k++) ok[k] = false;
+      if (j - i + 1 >= 4 && raw[j].t - raw[i].t >= 20_000 && d[top] >= 20 && turns <= 1 && steps <= 4 * d[top]) for (let k = i; k <= j; k++) ok[k] = false;
       i = j + 1;
     }
   }

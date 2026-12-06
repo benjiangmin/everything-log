@@ -742,7 +742,11 @@ function cutIn(path: Spot[], stop: Stop, by?: Spot[]): { keep: number; tail: Spo
       if (clear(tail)) return { keep: c.seg, tail };
     }
   }
-  if (o && used.length) {
+  // (Not when your way ends right at the building's wall (10 m), well away from every door you
+  // use (25 m+): that time you came out or went in right there. Theory, Nov 22: out its east side,
+  // drawn round to its west door.)
+  const atWall = out[end].d <= 10 && used.every((d) => metres(d, out[end].p) > 25);
+  if (o && used.length && !atWall) {
     const top = Math.max(...used.map((d) => d.n));
     let from = end, back = 0;
     while (from > 0 && back < 150) {
