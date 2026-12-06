@@ -25,6 +25,8 @@ export type Trip = {
   looseEnd: Spot | null; // no stop after it (yet): a small node where it ends
   pace: number | null; // metres a second over the recorded dots (walking ~1.4, driving 5+)
   waits: { at: Spot; start: number; end: number }[]; // standing at a stop for a ride (a bus stop)
+  pins?: { from: Spot | null; to: Spot | null }; // (the stops' own spots, for simpler routes' ends)
+  joins?: Spot[][]; // (simpler routes: from a stop's pin to where the line starts, dotted; draw.ts toPins)
 };
 
 // The recording missed a bit when there are no dots for 20 minutes, or it jumps 200 m+ after 3+
@@ -273,6 +275,7 @@ export function buildTrips(visits: Visit[], points: RoutePoint[]): Trip[] {
         .map((l) => ({ at: waitSpot(l), start: l.start, end: l.end })),
       looseStart: from ? null : spot(dots[0]),
       looseEnd: to ? null : spot(dots[dots.length - 1]),
+      pins: { from: from ? spot(from) : null, to: to ? spot(to) : null },
     });
   }
   return trips;

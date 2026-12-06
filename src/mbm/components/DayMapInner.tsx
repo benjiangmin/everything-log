@@ -11,8 +11,8 @@ import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { PATH_ENGINE } from "@/mbm/engine";
-import { roadsOn, toOutlines } from "@/mbm/roads";
-import { assemble, doorKey, drawPiece, noOvershoot, toSegment, toStops, type Doors } from "@/mbm/draw";
+import { roadsOn } from "@/mbm/roads";
+import { assemble, doorKey, drawPiece, noOvershoot, toPins, toSegment, toStops, type Doors } from "@/mbm/draw";
 import type { Activity, Block, BusStop, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";
 import { groundFor, HtmlMarker, KEY, stylesFor, type MapLook } from "./mapBits";
@@ -200,7 +200,7 @@ function DayMapAll({
       const raw = lockedNow ? (roadsOn() ? (lockedNow as unknown as Trip[]) : reattach(lockedNow as unknown as Trip[], visits)) : filled.trips;
       // (Simpler routes: each ends at its stop's building's outline, roads.ts. A finished day's saved
       // routes too: they're only used when drawn this same way (data.ts), saved before their ends.)
-      return throughBus(roadsOn() ? toOutlines(raw, visits) : toStops(raw, visits, doors, streets), busWaits);
+      return throughBus(roadsOn() ? toPins(raw, visits) : toStops(raw, visits, doors, streets), busWaits);
     },
     [lockedNow, filled.trips, visits, busWaits, doors, streets],
   );
@@ -453,7 +453,7 @@ function DayMapAll({
         {trips.map((t) => {
           const on = lit?.trip.has(t.key) ?? false;
           return (
-            <TripLine key={t.key} pieces={t.pieces} lit={on} faded={dimming && !on} hidden={loadingTrip(t) || (!!walk && t.end > walk.start && t.start < walk.end)} />
+            <TripLine key={t.key} pieces={t.pieces} joins={t.joins} lit={on} faded={dimming && !on} hidden={loadingTrip(t) || (!!walk && t.end > walk.start && t.start < walk.end)} />
           );
         })}
         {/* Loose ends: where a trip begins or ends away from any stop (where the phone started or
@@ -1311,13 +1311,22 @@ const pieceKey = (t: Trip, i: number) => {
 // A trip: always a solid line. Where the way is really a guess (the phone missed it), hovering
 // that bit says so ("Commute ✦"). Lit = the hovered stretch (thicker, caramel); faded = the rest of the day
 // while hovering. hidden: being drawn in by Reflect right now (it draws its own).
-function TripLine({ pieces, lit, faded, hidden = false }: { pieces: Piece[]; lit: boolean; faded: boolean; hidden?: boolean }) {
+// (Simpler routes: a short dotted line from where the route starts and ends on the streets to the
+// stops' pins, like a map app's last few steps.)
+function TripLine({ pieces, joins, lit, faded, hidden = false }: { pieces: Piece[]; joins?: Spot[][]; lit: boolean; faded: boolean; hidden?: boolean }) {
   if (hidden) return null;
-  return pieces.map((p, i) => (
-    <Fragment key={i}>
-      <Route path={p.path} dashed={false} lit={lit} faded={faded} />
-    </Fragment>
-  ));
+  return (
+    <>
+      {pieces.map((p, i) => (
+        <Fragment key={i}>
+          <Route path={p.path} dashed={false} lit={lit} faded={faded} />
+        </Fragment>
+      ))}
+      {(joins ?? []).map((j, i) => (
+        <Route key={`j${i}`} path={j} dashed dotted lit={lit} faded={faded} />
+      ))}
+    </>
+  );
 }
 
 
@@ -1343,7 +1352,7 @@ function mixHex(a: string, b: string, f: number): string {
   return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * f).toString(16).padStart(2, "0")).join("");
 }
 
-function Route({ path, dashed, lit, faded }: { path: Spot[]; dashed: boolean; lit: boolean; faded: boolean }) {
+function Route({ path, dashed, dotted = false, lit, faded }: { path: Spot[]; dashed: boolean; dotted?: boolean; lit: boolean; faded: boolean }) {
   const map = useMap();
   const maps = useMapsLibrary("maps");
   const paint = useContext(PaintOf);
@@ -1353,7 +1362,24 @@ function Route({ path, dashed, lit, faded }: { path: Spot[]; dashed: boolean; li
     // Faded: the route's color paled toward the map's land instead.)
     const color = lit ? paint.lit : faded ? mixHex(paint.route, "#e8e6e1", 0.7) : paint.route;
     const opacity = 1;
-    const weight = lit ? 8 : 5.5;
+    // (Wide, like a map app's directions, with a white edge so it reads over the streets: a few
+    // metres either way don't show.)
+    const weight = lit ? 10 : 8;
+    // Dotted: round dots along it (from a route's end to its stop's pin).
+    if (dotted) {
+      const dots = new maps.Polyline({
+        path,
+        map,
+        clickable: false,
+        strokeOpacity: 0,
+        zIndex: lit ? 2 : 1,
+        icons: [{ icon: { path: google.maps.SymbolPath.CIRCLE, fillColor: color, fillOpacity: 1, strokeColor: "#ffffff", strokeWeight: 1, scale: lit ? 3 : 2.5 }, offset: "0", repeat: "9px" }],
+      });
+      return () => dots.setMap(null);
+    }
+    const edge = dashed
+      ? null
+      : new maps.Polyline({ path, map, clickable: false, strokeColor: "#ffffff", strokeOpacity: 1, strokeWeight: weight + 3, zIndex: lit ? 2 : 1 });
     const line = new maps.Polyline({
       path,
       map,
@@ -1367,8 +1393,11 @@ function Route({ path, dashed, lit, faded }: { path: Spot[]; dashed: boolean; li
         ? [{ icon: { path: "M 0,-1 0,1", strokeColor: color, strokeOpacity: opacity, strokeWeight: weight - 1, scale: 3 }, offset: "0", repeat: "14px" }]
         : undefined,
     });
-    return () => line.setMap(null);
-  }, [map, maps, path, dashed, lit, faded, paint]);
+    return () => {
+      line.setMap(null);
+      edge?.setMap(null);
+    };
+  }, [map, maps, path, dashed, dotted, lit, faded, paint]);
   return null;
 }
 

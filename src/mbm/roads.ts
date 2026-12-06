@@ -488,7 +488,7 @@ function knownMap(): typeof known {
     const keys: string[] = [];
     for (let k = 0; k < localStorage.length; k++) {
       const key = localStorage.key(k);
-      if (key?.startsWith("mbm-map:v6:")) keys.push(key);
+      if (key?.startsWith("mbm-map:v7:")) keys.push(key);
     }
     if (keys.length === known.n) return known;
     const segs: { a: Spot; b: Spot }[] = [];

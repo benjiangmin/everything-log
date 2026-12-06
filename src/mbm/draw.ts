@@ -5,7 +5,8 @@
 import { dotWorth, worthOf } from "@/mbm/dotworth";
 import { closestOnOutline, contains, entrancesOf, mapIn, nothingBetween, streetsAround, type Streets } from "@/mbm/buildings";
 import { driftOn, driftRuns, indoorRuns } from "@/mbm/drift";
-import { offStreetEnds, ontoStreetsMarked, roadsOn, toOutlines } from "@/mbm/roads";
+import { offStreetEnds, ontoStreetsMarked, roadsOn } from "@/mbm/roads";
+import { alongTheMap, seenFrom, type Seen } from "@/mbm/match";
 import { alongside } from "@/mbm/alongside";
 import { fitsTrusted } from "@/mbm/routefit";
 import { buildTrips, decodePolyline, fitToEntries, metres, type Piece, type Spot, type Trip, yourDoor } from "@/mbm/trips";
@@ -44,6 +45,7 @@ export function arriveOnce(path: Spot[]): Spot[] {
 // building, it turns in there instead, straight to the wall. Same at the start, with your first
 // dot. (Shown this way for lines already saved too: it only cuts, never adds a way.)
 export function noOvershoot(path: Spot[], p: Piece): Spot[] {
+  if (roadsOn()) return path; // (simpler routes: always on the map's ways, match.ts)
   const d = p.dots;
   if (!d?.length || path.length < 4) return path;
   const cut = (line: Spot[], dot: Spot) => {
@@ -705,6 +707,7 @@ export type PieceDeps = {
   remembered: () => Promise<Spot[] | null>; // the line you last saw between them (a guess for a gap)
 };
 export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ path: Spot[] | null; guess: boolean; later: boolean }> {
+  if (roadsOn()) return drawPieceSimply(t, i);
   const p = t.pieces[i];
   const center = deps.center;
   const a = p.path[0];
@@ -892,6 +895,93 @@ export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ 
   return { path, guess: guessedNow, later };
 }
 
+// Simpler routes (Dec 6), like a map app's directions: one piece of a trip drawn only along the
+// map's streets and paths, down their middles (match.ts). Your dots pick the way; they don't
+// shape the line. Each end stops on the way where your first / last dot was (the stop's pin as a
+// sighting pulled lines onto paths round the far side of its building: Ag Hall, Dec 4); toPins
+// joins it to the pin with a dotted line. A bit the phone missed: the shortest way along the map between.
+async function drawPieceSimply(t: Trip, i: number): Promise<{ path: Spot[] | null; guess: boolean; later: boolean }> {
+  const p = t.pieces[i];
+  const a = p.path[0];
+  const b = p.path[p.path.length - 1];
+  let later = false;
+  const pin = (s: Spot): Seen => ({ p: s, sd: 30, r: 80 });
+  const fromStop = i === 0 && !!t.fromId;
+  const toStop = i === t.pieces.length - 1 && !!t.toId;
+  if (!p.missing && p.dots?.length) {
+    const legs = splitLegs(p.dots);
+    const parts: Spot[][] = [];
+    for (let li = 0; li < legs.length; li++) {
+      const l = legs[li];
+      if (l.mode === "wait") {
+        parts.push([waitSpot(l)]);
+        continue;
+      }
+      // (A bus or a car: the route server's match, which is down the roads already.)
+      if (l.mode === "ride") {
+        const m = await snapLeg(l.dots, "ride", () => (later = true));
+        parts.push(m ?? curve(l.dots));
+        continue;
+      }
+      const seen = seenFrom(l.dots);
+      const m = await alongTheMap(seen).catch(() => null);
+      if (!m || m.unknown) later = true;
+      parts.push(m?.path ?? curve(l.dots));
+    }
+    let path = parts.flat();
+    // (Hardly any dots for a real distance: a gap, filled in below like one.)
+    if (path.length >= 2 && !((p.dots.length ?? 0) < 3 && metres(a, b) >= 120)) {
+      // The phone started late or stopped early (your first dot 40 m+ from the stop): along the map
+      // from the stop to there too, so the dotted line to the pin is only the last few steps, not a
+      // line through the buildings between (Humes, Nov 23).
+      const lead = async (stop: Spot, end: Spot) => {
+        if (metres(stop, end) < 40) return null;
+        const m = await alongTheMap([pin(stop), { p: end, sd: 4, r: 10 }]).catch(() => null);
+        if (!m || m.unknown) later = true;
+        // (Not a way far round the block: then the dotted line straight to the pin says it better.)
+        if (!m || m.path.reduce((t, q, k) => t + (k ? metres(m.path[k - 1], q) : 0), 0) > metres(stop, end) * 2 + 40) return null;
+        return m.path;
+      };
+      if (p.ends?.from && fromStop) {
+        const m = await lead(t.pins?.from ?? a, path[0]);
+        if (m) path = [...m.slice(0, -1), ...path];
+      }
+      if (p.ends?.to && toStop) {
+        const m = await lead(t.pins?.to ?? b, path[path.length - 1]);
+        if (m) path = [...path, ...[...m].reverse().slice(1)];
+      }
+      return { path, guess: false, later };
+    }
+  }
+  const straight = metres(a, b);
+  if (straight < 5) return { path: null, guess: false, later };
+  // A walk the phone missed (or a short hop): the shortest way along the map. A long way (a drive):
+  // the route server's.
+  if (straight <= 1500 && !byCar(t)) {
+    const m = await alongTheMap([fromStop ? pin(t.pins?.from ?? a) : { p: a, sd: 10, r: 40 }, toStop ? pin(t.pins?.to ?? b) : { p: b, sd: 10, r: 40 }]).catch(() => null);
+    if (!m || m.unknown) later = true;
+    if (m) return { path: m.path, guess: straight >= 120, later };
+  }
+  const found = straight >= 120 ? await gapRoute(t, i, a, b) : null;
+  return { path: found ? [a, ...found, b] : null, guess: !!found, later };
+}
+
+// Simpler routes: each trip joined to its stops' pins with a short dotted line (joins), from where
+// its line starts and ends on the map's ways.
+export function toPins<T extends { pieces: { path: Spot[] }[]; fromId?: string | null; toId?: string | null; joins?: Spot[][] }>(trips: T[], visits: { id: string; lat: number; lng: number }[]): T[] {
+  const byId = new Map(visits.map((v) => [v.id, v]));
+  return trips.map((t) => {
+    const joins: Spot[][] = [];
+    const first = t.pieces.find((p) => p.path.length)?.path;
+    const last = [...t.pieces].reverse().find((p) => p.path.length)?.path;
+    const from = t.fromId ? byId.get(t.fromId) : undefined;
+    const to = t.toId ? byId.get(t.toId) : undefined;
+    if (from && first && metres(from, first[0]) > 3) joins.push([{ lat: from.lat, lng: from.lng }, first[0]]);
+    if (to && last && metres(to, last[last.length - 1]) > 3) joins.push([last[last.length - 1], { lat: to.lat, lng: to.lng }]);
+    return { ...t, joins };
+  });
+}
+
 // A day's trips with each piece's line put in: drawn (its worked-out line, and whether that's a
 // guess), or as it came (a recorded bit with hardly any dots over a real distance is a gap, so
 // it's shown as one). A missed bit then runs from where the piece before it is drawn to end, to
@@ -940,7 +1030,7 @@ export async function drawDayFresh(d: DayInput): Promise<Trip[]> {
       if (r.path && r.path.length >= 2) got.set(`${t.key}#${i}`, { path: noOvershoot(r.path, t.pieces[i]), guess: r.guess });
     }
   const filled = assemble(trips, (t, i) => got.get(`${t.key}#${i}`));
-  if (roadsOn()) return toOutlines(filled, d.visits);
+  if (roadsOn()) return toPins(filled, d.visits);
   const doors: Doors = {};
   const streets: Record<string, Streets> = {};
   for (const v of d.visits) {
