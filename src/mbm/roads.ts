@@ -320,7 +320,27 @@ function tidy<T extends Spot>(path: T[]): T[] {
     if (next.length === out.length) break;
     out = next;
   }
+  // (A short trip out and back of a few points, after which the line comes back past where it
+  // left: Dec 5, up off University Ave, along, and back down past the same spot to Vilas.)
+  for (let i = 0; i + 3 < out.length; i++)
+    for (let k = i + 2; k <= Math.min(i + 3, out.length - 2); k++) {
+      let arc = 0;
+      for (let m = i + 1; m <= k; m++) arc += metres(out[m - 1], out[m]);
+      const back = metres(out[i], nearestOnSeg(out[k], out[k + 1], out[i]));
+      if (arc < 30 && back * 3 < arc) {
+        out = [...out.slice(0, i + 1), ...out.slice(k + 1)];
+        break;
+      }
+    }
   return out;
+}
+
+function nearestOnSeg(a: Spot, b: Spot, p: Spot): Spot {
+  const kx = kLng(p.lat);
+  const vx = (b.lng - a.lng) * kx, vy = (b.lat - a.lat) * K_LAT;
+  const l2 = vx * vx + vy * vy;
+  const t = l2 < 1e-9 ? 0 : Math.max(0, Math.min(1, (((p.lng - a.lng) * kx) * vx + (p.lat - a.lat) * K_LAT * vy) / l2));
+  return { lat: a.lat + (t * vy) / K_LAT, lng: a.lng + (t * vx) / kx };
 }
 
 // ---------- Into and out of stops ----------
