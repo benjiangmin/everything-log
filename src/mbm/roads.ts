@@ -514,53 +514,53 @@ function intoStop(path: Spot[], stop: { lat: number; lng: number; outline?: [num
   return [...path.slice(0, pick.seg), pick.p, wall];
 }
 
-// The middle of the outline's side that a spot on it is on. A side: the outline's edges in a row
-// going the same way (within 20°), so a wall drawn as a few pieces is one side.
+// The middle of the building's side that a spot on it is on. A side: one of the four sides of the
+// box the building sits square in (turned the way its walls mostly run), so a wall with steps and
+// notches in it (Vilas Hall's east side, Dec 5) is still one side, and every trip that comes to
+// that side comes in at the same point. The point: where the wall is, straight in from the middle
+// of that side of the box.
 function wallMiddle(o: [number, number][], at: Spot): Spot {
-  const n = o.length - (o[0][0] === o[o.length - 1][0] && o[0][1] === o[o.length - 1][1] ? 1 : 0);
-  const kx = kLng(o[0][0]);
-  const dir = (k: number) => {
-    const a = o[k % n], b = o[(k + 1) % n];
-    return Math.atan2((b[0] - a[0]) * K_LAT, (b[1] - a[1]) * kx);
-  };
-  const turn = (k: number) => {
-    let d = Math.abs(dir(k) - dir(k - 1 + n));
-    if (d > Math.PI) d = 2 * Math.PI - d;
-    return d;
-  };
-  // (The edge the spot's on.)
-  let e = 0, bd = Infinity;
-  for (let k = 0; k < n; k++) {
-    const d = metres(nearestOn([o[k], o[(k + 1) % n]], at), at);
-    if (d < bd) {
-      bd = d;
-      e = k;
-    }
-  }
-  // (Its side: back and on while the way stays the same.)
-  let from = e, to = e, steps = 0;
-  while (steps++ < n && turn(from) < (20 * Math.PI) / 180 && (from - 1 + n) % n !== to) from = (from - 1 + n) % n;
-  steps = 0;
-  while (steps++ < n && turn((to + 1) % n) < (20 * Math.PI) / 180 && (to + 1) % n !== from) to = (to + 1) % n;
-  const pts: [number, number][] = [];
-  for (let k = from; ; k = (k + 1) % n) {
-    pts.push(o[k]);
-    if (k === to) break;
-  }
-  pts.push(o[(to + 1) % n]);
-  let total = 0;
-  for (let k = 1; k < pts.length; k++) total += metres({ lat: pts[k - 1][0], lng: pts[k - 1][1] }, { lat: pts[k][0], lng: pts[k][1] });
-  let run = 0;
+  const lat0 = o[0][0], lng0 = o[0][1], kx = kLng(lat0);
+  const pts = o.map(([la, ln]) => ({ x: (ln - lng0) * kx, y: (la - lat0) * K_LAT }));
+  // (The way the walls mostly run: their directions, folded to a quarter turn, weighed by length.)
+  let sx = 0, sy = 0;
   for (let k = 1; k < pts.length; k++) {
-    const a = { lat: pts[k - 1][0], lng: pts[k - 1][1] }, b = { lat: pts[k][0], lng: pts[k][1] };
-    const l = metres(a, b);
-    if (run + l >= total / 2) {
-      const f = l ? (total / 2 - run) / l : 0;
-      return { lat: a.lat + (b.lat - a.lat) * f, lng: a.lng + (b.lng - a.lng) * f };
-    }
-    run += l;
+    const dx = pts[k].x - pts[k - 1].x, dy = pts[k].y - pts[k - 1].y;
+    const l = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+    sx += l * Math.cos(4 * a);
+    sy += l * Math.sin(4 * a);
   }
-  return at;
+  const th = Math.atan2(sy, sx) / 4;
+  const ux = Math.cos(th), uy = Math.sin(th);
+  const U = (p: XY) => p.x * ux + p.y * uy, V = (p: XY) => -p.x * uy + p.y * ux;
+  const us = pts.map(U), vs = pts.map(V);
+  const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs);
+  const q = { x: (at.lng - lng0) * kx, y: (at.lat - lat0) * K_LAT };
+  const qu = U(q), qv = V(q);
+  // (Which side: the one it's nearest, for the box's own size.)
+  const sides = [
+    { d: (qu - u0) / (u1 - u0 || 1), m: { u: u0, v: (v0 + v1) / 2 }, n: { u: 1, v: 0 } },
+    { d: (u1 - qu) / (u1 - u0 || 1), m: { u: u1, v: (v0 + v1) / 2 }, n: { u: -1, v: 0 } },
+    { d: (qv - v0) / (v1 - v0 || 1), m: { u: (u0 + u1) / 2, v: v0 }, n: { u: 0, v: 1 } },
+    { d: (v1 - qv) / (v1 - v0 || 1), m: { u: (u0 + u1) / 2, v: v1 }, n: { u: 0, v: -1 } },
+  ];
+  const side = sides.reduce((x, y) => (y.d < x.d ? y : x));
+  const toXY = (u: number, v: number) => ({ x: u * ux - v * uy, y: u * uy + v * ux });
+  const from = toXY(side.m.u, side.m.v), dir = toXY(side.n.u, side.n.v);
+  // (In from there to the first wall.)
+  let best = Infinity;
+  for (let k = 1; k < pts.length; k++) {
+    const a = pts[k - 1], b = pts[k];
+    const ex = b.x - a.x, ey = b.y - a.y;
+    const den = dir.x * ey - dir.y * ex;
+    if (Math.abs(den) < 1e-9) continue;
+    const t = ((a.x - from.x) * ey - (a.y - from.y) * ex) / den;
+    const s2 = ((a.x - from.x) * dir.y - (a.y - from.y) * dir.x) / den;
+    if (t >= -0.01 && s2 >= 0 && s2 <= 1 && t < best) best = t;
+  }
+  const hit = Number.isFinite(best) ? { x: from.x + dir.x * best, y: from.y + dir.y * best } : null;
+  const back = (p: XY): Spot => ({ lat: lat0 + p.y / K_LAT, lng: lng0 + p.x / kx });
+  return hit ? back(hit) : nearestOn(o, back(from));
 }
 
 // A trip's line ends at the stop's building and starts at the one it left (intoStop, both ways).
