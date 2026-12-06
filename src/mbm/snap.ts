@@ -449,6 +449,10 @@ function blend(raw: Dot[], matched: Spot[], near: boolean[], off?: boolean[]): S
   }
   const out: Spot[] = [];
   let i = 0;
+  // (Each dot placed on the match no further back than the one before (a few metres' slack): a
+  // walk out and back along the same street is out, then back, not its two ends next to each
+  // other. Nov 20: 25 minutes down Henry Mall and back to Ag Hall, drawn as 10 m.)
+  let passed = -Infinity;
   while (i < raw.length) {
     if (!ok[i]) {
       out.push(raw[i]);
@@ -458,8 +462,10 @@ function blend(raw: Dot[], matched: Spot[], near: boolean[], off?: boolean[]): S
     let j = i;
     while (j + 1 < raw.length && ok[j + 1]) j++;
     // The match between where this run of dots starts and ends on it.
-    const a = project(raw[i], matched);
-    const b = project(raw[j], matched);
+    const a = project(raw[i], matched, passed - 5);
+    let b = a;
+    for (let k = i + 1; k <= j; k++) b = project(raw[k], matched, b.along - 5);
+    passed = b.along;
     if (b.along >= a.along) out.push(...slice(matched, a, b));
     else for (let k = i; k <= j; k++) out.push(raw[k]); // (it runs backwards along the match: your dots)
     i = j + 1;
@@ -468,7 +474,7 @@ function blend(raw: Dot[], matched: Spot[], near: boolean[], off?: boolean[]): S
 }
 
 // Where a spot lands on a path: how far from it, and how far along the path.
-function project(p: Spot, path: Spot[]) {
+function project(p: Spot, path: Spot[], minAlong = -Infinity) {
   const k = Math.cos((p.lat * Math.PI) / 180);
   const xy = (s: Spot) => ({ x: (s.lng - p.lng) * k * 111320, y: (s.lat - p.lat) * 110540 });
   let best = { dist: Infinity, along: 0, seg: 0, u: 0 };
@@ -479,9 +485,15 @@ function project(p: Spot, path: Spot[]) {
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const l = dx * dx + dy * dy;
-    const u = l ? Math.max(0, Math.min(1, -(a.x * dx + a.y * dy) / l)) : 0;
-    const d = Math.hypot(a.x + u * dx, a.y + u * dy);
     const segLen = Math.sqrt(l);
+    // (Only from minAlong on: further along the path than a spot already passed.)
+    if (run + segLen < minAlong) {
+      run += segLen;
+      continue;
+    }
+    const u0 = segLen && run < minAlong ? (minAlong - run) / segLen : 0;
+    const u = l ? Math.max(u0, Math.min(1, -(a.x * dx + a.y * dy) / l)) : 0;
+    const d = Math.hypot(a.x + u * dx, a.y + u * dy);
     if (d < best.dist) best = { dist: d, along: run + u * segLen, seg: i, u };
     run += segLen;
   }

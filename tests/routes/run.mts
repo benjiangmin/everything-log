@@ -171,6 +171,7 @@ if (!files.length) {
 const checks: Check[] = fs.existsSync(path.join(DIR, "checks.json")) ? JSON.parse(fs.readFileSync(path.join(DIR, "checks.json"), "utf8")) : [];
 fs.mkdirSync(path.join(DIR, "_baseline"), { recursive: true });
 let changed = 0, failed = 0, trips = 0; // prettier-ignore
+const qualityTotals: Record<string, number> = {};
 for (const file of files.sort()) {
   const day = file.slice(0, 10);
   if (only.length && !only.includes(day)) continue;
@@ -230,6 +231,13 @@ for (const file of files.sort()) {
       const bad = [...through].filter(([, m]) => m >= 12);
       if (bad.length) lines.push(`  through a building (${clockOf(t.start, f.tz)}): ${bad.map(([n, m]) => `${n} ${Math.round(m)} m`).join(", ")}`);
     }
+  // How good each line looks, without anyone saying (quality below): out-and-back jogs, ends that
+  // don't come in where your dots did, stretches nowhere near your dots.
+  for (const [k, t] of Object.entries(drawn)) {
+    const q = quality(t, f.points, f.visits.filter((v) => k.startsWith(v.id) || k.endsWith(v.id)));
+    for (const [kind, n] of Object.entries(q.counts)) qualityTotals[kind] = (qualityTotals[kind] ?? 0) + n;
+    if (q.notes.length) lines.push(`  look (${clockOf(t.start, f.tz)}): ${q.notes.join("; ")}`);
+  }
   // What you said really happened.
   for (const c of checks.filter((x) => x.day === day)) {
     const t = Object.values(drawn).find((x) => +new Date(x.start) <= +new Date(c.at) && +new Date(x.end) >= +new Date(c.at));
@@ -245,7 +253,8 @@ for (const file of files.sort()) {
   if (accept) fs.writeFileSync(basePath, JSON.stringify(drawn));
 }
 fs.writeFileSync(path.join(DIR, "_wanted.json"), JSON.stringify(wanted));
-console.log(`\n${trips} trips: ${changed} moved, ${failed} checks failed${Object.keys(wanted).length ? `, ${Object.keys(wanted).length} answers missing (see _wanted.json)` : ""}${accept ? " (accepted as the baseline)" : ""}`);
+console.log(`\nTo look at: ${Object.entries(qualityTotals).map(([k, n]) => `${n} ${k}`).join(", ") || "nothing"}`);
+console.log(`${trips} trips: ${changed} moved, ${failed} checks failed${Object.keys(wanted).length ? `, ${Object.keys(wanted).length} answers missing (see _wanted.json)` : ""}${accept ? " (accepted as the baseline)" : ""}`);
 process.exit(failed ? 1 : 0);
 
 // (The buildings in a day's saved map answers: OpenStreetMap's own, as the website asked for them.)
@@ -288,4 +297,59 @@ function wallDist(o: [number, number][], p: [number, number]) {
     best = Math.min(best, Math.hypot(ax + u * dx, ay + u * dy));
   }
   return best;
+}
+
+// ---------- How good a line looks ----------
+// Without anyone having said: the things you kept finding by eye (Dec 6).
+//   jog: the line turns straight back on itself (a V into a stop, a spike past a corner) where one
+//     side of the turn is short (under 40 m): a long out-and-back can be real, a short one isn't.
+//   off: a stretch of your dots (3 or more in a row, each sure of itself) far from the line, further
+//     than twice their own accuracy and 25 m.
+//   entry: the line leaves the street for the stop somewhere none of your dots were (further than
+//     their accuracy and 20 m from any of them): it should come in where you did.
+function quality(t: Drawn[string], points: { at: string; lat: number; lng: number; accuracy_m?: number | null }[], stops: { lat: number; lng: number }[]) {
+  const notes: string[] = [];
+  const counts: Record<string, number> = {};
+  const add = (k: string, note: string) => {
+    counts[k] = (counts[k] ?? 0) + 1;
+    notes.push(note);
+  };
+  const line = whole(t).filter((p, i, a) => i === 0 || metresAB(p, a[i - 1]) > 0.3);
+  if (line.length < 2) return { notes, counts };
+  const t0 = +new Date(t.start), t1 = +new Date(t.end);
+  const dots = points.filter((d) => +new Date(d.at) >= t0 && +new Date(d.at) <= t1);
+  // jog
+  for (let i = 1; i + 1 < line.length; i++) {
+    const a = line[i - 1], b = line[i], c = line[i + 1];
+    const k = Math.cos((b[0] * Math.PI) / 180);
+    const ux = (a[1] - b[1]) * k, uy = a[0] - b[0], vx = (c[1] - b[1]) * k, vy = c[0] - b[0];
+    const cos = (ux * vx + uy * vy) / (Math.hypot(ux, uy) * Math.hypot(vx, vy) || 1);
+    if (cos < Math.cos((30 * Math.PI) / 180)) continue; // (not a turn back: the two sides within 30° of each other)
+    const short = Math.min(metresAB(a, b), metresAB(b, c));
+    if (short >= 2 && short < 40) add("jogs", `jog ${Math.round(short)} m at ${b[0].toFixed(5)},${b[1].toFixed(5)}`);
+  }
+  // off
+  const sure = dots.filter((d) => (d.accuracy_m ?? 99) <= 25);
+  let run: typeof sure = [];
+  const flush = () => {
+    if (run.length >= 3) {
+      const far = Math.max(...run.map((d) => fromLine([d.lat, d.lng], line)));
+      add("off their dots", `${run.length} dots up to ${Math.round(far)} m off near ${run[0].lat.toFixed(5)},${run[0].lng.toFixed(5)}`);
+    }
+    run = [];
+  };
+  for (const d of sure) {
+    if (fromLine([d.lat, d.lng], line) > Math.max(25, 2 * (d.accuracy_m ?? 25))) run.push(d);
+    else flush();
+  }
+  flush();
+  // entry (both ends: the point before the stop's own end of the line)
+  const near = (p: [number, number]) => Math.min(Infinity, ...dots.map((d) => metresAB(p, [d.lat, d.lng]) - Math.min(30, d.accuracy_m ?? 30)));
+  for (const [end, before] of [[line[0], line[1]], [line[line.length - 1], line[line.length - 2]]] as const) {
+    if (!stops.some((s) => metresAB(end, [s.lat, s.lng]) < 1)) continue; // (ends at a pin: entered from before)
+    if (!dots.length || metresAB(end, before) < 8) continue;
+    const d = near(before);
+    if (d > 20) add("entries away from the dots", `${end === line[0] ? "leaves" : "comes in"} ${Math.round(d)} m from your dots at ${before[0].toFixed(5)},${before[1].toFixed(5)}`);
+  }
+  return { notes, counts };
 }

@@ -11,7 +11,9 @@ import { splitLegs, standIns, waitSpot, type Dot } from "./legs";
 export type Spot = { lat: number; lng: number };
 // A piece of a trip: a stretch the phone recorded (its dots), or a "missing" one it didn't.
 // ends: its first / last spot is a stop, not a dot.
-export type Piece = { path: Spot[]; missing: boolean; ends?: { from: boolean; to: boolean }; dots?: Dot[] };
+// (by: your dots walking right by a stop's building as you left it or came to it, left out of the
+// line as you at the stop, but where you came out or went in: roads.ts takes the line in there.)
+export type Piece = { path: Spot[]; missing: boolean; ends?: { from: boolean; to: boolean }; dots?: Dot[]; by?: { from?: Spot[]; to?: Spot[] } };
 export type Trip = {
   key: string;
   fromId: string | null; // the stop it left
@@ -161,8 +163,17 @@ export function buildTrips(visits: Visit[], points: RoutePoint[]): Trip[] {
     const byStop = (p: (typeof inside)[number], s: Visit, next?: Spot) =>
       (s.outline && s.outline.length >= 3 ? nearOutline(s.outline, p.lat, p.lng) : near(p, s, 30)) ||
       (p.still && near(p, s, 75) && !(next && metres(next, s) > metres(p, s) + 5));
-    while (from && inside.length && byStop(inside[0], from, inside[1])) inside.shift();
-    while (to && inside.length && byStop(inside[inside.length - 1], to, inside[inside.length - 2])) inside.pop();
+    // (Walking right by the building, outside it, as you came out or went in: kept aside. by, above.)
+    const walkingBy = (p: (typeof inside)[number], s: Visit) => !p.still && !!s.outline && s.outline.length >= 3 && !contains(s.outline, p.lat, p.lng);
+    const byFrom: Spot[] = [], byTo: Spot[] = [];
+    while (from && inside.length && byStop(inside[0], from, inside[1])) {
+      const p = inside.shift()!;
+      if (walkingBy(p, from)) byFrom.push(spot(p));
+    }
+    while (to && inside.length && byStop(inside[inside.length - 1], to, inside[inside.length - 2])) {
+      const p = inside.pop()!;
+      if (walkingBy(p, to)) byTo.unshift(spot(p));
+    }
     if (!inside.length && !(from && to)) continue;
     // (Back to the same place: nothing to draw. Two different places next door are a trip, though
     // short: Walgreens to the Book Store across Lake St, 18 seconds, Dec 2, wasn't drawn at all.)
@@ -238,6 +249,8 @@ export function buildTrips(visits: Visit[], points: RoutePoint[]): Trip[] {
 
     const kept = pieces.filter((p) => p.path.length >= 2);
     if (!kept.length) continue;
+    if (byFrom.length && !kept[0].missing) kept[0].by = { ...kept[0].by, from: byFrom };
+    if (byTo.length && !kept[kept.length - 1].missing) kept[kept.length - 1].by = { ...kept[kept.length - 1].by, to: byTo };
     // A loose bit that never really goes anywhere (a few dots of GPS drift, or wandering around
     // the stop it's attached to) isn't a trip.
     if (!from || !to) {

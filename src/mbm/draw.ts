@@ -736,7 +736,11 @@ export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ 
     const line = [a, ...p.dots, b];
     for (let k = 1; k < line.length; k++) dotLen += metres(line[k - 1], line[k]);
     const off = Math.max(...p.dots.map((d) => toSegment(d, a, b)));
-    if (off >= 35 && dotLen >= hop * 2) {
+    // (Unless it took you far longer than walking straight there would have: then that was you,
+    // going the long way round. Hamel to Theory, Dec 3: 16 minutes round campus, drawn as the
+    // 100 m between them. Wandering GPS takes no extra time.)
+    const took = (p.dots[p.dots.length - 1].t - p.dots[0].t) / 1000;
+    if (off >= 35 && dotLen >= hop * 2 && took <= (3 * hop) / 1.4) {
       const way = await walkingRoute(a, b).catch(() => null);
       let wayLen = 0;
       if (way) for (let k = 1; k < way.length; k++) wayLen += metres(way[k - 1], way[k]);
@@ -832,7 +836,10 @@ export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ 
       // building afterwards, at the same place for every trip along the same street: toOutlines.)
       if (roads) {
         // (On the streets' middles, roads.ts; a few steps off the street right at a stop left off.)
-        const line = despike([...(p.ends?.from ? [] : head), ...lead, ...body, ...tail, ...(p.ends?.to ? [] : [b])], sure);
+        // (Not joined to the stops' doors by a walking route either: Google ends those wherever its
+        // map says the door is (QQ's, Dec 4: down Lorch St to Campus Dr and back up). The line ends
+        // where your dots do, and toOutlines takes it in to the stop from there.)
+        const line = despike([...(p.ends?.from ? [] : [...head, ...lead]), ...body, ...(p.ends?.to ? [] : [...tail, b])], sure);
         // (Footpaths as the route server matched them: not smoothed, which straightened the quad's
         // diagonal path into a blocky shortcut, Dec 6.)
         const marked = await ontoStreetsMarked(line);
