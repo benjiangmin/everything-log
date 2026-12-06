@@ -11,6 +11,7 @@ import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { PATH_ENGINE } from "@/mbm/engine";
+import { roadsOn, toOutlines } from "@/mbm/roads";
 import { assemble, doorKey, drawPiece, noOvershoot, toSegment, toStops, type Doors } from "@/mbm/draw";
 import type { Activity, Block, BusStop, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";
@@ -193,7 +194,11 @@ function DayMapAll({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- (once per set of stops)
   }, [visits]);
   const trips: Trip[] = useMemo(
-    () => throughBus(toStops(lockedNow ? reattach(lockedNow as unknown as Trip[], visits) : filled.trips, visits, doors, streets), busWaits),
+    () => {
+      const raw = lockedNow ? reattach(lockedNow as unknown as Trip[], visits) : filled.trips;
+      // (Simpler routes: each ends at its stop's building's outline, roads.ts.)
+      return throughBus(roadsOn() && !lockedNow ? toOutlines(raw, visits) : toStops(raw, visits, doors, streets), busWaits);
+    },
     [lockedNow, filled.trips, visits, busWaits, doors, streets],
   );
   // (For checking drawings from the browser's console: the trips as drawn, and before the ends.)
@@ -441,6 +446,8 @@ function DayMapAll({
         {showDots && <Dots points={outdoorDots} tz={tz} />}
         {/* The building you were in, lit up while you hover the stop (here or on the day bar). */}
         {visits.map((v) => (v.outline && lit?.stops.has(v.id) ? <Building key={`b-${v.id}`} outline={v.outline} /> : null))}
+        {/* Each stop's building, outlined (the routes end at it). */}
+        {roadsOn() && visits.map((v) => (v.outline && v.outline.length >= 3 && !lit?.stops.has(v.id) ? <Building key={`o-${v.id}`} outline={v.outline} bare /> : null))}
         {trips.map((t) => {
           const on = lit?.trip.has(t.key) ?? false;
           return (
@@ -1354,8 +1361,8 @@ function Route({ path, dashed, lit, faded }: { path: Spot[]; dashed: boolean; li
   return null;
 }
 
-// A building's outline, filled in.
-function Building({ outline }: { outline: [number, number][] }) {
+// A building's outline, filled in (bare: just the outline).
+function Building({ outline, bare = false }: { outline: [number, number][]; bare?: boolean }) {
   const map = useMap();
   const maps = useMapsLibrary("maps");
   const paint = useContext(PaintOf);
@@ -1365,15 +1372,15 @@ function Building({ outline }: { outline: [number, number][] }) {
       map,
       paths: outline.map(([lat, lng]) => ({ lat, lng })),
       strokeColor: paint.edge,
-      strokeOpacity: 0.9,
-      strokeWeight: 2,
+      strokeOpacity: bare ? 0.7 : 0.9,
+      strokeWeight: bare ? 1.5 : 2,
       fillColor: paint.fill,
-      fillOpacity: 0.45,
+      fillOpacity: bare ? 0 : 0.45,
       clickable: false,
       zIndex: 0,
     });
     return () => shape.setMap(null);
-  }, [map, maps, outline, paint]);
+  }, [map, maps, outline, paint, bare]);
   return null;
 }
 

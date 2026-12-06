@@ -5,6 +5,7 @@
 import { dotWorth, worthOf } from "@/mbm/dotworth";
 import { closestOnOutline, contains, entrancesOf, mapIn, nothingBetween, streetsAround, type Streets } from "@/mbm/buildings";
 import { driftOn, driftRuns, indoorRuns } from "@/mbm/drift";
+import { roadsOn, toOutlines } from "@/mbm/roads";
 import { alongside } from "@/mbm/alongside";
 import { fitsTrusted } from "@/mbm/routefit";
 import { buildTrips, decodePolyline, fitToEntries, metres, type Piece, type Spot, type Trip, yourDoor } from "@/mbm/trips";
@@ -715,7 +716,10 @@ export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ 
   const whole = t.pieces.length === 1 && t.fromId && t.toId;
   // Then earlier trips' saved lines between the same places (061): a trip you make often
   // is drawn the same way each time, when your dots fit it.
-  const trusted = whole ? (await deps.trusted()).map((r) => ({ ...r, line: r.reversed ? [...r.line].reverse() : r.line })) : [];
+  // (Simpler routes, roads.ts: not the saved lines, which were drawn on the sidewalks. Your dots,
+  // matched again down the streets' middles.)
+  const roads = roadsOn();
+  const trusted = whole && !roads ? (await deps.trusted()).map((r) => ({ ...r, line: r.reversed ? [...r.line].reverse() : r.line })) : [];
   // Your dots fit one (by their own accuracy, both ways round: routefit.ts): drawn that way.
   const fit = !p.missing && p.dots ? trusted.find((r) => fitsTrusted(p.dots!, r.line, r.spread)) : undefined;
   // (Either way, on the side of the street your dots were on: alongside.ts.)
@@ -823,11 +827,11 @@ export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ 
       const first = head.length ? head[head.length - 1] : null;
       const lead = first && metres(first, body[0]) > 15 ? await joinTo(first, body[0]) : [];
       const tail = p.ends?.to ? await joinTo(body[body.length - 1], b) : [];
-      path = tidyEnds(arriveOnce(despike([...head, ...lead, ...alongside(body, walked), ...tail, ...(p.ends?.to ? [b] : [])], sure)), sure);
+      path = tidyEnds(arriveOnce(despike([...head, ...lead, ...(roads ? body : alongside(body, walked)), ...tail, ...(p.ends?.to ? [b] : [])], sure)), sure);
     }
     if (thin) {
       // (Too few dots to check a trusted route against: still the best guess, dashed.)
-      const remembered = trusted[0]?.line.slice(1, -1) ?? (whole ? await deps.remembered() : null);
+      const remembered = trusted[0]?.line.slice(1, -1) ?? (whole && !roads ? await deps.remembered() : null);
       const found = remembered ?? (await gapRoute(t, i, a, b));
       if (found) {
         guessedNow = true;
@@ -835,7 +839,7 @@ export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ 
       }
     }
   } else if (p.missing && metres(a, b) >= 120) {
-    const remembered = trusted[0]?.line.slice(1, -1) ?? (whole ? await deps.remembered() : null);
+    const remembered = trusted[0]?.line.slice(1, -1) ?? (whole && !roads ? await deps.remembered() : null);
     // (Joined to both ends: the route found starts and ends on the nearest street, which left
     // a little gap to where your dots stop and start again.)
     const found = remembered ?? (await gapRoute(t, i, a, b));
@@ -892,6 +896,7 @@ export async function drawDayFresh(d: DayInput): Promise<Trip[]> {
       if (r.path && r.path.length >= 2) got.set(`${t.key}#${i}`, { path: noOvershoot(r.path, t.pieces[i]), guess: r.guess });
     }
   const filled = assemble(trips, (t, i) => got.get(`${t.key}#${i}`));
+  if (roadsOn()) return toOutlines(filled, d.visits);
   const doors: Doors = {};
   const streets: Record<string, Streets> = {};
   for (const v of d.visits) {

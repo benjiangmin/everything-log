@@ -126,6 +126,8 @@ for (const file of files.sort()) {
   const f = JSON.parse(fs.readFileSync(path.join(DIR, file), "utf8")) as Fixture;
   const wantedBefore = Object.keys(wanted).length;
   const drawn = await drawDay(f);
+  // (MBM_DUMP=<dir>: each day's drawn trips written there, for looking at.)
+  if (process.env.MBM_DUMP) fs.writeFileSync(path.join(process.env.MBM_DUMP, file), JSON.stringify(drawn));
   const basePath = path.join(DIR, "_baseline", file);
   const base: Drawn | null = fs.existsSync(basePath) ? JSON.parse(fs.readFileSync(basePath, "utf8")) : null;
   const lines: string[] = [];
