@@ -308,7 +308,12 @@ function tidy<T extends Spot>(path: T[]): T[] {
       if (i > 0 && i < out.length - 1) {
         const a = next[next.length - 1], s = out[i], b = out[i + 1];
         const there = metres(a, s) + metres(s, b);
-        if (there > 0 && metres(a, b) < there * 0.5 && Math.min(metres(a, s), metres(s, b)) < 15) continue;
+        // (Or out a few metres and straight back the way it came, before a long way on: Dec 5, up
+        // off University Ave and back down between the buildings to Vilas.)
+        const kx = kLng(s.lat);
+        const ax = (a.lng - s.lng) * kx, ay = (a.lat - s.lat) * K_LAT, bx = (b.lng - s.lng) * kx, by = (b.lat - s.lat) * K_LAT;
+        const sharp = (ax * bx + ay * by) / ((Math.hypot(ax, ay) * Math.hypot(bx, by)) || 1) > Math.cos((35 * Math.PI) / 180);
+        if (there > 0 && (metres(a, b) < there * 0.5 || sharp) && Math.min(metres(a, s), metres(s, b)) < 15) continue;
       }
       next.push(out[i]);
     }
