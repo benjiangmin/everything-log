@@ -1029,7 +1029,12 @@ export default function DayBar({
             const sx = Math.min(mid - 28, Math.max(X((Math.max(b.start, from) + Math.min(b.end, to)) / 2), X(m.start) - 70));
             const ex = Math.max(mid + 28, Math.min(X((Math.max(af.start, from) + Math.min(af.end, to)) / 2), X(m.end) + 70));
             const lift = height * 0.55;
-            const arc = (x0: number, x1: number) => `M${x0},${y} C${x0},${y - lift} ${x1},${y - lift} ${x1},${y - 2}`;
+            // (Coming in at a slant, toward the middle, not straight down: two heads side by side
+            // pointing straight down read as a clump.)
+            const arc = (x0: number, x1: number) => {
+              const dir = Math.sign(x1 - x0) || 1;
+              return `M${x0},${y} C${x0},${y - lift} ${x1 - dir * 22},${y - lift} ${x1},${y - 2}`;
+            };
             // (Black, or white on dark entries: by how light the one going under is.)
             const hex = (byId.get(m.block.activity_id ?? "")?.color ?? "#a98467").replace("#", "");
             const [r, g, bl] = [0, 2, 4].map((k) => parseInt(hex.slice(k, k + 2), 16) / 255);
