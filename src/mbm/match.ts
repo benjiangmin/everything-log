@@ -539,15 +539,23 @@ function onWay(g: Graph, a: number, b: number, way: string, limit: number): { le
 }
 
 // Straight back over the way it just came, a short way (under 40 m out): a pick that stepped off
-// onto a side path and back, not a walk.
+// onto a side path and back, not a walk. (Also small loops; see below.)
 function noRetrace(p: XY[]): XY[] {
   const out = [...p];
   for (let i = 1; i < out.length - 1; i++) {
     let run = 0;
     for (let k = i + 1; k < out.length && run < 80; k++) {
       run += Math.hypot(out[k].x - out[k - 1].x, out[k].y - out[k - 1].y);
-      if (Math.hypot(out[k].x - out[i - 1].x, out[k].y - out[i - 1].y) < 0.5) {
+      const back = Math.hypot(out[k].x - out[i - 1].x, out[k].y - out[i - 1].y);
+      if (back < 0.5) {
         out.splice(i, k - i + 1);
+        i = Math.max(0, i - 2);
+        break;
+      }
+      // (Or round a little loop back to within a few metres of where it left: a box at a corner,
+      // Nov 20 by Theory. Not a loop you walked: those are longer.)
+      if (back < 6 && run < 40 && run > 3 * back + 5) {
+        out.splice(i, k - i);
         i = Math.max(0, i - 2);
         break;
       }
@@ -566,6 +574,15 @@ function noRetrace(p: XY[]): XY[] {
     }
   }
   return out;
+}
+
+// The same for a whole line put together from pieces (a walk and the way from its stop to where
+// your dots started meet with a hook where they join: Nov 20 by Theory).
+export function noRetraceSpots(path: Spot[]): Spot[] {
+  if (path.length < 3) return path;
+  const lat0 = path[0].lat, lng0 = path[0].lng, kx = kLng(lat0);
+  const P = path.map((s) => ({ x: (s.lng - lng0) * kx, y: (s.lat - lat0) * K_LAT }));
+  return noRetrace(P).map((p) => ({ lat: lat0 + p.y / K_LAT, lng: lng0 + p.x / kx }));
 }
 
 // What a walk's dots say, every 10 m or so (the phone's own sureness as how far each could be off).

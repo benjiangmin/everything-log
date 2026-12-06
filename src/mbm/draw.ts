@@ -6,7 +6,7 @@ import { dotWorth, worthOf } from "@/mbm/dotworth";
 import { closestOnOutline, contains, entrancesOf, mapIn, nothingBetween, streetsAround, type Streets } from "@/mbm/buildings";
 import { driftOn, driftRuns, indoorRuns } from "@/mbm/drift";
 import { offStreetEnds, ontoStreetsMarked, roadsOn } from "@/mbm/roads";
-import { alongTheMap, seenFrom, type Seen } from "@/mbm/match";
+import { alongTheMap, noRetraceSpots, seenFrom, type Seen } from "@/mbm/match";
 import { alongside } from "@/mbm/alongside";
 import { fitsTrusted } from "@/mbm/routefit";
 import { buildTrips, decodePolyline, fitToEntries, metres, type Piece, type Spot, type Trip, yourDoor } from "@/mbm/trips";
@@ -909,22 +909,24 @@ async function drawPieceSimply(t: Trip, i: number): Promise<{ path: Spot[] | nul
   const fromStop = i === 0 && !!t.fromId;
   const toStop = i === t.pieces.length - 1 && !!t.toId;
   if (!p.missing && p.dots?.length) {
-    const legs = splitLegs(p.dots);
+    // (On foot, standing still between (waiting to cross) included, as one walk: matched leg by leg,
+    // each leg's ends hooked round the corner they met at, a clump; Nov 20 by Theory.)
+    const legs: { ride: boolean; dots: Dot[] }[] = [];
+    for (const l of splitLegs(p.dots)) {
+      const ride = l.mode === "ride";
+      const last = legs[legs.length - 1];
+      if (last && last.ride === ride && !ride) last.dots.push(...l.dots);
+      else legs.push({ ride, dots: [...l.dots] });
+    }
     const parts: Spot[][] = [];
-    for (let li = 0; li < legs.length; li++) {
-      const l = legs[li];
-      if (l.mode === "wait") {
-        parts.push([waitSpot(l)]);
-        continue;
-      }
+    for (const l of legs) {
       // (A bus or a car: the route server's match, which is down the roads already.)
-      if (l.mode === "ride") {
+      if (l.ride) {
         const m = await snapLeg(l.dots, "ride", () => (later = true));
         parts.push(m ?? curve(l.dots));
         continue;
       }
-      const seen = seenFrom(l.dots);
-      const m = await alongTheMap(seen).catch(() => null);
+      const m = await alongTheMap(seenFrom(l.dots)).catch(() => null);
       if (!m || m.unknown) later = true;
       parts.push(m?.path ?? curve(l.dots));
     }
@@ -950,7 +952,7 @@ async function drawPieceSimply(t: Trip, i: number): Promise<{ path: Spot[] | nul
         const m = await lead(t.pins?.to ?? b, path[path.length - 1]);
         if (m) path = [...path, ...[...m].reverse().slice(1)];
       }
-      return { path, guess: false, later };
+      return { path: noRetraceSpots(path), guess: false, later };
     }
   }
   const straight = metres(a, b);
