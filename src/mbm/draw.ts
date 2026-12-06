@@ -5,7 +5,7 @@
 import { dotWorth, worthOf } from "@/mbm/dotworth";
 import { closestOnOutline, contains, entrancesOf, mapIn, nothingBetween, streetsAround, type Streets } from "@/mbm/buildings";
 import { driftOn, driftRuns, indoorRuns } from "@/mbm/drift";
-import { roadsOn, toOutlines } from "@/mbm/roads";
+import { offStreetEnds, ontoStreetsMarked, roadsOn, toOutlines } from "@/mbm/roads";
 import { alongside } from "@/mbm/alongside";
 import { fitsTrusted } from "@/mbm/routefit";
 import { buildTrips, decodePolyline, fitToEntries, metres, type Piece, type Spot, type Trip, yourDoor } from "@/mbm/trips";
@@ -712,6 +712,7 @@ export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ 
   let path: Spot[] | null = null;
   let guessedNow = false;
   let later = false; // (the matching server couldn't be asked just now: see below)
+  let streeted = false; // (simpler routes: already put on the streets' middles)
   // A whole trip between two stops: routes you gave 4-5 stars between their places (055).
   const whole = t.pieces.length === 1 && t.fromId && t.toId;
   // Then earlier trips' saved lines between the same places (061): a trip you make often
@@ -827,7 +828,16 @@ export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ 
       const first = head.length ? head[head.length - 1] : null;
       const lead = first && metres(first, body[0]) > 15 ? await joinTo(first, body[0]) : [];
       const tail = p.ends?.to ? await joinTo(body[body.length - 1], b) : [];
-      path = tidyEnds(arriveOnce(despike([...head, ...lead, ...(roads ? body : alongside(body, walked)), ...tail, ...(p.ends?.to ? [b] : [])], sure)), sure);
+      // (Simpler routes, roads.ts: not into the stops themselves. The line is joined to each stop's
+      // building afterwards, at the same place for every trip along the same street: toOutlines.)
+      if (roads) {
+        // (On the streets' middles, roads.ts; a few steps off the street right at a stop left off.)
+        const line = despike([...(p.ends?.from ? [] : head), ...lead, ...body, ...tail, ...(p.ends?.to ? [] : [b])], sure);
+        const marked = await ontoStreetsMarked(line);
+        path = offStreetEnds(marked.path, marked.street, i === 0 && !!t.fromId, i === t.pieces.length - 1 && !!t.toId);
+        streeted = true;
+      } else
+      path = tidyEnds(arriveOnce(despike([...head, ...lead, ...alongside(body, walked), ...tail, ...(p.ends?.to ? [b] : [])], sure)), sure);
     }
     if (thin) {
       // (Too few dots to check a trusted route against: still the best guess, dashed.)
@@ -838,12 +848,30 @@ export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ 
         path = [a, ...found, b];
       }
     }
+  } else if (p.missing && roads && metres(a, b) >= 20 && metres(a, b) < 120) {
+    // (Simpler routes: a quick hop the phone didn't see, next door or across the street, goes out
+    // to the street and along it, not straight through whatever's between: the walking route,
+    // then the streets' middles and the buildings' sides like any other line.)
+    const way = await walkingRoute(a, b).catch(() => null);
+    path = way && way.length >= 2 ? [a, ...noReversals(way), b] : null;
   } else if (p.missing && metres(a, b) >= 120) {
     const remembered = trusted[0]?.line.slice(1, -1) ?? (whole && !roads ? await deps.remembered() : null);
     // (Joined to both ends: the route found starts and ends on the nearest street, which left
     // a little gap to where your dots stop and start again.)
     const found = remembered ?? (await gapRoute(t, i, a, b));
     path = found ? [a, ...found, b] : null;
+  }
+  // (Simpler routes: a route found between stops (the short hop, a gap) doesn't run to their pins
+  // either: toOutlines joins it to their buildings.)
+  if (roads && path && path.length > 2) {
+    const lastPiece = i === t.pieces.length - 1;
+    if (i === 0 && t.fromId && path[0] === a) path = path.slice(1);
+    if (lastPiece && t.toId && path.length > 2 && path[path.length - 1] === b) path = path.slice(0, -1);
+  }
+  // (A route found rather than walked (the short hop, a gap): on the streets' middles too.)
+  if (roads && path && path.length >= 2 && !streeted) {
+    const marked = await ontoStreetsMarked(path);
+    path = offStreetEnds(marked.path, marked.street, i === 0 && !!t.fromId, i === t.pieces.length - 1 && !!t.toId);
   }
   return { path, guess: guessedNow, later };
 }

@@ -1,21 +1,25 @@
-// Simpler routes (Dec 5): a walk along a street is drawn down the middle of the street, one line
+// Simpler routes (Dec 5-6): a walk along a street is drawn down the middle of the street, one line
 // however many times you went that way and whichever sidewalk you were on. Before, each walk was
 // put on the sidewalk side its dots were on, crossing at corners and crosswalks: Lake St by your
-// place became a bundle of near-parallel lines nobody needs. Footpaths of their own (across a quad,
-// between buildings) are still followed; a divided street (N Park St, a median down the middle)
-// has two halves on the map, and each walk goes on the half it was on. Where your dots clearly
-// leave every road and path, the line still goes where they went (snap.ts).
+// place became a bundle of near-parallel lines nobody needs.
 //
-// The route server matches a walk to streets and paths; most of Madison's sidewalks are a note on
-// the street, so those come back as the street already. Sidewalks drawn as lines of their own
-// (and the crosswalks between them) are moved onto the street they run beside: the nearest street
-// running the same way.
+// How: the walk is matched to the map's streets and paths as before (snap.ts), then every bit of
+// the line that runs alongside a street (within a street's width of it, going the same way) is put
+// on that street's middle. Bits that run alongside no street (a path across a quad, between
+// buildings, through a park) stay where they are. Where the line leaves one street for another
+// (a corner, a crosswalk), it goes through the corner, not round the crosswalks. A divided street
+// (N Park St, a median down the middle) has two halves on the map: each walk goes on the half
+// it was beside.
 //
-// Into and out of stops: the line ends where it meets the stop's building (its outline is drawn
-// on the map), not at a door or the pin. A stop with no building: its pin.
+// Done on the line's shape alone, after everything else, so no step before it can leave a bit
+// of sidewalk behind (Dec 6: little jogs off N Mills St at each block, a divot at State and Lake).
+//
+// Into and out of stops: the line meets the stop's building at the point of the street nearest
+// the building's middle, then straight in to its wall. Every trip along the same street comes in
+// at the same place; from another street, on that side. (The building's outline is drawn on the
+// map.) A stop with no building: its pin.
 
 import { mapIn } from "./buildings";
-import type { Edge } from "./sidewalks";
 import { metres, type Spot } from "./trips";
 
 // (On. Off with ?roads=0 on the day page, or MBM_ROADS=0 for the route tests, to compare.)
@@ -30,79 +34,217 @@ export function roadsOn(): boolean {
   }
 }
 
-// The kinds of path that can be just the street's edge: moved onto the street when there's one
-// running alongside (ontoStreets). The route server calls a sidewalk drawn as its own line a
-// "footway", the same as a path across a quad; the quad path has no street running beside it, so
-// it stays. (Dec 5: the walk to Chapter went down a line of its own along Lake St's west side.)
-const BESIDE = new Set(["sidewalk", "footway", "pedestrian_crossing", "crossing"]);
-
-export type RoadSpot = Spot & { beside?: boolean };
-
-// The matched line, each point marked when it's on a sidewalk or crosswalk mapped on its own.
-export function markBeside(line: Spot[], edges: Edge[]): RoadSpot[] {
-  return line.map((s, i) => {
-    const e = edges.find((e) => (e.begin_shape_index ?? -1) <= i && i <= (e.end_shape_index ?? -1));
-    return e && BESIDE.has(e.use ?? "") ? { ...s, beside: true } : { ...s };
-  });
-}
-
 const K_LAT = 110540;
 const kLng = (lat: number) => 111320 * Math.cos((lat * Math.PI) / 180);
+type XY = { x: number; y: number };
 
-// Each sidewalk point onto the nearest street running the same way as the line there (within
-// about a street's width: the sidewalk's own street, not one a block over). Then tidied: no
-// little jog where a crosswalk met the corner, no point doubling back.
-export async function ontoStreets(line: RoadSpot[]): Promise<Spot[]> {
-  const marked = line.filter((s) => s.beside);
-  if (!marked.length) return line.map(({ lat, lng }) => ({ lat, lng }));
-  const lats = marked.map((s) => s.lat), lngs = marked.map((s) => s.lng);
-  const map = await mapIn(Math.min(...lats), Math.min(...lngs), Math.max(...lats), Math.max(...lngs)).catch(() => null);
-  if (!map?.known || !map.roads.length) return line.map(({ lat, lng }) => ({ lat, lng }));
+// How near a street a line has to run to be on it: a wide street's half (University Ave: four
+// lanes, parking, a bus lane) and its sidewalk. Same way: within about 35°.
+const BESIDE_M = 25;
+const SAME_WAY = 0.82;
+// A bit off every street between two bits on streets, shorter than this, is a crossing or a
+// corner (put through the corner); longer is a path of its own (kept).
+const CROSSING_M = 40;
+const STEP_M = 3;
+
+export async function ontoStreets(line: Spot[]): Promise<Spot[]> {
+  return (await ontoStreetsMarked(line)).path;
+}
+
+// The same, and which points of it are on a street (street[i]).
+export async function ontoStreetsMarked(line: Spot[]): Promise<{ path: Spot[]; street: boolean[] }> {
+  const as = (path: Spot[], on: boolean) => ({ path, street: path.map(() => on) });
+  if (line.length < 2) return as(line, false);
   const lat0 = line[0].lat, lng0 = line[0].lng, kx = kLng(lat0);
-  const xy = (p: { lat: number; lng: number } | [number, number]) =>
-    Array.isArray(p) ? { x: (p[1] - lng0) * kx, y: (p[0] - lat0) * K_LAT } : { x: (p.lng - lng0) * kx, y: (p.lat - lat0) * K_LAT };
-  const back = (p: { x: number; y: number }): Spot => ({ lat: lat0 + p.y / K_LAT, lng: lng0 + p.x / kx });
-  const segs: { a: { x: number; y: number }; b: { x: number; y: number } }[] = [];
-  for (const r of map.roads) for (let k = 1; k < r.length; k++) segs.push({ a: xy(r[k - 1]), b: xy(r[k]) });
-  const P = line.map(xy);
-  const dirAt = (i: number) => {
-    const a = P[Math.max(0, i - 2)], b = P[Math.min(P.length - 1, i + 2)];
-    const l = Math.hypot(b.x - a.x, b.y - a.y);
-    return l < 1 ? null : { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
+  const xy = (la: number, ln: number): XY => ({ x: (ln - lng0) * kx, y: (la - lat0) * K_LAT });
+  const back = (p: XY): Spot => ({ lat: lat0 + p.y / K_LAT, lng: lng0 + p.x / kx });
+
+  // The line, every few metres, with how far along it each point is.
+  const P = line.map((s) => xy(s.lat, s.lng));
+  const S: (XY & { s: number })[] = [{ ...P[0], s: 0 }];
+  let run = 0;
+  for (let i = 1; i < P.length; i++) {
+    const a = P[i - 1], b = P[i];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len < 0.01) continue;
+    const n = Math.max(1, Math.ceil(len / STEP_M));
+    for (let k = 1; k <= n; k++) S.push({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n, s: run + (len * k) / n });
+    run += len;
+  }
+  if (run < 10) return as(line, false);
+
+  // The streets around it, asked a few hundred metres at a time (the map server answers small
+  // areas).
+  const segs: { a: XY; b: XY; road: number }[] = [];
+  const seen = new Set<string>();
+  let roadId = 0;
+  for (let from = 0; from < S.length; ) {
+    let to = from;
+    while (to + 1 < S.length && S[to + 1].s - S[from].s < 300) to++;
+    const part = S.slice(from, to + 1).map(back);
+    const lats = part.map((s) => s.lat), lngs = part.map((s) => s.lng);
+    const map = await mapIn(Math.min(...lats), Math.min(...lngs), Math.max(...lats), Math.max(...lngs)).catch(() => null);
+    if (map?.known)
+      for (const r of [...map.roads, ...map.walks]) {
+        const key = r.map(([a, b]) => `${a},${b}`).join(";");
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const id = roadId++;
+        for (let k = 1; k < r.length; k++) segs.push({ a: xy(r[k - 1][0], r[k - 1][1]), b: xy(r[k][0], r[k][1]), road: id });
+      }
+    from = to + 1;
+  }
+  if (!segs.length) return as(line, false);
+
+  // Each point: the street it's beside, if any (its way over 20 m of the line, so a wobble or a
+  // corner doesn't count as going a new way), and where on that street.
+  const at = (s: number): XY => {
+    let lo = 0, hi = S.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (S[mid].s < s) lo = mid + 1;
+      else hi = mid;
+    }
+    return S[Math.max(0, Math.min(S.length - 1, lo))];
   };
-  const out: Spot[] = line.map((s, i) => {
-    if (!s.beside) return { lat: s.lat, lng: s.lng };
-    const p = P[i];
-    const d = dirAt(i);
-    let best: { q: { x: number; y: number }; dist: number } | null = null;
-    for (const g of segs) {
+  const on: ({ road: number; q: XY; seg: number } | null)[] = S.map((p) => {
+    const a = at(p.s - 10), b = at(p.s + 10);
+    const dl = Math.hypot(b.x - a.x, b.y - a.y);
+    if (dl < 5) return null; // (turning round, or standing: no way to go by)
+    const d = { x: (b.x - a.x) / dl, y: (b.y - a.y) / dl };
+    let best: { road: number; q: XY; seg: number; dist: number } | null = null;
+    for (let gi = 0; gi < segs.length; gi++) {
+      const g = segs[gi];
       const vx = g.b.x - g.a.x, vy = g.b.y - g.a.y;
       const len = Math.hypot(vx, vy);
       if (len < 0.5) continue;
-      // (The same way as you were going: within about 35°.)
-      if (d && Math.abs((vx * d.x + vy * d.y) / len) < 0.82) continue;
+      if (Math.abs((vx * d.x + vy * d.y) / len) < SAME_WAY) continue;
       const t = Math.max(0, Math.min(1, ((p.x - g.a.x) * vx + (p.y - g.a.y) * vy) / (len * len)));
       const q = { x: g.a.x + t * vx, y: g.a.y + t * vy };
       const dist = Math.hypot(p.x - q.x, p.y - q.y);
-      // (A sidewalk is beside its street: half a wide street and a bit.)
-      if (dist <= 30 && (!best || dist < best.dist)) best = { q, dist };
+      if (dist <= BESIDE_M && (!best || dist < best.dist)) best = { road: g.road, q, seg: gi, dist };
     }
-    return best ? back(best.q) : { lat: s.lat, lng: s.lng };
+    return best;
   });
-  return tidy(out);
+
+  // The line again, as runs: along one street (its middle), or off every street (as it was).
+  // A short bit off between two streets is a crossing or a corner: dropped, the two runs meeting
+  // where the streets do. Two runs on different streets are cut back to where those streets meet
+  // (the line used to go a few metres past the corner and back: a divot, Dec 6, State and Lake).
+  type Run = { road: number | null; pts: XY[]; seg0: number; seg1: number };
+  const runs: Run[] = [];
+  for (let i = 0; i < S.length; ) {
+    let j = i;
+    if (on[i]) {
+      while (j + 1 < S.length && on[j + 1] && on[j + 1]!.road === on[i]!.road) j++;
+      runs.push({ road: on[i]!.road, pts: on.slice(i, j + 1).map((x) => x!.q), seg0: on[i]!.seg, seg1: on[j]!.seg });
+    } else {
+      while (j + 1 < S.length && !on[j + 1]) j++;
+      runs.push({ road: null, pts: S.slice(i, j + 1).map(({ x, y }) => ({ x, y })), seg0: -1, seg1: -1 });
+    }
+    i = j + 1;
+  }
+  const len = (pts: XY[]) => pts.slice(1).reduce((t, p, k) => t + Math.hypot(p.x - pts[k].x, p.y - pts[k].y), 0);
+  // (Short bits off between two streets go.)
+  for (let k = 1; k + 1 < runs.length; k++)
+    if (runs[k].road === null && runs[k - 1].road !== null && runs[k + 1].road !== null && len(runs[k].pts) <= CROSSING_M) runs.splice(k--, 1);
+  // (Runs on the same street, now next to each other: one.)
+  for (let k = 1; k < runs.length; k++)
+    if (runs[k].road !== null && runs[k].road === runs[k - 1].road) {
+      runs[k - 1] = { ...runs[k - 1], pts: [...runs[k - 1].pts, ...runs[k].pts], seg1: runs[k].seg1 };
+      runs.splice(k--, 1);
+    }
+  // (Corners: each pair of streets cut back to where they meet.)
+  const nearest = (pts: XY[], c: XY) => {
+    let b = 0;
+    for (let k = 1; k < pts.length; k++) if (Math.hypot(pts[k].x - c.x, pts[k].y - c.y) < Math.hypot(pts[b].x - c.x, pts[b].y - c.y)) b = k;
+    return b;
+  };
+  for (let k = 1; k < runs.length; k++) {
+    const A = runs[k - 1], B = runs[k];
+    if (A.road === null || B.road === null) continue;
+    const c = meet(segs[A.seg1], segs[B.seg0]);
+    if (!c) continue;
+    const ea = A.pts[A.pts.length - 1], sb = B.pts[0];
+    if (Math.hypot(c.x - ea.x, c.y - ea.y) > 30 || Math.hypot(c.x - sb.x, c.y - sb.y) > 30) continue;
+    A.pts = [...A.pts.slice(0, nearest(A.pts, c) + 1), c];
+    B.pts = [c, ...B.pts.slice(nearest(B.pts, c))];
+  }
+  const out: (XY & { st: boolean })[] = runs.flatMap((r) => r.pts.map((p) => ({ ...p, st: r.road !== null })));
+  const kept = tidy(simplify(out, 0.8).map((p) => ({ ...back(p), st: p.st })));
+  return { path: kept.map(({ lat, lng }) => ({ lat, lng })), street: kept.map((p) => p.st) };
 }
 
-// Points that double back or jog out and straight back (a crosswalk's end landing a few metres up
-// the side street): left out. Points on top of each other: one.
-function tidy(path: Spot[]): Spot[] {
+// A stop's end of the line: a short bit off the street right at the end (the GPS by the door, a
+// few steps up to the building) is left off, so the line ends on the street and is joined to the
+// building the same way every time (toOutlines). A long one is a path of its own up to it: kept.
+export function offStreetEnds(path: Spot[], street: boolean[], start: boolean, end: boolean): Spot[] {
+  let a = 0, b = path.length - 1;
+  const arc = (i: number, j: number) => {
+    let t = 0;
+    for (let k = i + 1; k <= j; k++) t += metres(path[k - 1], path[k]);
+    return t;
+  };
+  if (end) {
+    let l = b;
+    while (l > 0 && !street[l]) l--;
+    if (street[l] && arc(l, b) <= CROSSING_M) b = l;
+  }
+  if (start) {
+    let f = 0;
+    while (f < b && !street[f]) f++;
+    if (street[f] && arc(0, f) <= CROSSING_M) a = f;
+  }
+  return b - a >= 1 ? path.slice(a, b + 1) : path;
+}
+
+// Where two streets' lines (carried on past their ends) meet.
+function meet(g: { a: XY; b: XY }, h: { a: XY; b: XY }): XY | null {
+  const r = { x: g.b.x - g.a.x, y: g.b.y - g.a.y };
+  const s = { x: h.b.x - h.a.x, y: h.b.y - h.a.y };
+  const den = r.x * s.y - r.y * s.x;
+  if (Math.abs(den) < 1e-6) return null;
+  const t = ((h.a.x - g.a.x) * s.y - (h.a.y - g.a.y) * s.x) / den;
+  return { x: g.a.x + t * r.x, y: g.a.y + t * r.y };
+}
+
+// Fewer points, the same shape (within tol metres).
+function simplify<T extends XY>(p: T[], tol: number): T[] {
+  if (p.length < 3) return p;
+  const keep = new Array(p.length).fill(false);
+  keep[0] = keep[p.length - 1] = true;
+  const stack: [number, number][] = [[0, p.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop()!;
+    let far = -1, fd = tol;
+    const vx = p[b].x - p[a].x, vy = p[b].y - p[a].y;
+    const len = Math.hypot(vx, vy);
+    for (let k = a + 1; k < b; k++) {
+      const d = len < 1e-6 ? Math.hypot(p[k].x - p[a].x, p[k].y - p[a].y) : Math.abs((p[k].x - p[a].x) * vy - (p[k].y - p[a].y) * vx) / len;
+      if (d > fd) {
+        fd = d;
+        far = k;
+      }
+    }
+    if (far >= 0) {
+      keep[far] = true;
+      stack.push([a, far], [far, b]);
+    }
+  }
+  return p.filter((_, k) => keep[k]);
+}
+
+// No point doubling back on itself a few metres (where a street's middle and a corner met), no
+// point on top of another.
+function tidy<T extends Spot>(path: T[]): T[] {
   let out = path.filter((s, i) => i === 0 || metres(s, path[i - 1]) > 0.5);
-  for (let pass = 0; pass < 3; pass++) {
-    const next: Spot[] = [];
+  for (let pass = 0; pass < 4; pass++) {
+    const next: T[] = [];
     for (let i = 0; i < out.length; i++) {
       if (i > 0 && i < out.length - 1) {
         const a = next[next.length - 1], s = out[i], b = out[i + 1];
         const there = metres(a, s) + metres(s, b);
-        if (there > 0 && metres(a, b) < there * 0.5 && Math.min(metres(a, s), metres(s, b)) < 20) continue;
+        if (there > 0 && metres(a, b) < there * 0.5 && Math.min(metres(a, s), metres(s, b)) < 15) continue;
       }
       next.push(out[i]);
     }
@@ -112,40 +254,139 @@ function tidy(path: Spot[]): Spot[] {
   return out;
 }
 
-// Where a line first crosses a building's outline, from its start (in or out). null: it never does.
-function entry(path: Spot[], o: [number, number][]): { at: number; spot: Spot } | null {
-  for (let i = 1; i < path.length; i++) {
-    const a = path[i - 1], b = path[i];
-    for (let k = 1; k < o.length; k++) {
-      const hit = cross(a, b, { lat: o[k - 1][0], lng: o[k - 1][1] }, { lat: o[k][0], lng: o[k][1] });
-      if (hit !== null) {
-        // (The nearest crossing along this segment.)
-        let best = hit;
-        for (let m = k + 1; m < o.length; m++) {
-          const h = cross(a, b, { lat: o[m - 1][0], lng: o[m - 1][1] }, { lat: o[m][0], lng: o[m][1] });
-          if (h !== null && h < best) best = h;
-        }
-        return { at: i, spot: { lat: a.lat + (b.lat - a.lat) * best, lng: a.lng + (b.lng - a.lng) * best } };
-      }
+// ---------- Into and out of stops ----------
+
+// Nearest point on a building's outline.
+function nearestOn(o: [number, number][], p: Spot): Spot {
+  let best: Spot = { lat: o[0][0], lng: o[0][1] }, bd = Infinity;
+  const kx = kLng(p.lat);
+  for (let k = 1; k < o.length; k++) {
+    const a = { x: (o[k - 1][1] - p.lng) * kx, y: (o[k - 1][0] - p.lat) * K_LAT };
+    const b = { x: (o[k][1] - p.lng) * kx, y: (o[k][0] - p.lat) * K_LAT };
+    const vx = b.x - a.x, vy = b.y - a.y;
+    const l2 = vx * vx + vy * vy;
+    const t = l2 < 1e-9 ? 0 : Math.max(0, Math.min(1, -(a.x * vx + a.y * vy) / l2));
+    const q = { x: a.x + t * vx, y: a.y + t * vy };
+    const d = Math.hypot(q.x, q.y);
+    if (d < bd) {
+      bd = d;
+      best = { lat: p.lat + q.y / K_LAT, lng: p.lng + q.x / kx };
     }
   }
-  return null;
+  return best;
 }
 
-// Where segment a→b crosses segment c→d: how far along a→b (0-1), or null.
-function cross(a: Spot, b: Spot, c: Spot, d: Spot): number | null {
-  const r = { x: b.lng - a.lng, y: b.lat - a.lat };
-  const s = { x: d.lng - c.lng, y: d.lat - c.lat };
-  const den = r.x * s.y - r.y * s.x;
-  if (Math.abs(den) < 1e-14) return null;
-  const qp = { x: c.lng - a.lng, y: c.lat - a.lat };
-  const t = (qp.x * s.y - qp.y * s.x) / den;
-  const u = (qp.x * r.y - qp.y * r.x) / den;
-  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : null;
+function inside(o: [number, number][], p: Spot): boolean {
+  let c = false;
+  for (let i = 0, j = o.length - 1; i < o.length; j = i++) {
+    const [yi, xi] = o[i], [yj, xj] = o[j];
+    if (yi > p.lat !== yj > p.lat && p.lng < ((xj - xi) * (p.lat - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
 }
 
-// A trip's line ends where it meets the stop's building, and starts where it leaves the one it
-// came from. (Pieces are cut by where in the whole line that falls.)
+// The line, ending at the stop: where it comes by the building, at the point nearest the
+// building's middle, then straight to the wall (or the pin, with no building). "Comes by": the
+// line's last stretch that's about as near the building as it gets (within 8 m of its nearest).
+function intoStop(path: Spot[], stop: { lat: number; lng: number; outline?: [number, number][] | null }): Spot[] {
+  if (path.length < 2) return path;
+  const o = stop.outline && stop.outline.length >= 3 ? stop.outline : null;
+  const middle: Spot = o ? { lat: o.reduce((t, p) => t + p[0], 0) / o.length, lng: o.reduce((t, p) => t + p[1], 0) / o.length } : { lat: stop.lat, lng: stop.lng };
+  const distTo = (p: Spot) => (o ? (inside(o, p) ? 0 : metres(p, nearestOn(o, p))) : metres(p, middle));
+  // (Every few metres along the line, outside the building.)
+  const pts: { p: Spot; seg: number }[] = [];
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i];
+    const n = Math.max(1, Math.ceil(metres(a, b) / STEP_M));
+    for (let k = 0; k < n; k++) pts.push({ p: { lat: a.lat + ((b.lat - a.lat) * k) / n, lng: a.lng + ((b.lng - a.lng) * k) / n }, seg: i });
+  }
+  pts.push({ p: path[path.length - 1], seg: path.length - 1 });
+  const out = pts.map((x) => ({ ...x, d: distTo(x.p) })).filter((x) => !o || x.d > 0);
+  if (!out.length) return path;
+  const least = Math.min(...out.map((x) => x.d));
+  // (The last run of points that near: the line's final pass by the building.)
+  let end = out.length - 1;
+  while (end >= 0 && out[end].d > least + 8) end--;
+  let start = end;
+  while (start > 0 && out[start - 1].d <= least + 8) start--;
+  let pickAt = end;
+  for (let k = start; k <= end; k++) if (metres(out[k].p, middle) < metres(out[pickAt].p, middle)) pickAt = k;
+  const pick = out[pickAt];
+  // Where on the building: the middle of the wall facing the street the line came along (so every
+  // trip along that street comes in at the same spot), and the point of the street level with it.
+  // (Past where the line ended, when the phone called the stop at the corner by the door: on along
+  // the same street to there. The street's way: the last 20 m of the line up to here.)
+  let k0 = pickAt;
+  while (k0 > 0 && metres(out[k0].p, pick.p) < 20) k0--;
+  if (o && k0 < pickAt && metres(out[k0].p, pick.p) >= 10) {
+    const a = out[k0].p, kx = kLng(a.lat);
+    const v = { x: (pick.p.lng - a.lng) * kx, y: (pick.p.lat - a.lat) * K_LAT };
+    const l2 = v.x * v.x + v.y * v.y;
+    const along = (q: Spot) => ((q.lng - a.lng) * kx * v.x + (q.lat - a.lat) * K_LAT * v.y) / l2;
+    const onLine = (t: number): Spot => ({ lat: a.lat + (t * v.y) / K_LAT, lng: a.lng + (t * v.x) / kx });
+    const level = onLine(Math.max(0, along(middle)));
+    const wall = wallMiddle(o, nearestOn(o, level));
+    const t = along(wall);
+    const street = onLine(t);
+    const ok = !inside(o, street) && metres(street, wall) <= pick.d + 15;
+    if (ok && t >= 1 && metres(street, pick.p) <= 80) return [...path.slice(0, pick.seg), pick.p, street, wall];
+    if (ok && t >= 0 && t < 1) return [...path.slice(0, out[k0].seg), out[k0].p, street, wall];
+  }
+  // (Otherwise: the middle of the side it comes to.)
+  const wall = o ? wallMiddle(o, nearestOn(o, pick.p)) : middle;
+  return [...path.slice(0, pick.seg), pick.p, wall];
+}
+
+// The middle of the outline's side that a spot on it is on. A side: the outline's edges in a row
+// going the same way (within 20°), so a wall drawn as a few pieces is one side.
+function wallMiddle(o: [number, number][], at: Spot): Spot {
+  const n = o.length - (o[0][0] === o[o.length - 1][0] && o[0][1] === o[o.length - 1][1] ? 1 : 0);
+  const kx = kLng(o[0][0]);
+  const dir = (k: number) => {
+    const a = o[k % n], b = o[(k + 1) % n];
+    return Math.atan2((b[0] - a[0]) * K_LAT, (b[1] - a[1]) * kx);
+  };
+  const turn = (k: number) => {
+    let d = Math.abs(dir(k) - dir(k - 1 + n));
+    if (d > Math.PI) d = 2 * Math.PI - d;
+    return d;
+  };
+  // (The edge the spot's on.)
+  let e = 0, bd = Infinity;
+  for (let k = 0; k < n; k++) {
+    const d = metres(nearestOn([o[k], o[(k + 1) % n]], at), at);
+    if (d < bd) {
+      bd = d;
+      e = k;
+    }
+  }
+  // (Its side: back and on while the way stays the same.)
+  let from = e, to = e, steps = 0;
+  while (steps++ < n && turn(from) < (20 * Math.PI) / 180 && (from - 1 + n) % n !== to) from = (from - 1 + n) % n;
+  steps = 0;
+  while (steps++ < n && turn((to + 1) % n) < (20 * Math.PI) / 180 && (to + 1) % n !== from) to = (to + 1) % n;
+  const pts: [number, number][] = [];
+  for (let k = from; ; k = (k + 1) % n) {
+    pts.push(o[k]);
+    if (k === to) break;
+  }
+  pts.push(o[(to + 1) % n]);
+  let total = 0;
+  for (let k = 1; k < pts.length; k++) total += metres({ lat: pts[k - 1][0], lng: pts[k - 1][1] }, { lat: pts[k][0], lng: pts[k][1] });
+  let run = 0;
+  for (let k = 1; k < pts.length; k++) {
+    const a = { lat: pts[k - 1][0], lng: pts[k - 1][1] }, b = { lat: pts[k][0], lng: pts[k][1] };
+    const l = metres(a, b);
+    if (run + l >= total / 2) {
+      const f = l ? (total / 2 - run) / l : 0;
+      return { lat: a.lat + (b.lat - a.lat) * f, lng: a.lng + (b.lng - a.lng) * f };
+    }
+    run += l;
+  }
+  return at;
+}
+
+// A trip's line ends at the stop's building and starts at the one it left (intoStop, both ways).
 export function toOutlines<T extends { pieces: { path: Spot[] }[]; fromId?: string | null; toId?: string | null }>(
   trips: T[],
   visits: { id: string; lat: number; lng: number; outline?: [number, number][] | null }[],
@@ -156,19 +397,10 @@ export function toOutlines<T extends { pieces: { path: Spot[] }[]; fromId?: stri
     const pieces = t.pieces.map((p) => ({ ...p, path: [...p.path] }));
     const to = t.toId ? byId.get(t.toId) : undefined;
     const from = t.fromId ? byId.get(t.fromId) : undefined;
-    // (Into the stop: the crossing nearest the end. Out of the last one: nearest the start. A walk
-    // out of a building and back into it is cut at both.)
     const last = pieces[pieces.length - 1];
-    if (to?.outline && to.outline.length >= 3 && last.path.length >= 2) {
-      const n = last.path.length;
-      const e = entry([...last.path].reverse(), to.outline);
-      if (e) last.path = [...last.path.slice(0, n - e.at), e.spot];
-    }
+    if (to && last.path.length >= 2) last.path = intoStop(last.path, to);
     const first = pieces[0];
-    if (from?.outline && from.outline.length >= 3 && first.path.length >= 2) {
-      const e = entry(first.path, from.outline);
-      if (e) first.path = [e.spot, ...first.path.slice(e.at)];
-    }
+    if (from && first.path.length >= 2) first.path = intoStop([...first.path].reverse(), from).reverse();
     return { ...t, pieces };
   });
 }

@@ -34,10 +34,61 @@ export const netKey = (url: string, body?: string) => crypto.createHash("sha1").
   const a = net[k];
   // (Not the Overpass mirrors: what they said is kept as answers (between), and a question they
   // didn't answer then wasn't answered on the day either: the same "don't know" now.)
+  // (The map's own data for an area, not saved: made up from every bit of the map the saved days
+  // hold, as the map server would answer it: osm below.)
+  if (!a && /api\/0\.6\/map\.json/.test(url)) {
+    const made = osmIn(url);
+    if (made) return { ok: true, status: 200, json: async () => made, text: async () => JSON.stringify(made) };
+  }
   if (!a && !/overpass|interpreter/.test(url)) wanted[k] = { url, method: init?.method ?? "GET", ...(body ? { body } : {}) };
   const status = a?.status ?? 503;
   return { ok: status >= 200 && status < 300, status, json: async () => a?.body ?? {}, text: async () => JSON.stringify(a?.body ?? {}) };
 };
+// Every street and building the saved days know (from all their saved map answers), for answering
+// an area's map that wasn't asked on the day (a newer way of drawing asks for different areas).
+type OsmEl = { type: string; id: number; lat?: number; lon?: number; nodes?: number[]; tags?: Record<string, string>; geometry?: { lat: number; lon: number }[] };
+const osmNodes = new Map<number, [number, number]>();
+const osmWays = new Map<number, { nodes: number[]; tags: Record<string, string> }>();
+{
+  let fake = -1;
+  for (const file of fs.readdirSync(DIR).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f))) {
+    const f = JSON.parse(fs.readFileSync(path.join(DIR, file), "utf8")) as { net?: Record<string, { body?: { elements?: OsmEl[] } }> };
+    for (const v of Object.values(f.net ?? {})) {
+      for (const e of v?.body?.elements ?? []) {
+        if (e.type === "node" && e.lat != null && e.lon != null) osmNodes.set(e.id, [e.lat, e.lon]);
+        else if (e.type === "way" && e.tags && (e.tags.highway || e.tags.building)) {
+          if (e.nodes?.length) osmWays.set(e.id, { nodes: e.nodes, tags: e.tags });
+          else if (e.geometry?.length && !osmWays.has(e.id)) {
+            const ids = e.geometry.map((g) => {
+              const id = fake--;
+              osmNodes.set(id, [g.lat, g.lon]);
+              return id;
+            });
+            osmWays.set(e.id, { nodes: ids, tags: e.tags });
+          }
+        }
+      }
+    }
+  }
+}
+function osmIn(url: string): { elements: OsmEl[] } | null {
+  const m = /bbox=([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)/.exec(url);
+  if (!m || !osmWays.size) return null;
+  const [w, so, e, n] = m.slice(1).map(Number);
+  const els: OsmEl[] = [];
+  const used = new Set<number>();
+  for (const [id, way] of osmWays) {
+    if (!way.nodes.some((nid) => { const p = osmNodes.get(nid); return p && p[0] >= so && p[0] <= n && p[1] >= w && p[1] <= e; })) continue;
+    els.push({ type: "way", id, nodes: way.nodes, tags: way.tags });
+    for (const nid of way.nodes) used.add(nid);
+  }
+  for (const nid of used) {
+    const p = osmNodes.get(nid);
+    if (p) els.push({ type: "node", id: nid, lat: p[0], lon: p[1] });
+  }
+  return { elements: els };
+}
+
 // (Each fixture starts with an empty browser: nothing kept from before.)
 let store: Record<string, string> = {};
 (globalThis as { localStorage: unknown }).localStorage = {

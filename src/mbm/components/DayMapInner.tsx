@@ -1342,7 +1342,7 @@ function Route({ path, dashed, lit, faded }: { path: Spot[]; dashed: boolean; li
     if (!map || !maps) return;
     const color = lit ? paint.lit : paint.route;
     const opacity = lit ? 1 : faded ? 0.3 : 0.85;
-    const weight = lit ? 7 : 4;
+    const weight = lit ? 8 : 5.5;
     const line = new maps.Polyline({
       path,
       map,

@@ -1,5 +1,5 @@
 import { sidewalks, type Edge } from "./sidewalks";
-import { markBeside, ontoStreets, roadsOn, type RoadSpot } from "./roads";
+import { roadsOn } from "./roads";
 import type { Dot } from "./legs";
 import { decodePolyline, metres, type Spot } from "./trips";
 import { buildingsIn, contains } from "./buildings";
@@ -36,10 +36,8 @@ const COSTING: Record<"walk" | "bike" | "ride", { costing: string; costing_optio
 // sidewalk side weighs them, sidewalks.ts.)
 export type Ends = { from?: Spot; to?: Spot };
 export async function snapLeg(dots: Dot[], mode: "walk" | "bike" | "ride", unreached?: () => void, ends?: Ends): Promise<Spot[] | null> {
-  const r = await snapLegOnce(dots, mode, unreached, ends);
-  // (Simpler routes: a walk down the street's middle, sidewalks mapped on their own moved onto it.
-  // roads.ts.)
-  return r && mode === "walk" && roadsOn() ? ontoStreets(r as RoadSpot[]) : r;
+  // (Simpler routes: the whole line is put on the streets' middles afterwards, draw.ts / roads.ts.)
+  return snapLegOnce(dots, mode, unreached, ends);
 }
 async function snapLegOnce(dots: Dot[], mode: "walk" | "bike" | "ride", unreached?: () => void, ends?: Ends): Promise<Spot[] | null> {
   const raw = stillAsOne(dots.filter((s, i) => i === 0 || s.lat !== dots[i - 1].lat || s.lng !== dots[i - 1].lng));
@@ -306,7 +304,7 @@ async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride", strict = 
       if (kept === "none") return null;
       if (kept.startsWith("{")) {
         const k = JSON.parse(kept) as { s: string; e: Edge[] };
-        return roadsOn() ? markBeside(seamless(decodePolyline(k.s, 6), k.e), k.e) : sidewalks(seamless(decodePolyline(k.s, 6), k.e), k.e, shape, ends);
+        return roadsOn() ? seamless(decodePolyline(k.s, 6), k.e) : sidewalks(seamless(decodePolyline(k.s, 6), k.e), k.e, shape, ends);
       }
       return decodePolyline(kept, 6);
     }
@@ -337,7 +335,7 @@ async function matchOnce(shape: Dot[], mode: "walk" | "bike" | "ride", strict = 
       try {
         localStorage.setItem(id, JSON.stringify({ s: answer.shape, e: edges }));
       } catch {}
-      return roadsOn() ? markBeside(seamless(line, edges), edges) : sidewalks(seamless(line, edges), edges, shape, ends);
+      return roadsOn() ? seamless(line, edges) : sidewalks(seamless(line, edges), edges, shape, ends);
     }
     if (res.ok) {
       const answer = (await res.json().catch(() => ({}))) as { trip?: { legs?: { shape?: string }[] } };
