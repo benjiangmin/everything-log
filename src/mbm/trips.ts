@@ -1,5 +1,6 @@
 import { closestOnOutline, contains, nearOutline } from "./buildings";
 import type { RoutePoint, Visit } from "./data";
+import { roadsOn } from "./roads";
 import { splitLegs, standIns, waitSpot, type Dot } from "./legs";
 
 // The day as stops and the trips between them. Every trip starts at a stop and ends at the next
@@ -191,7 +192,11 @@ export function buildTrips(visits: Visit[], points: RoutePoint[]): Trip[] {
       const last = lastRun[lastRun.length - 1];
       const joinsFrom = from && !missed({ ...spot(from), t: start }, first); // the dots pick up right after leaving
       const joinsTo = to && !missed(last, { ...spot(to), t: hi }); // …and run right up to the next stop
-      if (from && !joinsFrom) pieces.push({ path: [spot(from), spot(first)], missing: true });
+      // (Simpler routes: a gap to or from a building is to its wall nearest your dots, not its pin:
+      // Dec 4 the walk home ended at Lake St by Theory, and the gap went round the block to its pin
+      // on the far side.)
+      const edgeOf = (v: Visit, d: Spot) => (roadsOn() ? wall(v, d) : null) ?? spot(v);
+      if (from && !joinsFrom) pieces.push({ path: [edgeOf(from, first), spot(first)], missing: true });
       runs.forEach((run, r) => {
         if (r > 0) {
           const prev = runs[r - 1];
@@ -227,7 +232,7 @@ export function buildTrips(visits: Visit[], points: RoutePoint[]): Trip[] {
         if (r === runs.length - 1 && joinsTo) path.push(yourDoor(to!, last) ?? wall(to!, last) ?? spot(to!));
         pieces.push({ path, missing: false, ends: { from: r === 0 && !!joinsFrom, to: r === runs.length - 1 && !!joinsTo }, dots: run });
       });
-      if (to && !joinsTo) pieces.push({ path: [spot(last), spot(to)], missing: true });
+      if (to && !joinsTo) pieces.push({ path: [spot(last), edgeOf(to, last)], missing: true });
       if (to && joinsTo) door.set(to.id, spot(last));
     }
 
