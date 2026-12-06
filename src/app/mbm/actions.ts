@@ -1757,6 +1757,24 @@ export async function setStopPlace(visitId: string, own: string | null, pick: Pl
   return { ok: true };
 }
 
+// "Wrong place": where you really were. Only the stop moves; the place it was wrongly at stays as
+// it is (140).
+export async function stopWasReally(visitId: string, own: string | null, pick: PlacePick | null): Promise<Result> {
+  if (!isUuid(visitId)) return fail("That stop is gone.");
+  const name = own === null ? null : String(own).replace(/\s+/g, " ").trim().slice(0, 80) || null;
+  if (!pick && !name) return fail("Search for where you were, or type a name.");
+  const real = pick?.kind === "real" ? realOf(pick) : null;
+  if (pick?.kind === "real" && !real) return fail("That place has no location.");
+  if (pick?.kind === "mine" && !isUuid(pick.id)) return fail("That place is gone.");
+  const client = await mbm();
+  await unlockDaysOf(client, visitId);
+  const { error } = await client.rpc("stop_was_really", { p_visit: visitId, p_own: name, p_place: pick?.kind === "mine" ? pick.id : null, p_real: real });
+  if (error) return fail(/stop_was_really/.test(error.message) ? "Run supabase/minute-by-minute/140_wrong_place.sql first." : error.message);
+  after(() => learnMisread(visitId));
+  refresh();
+  return { ok: true };
+}
+
 // An entry happened at a place found in the search.
 export async function setEntryPlacePick(blockId: string, pick: PlacePick): Promise<Result> {
   if (pick.kind === "mine") return setEntryPlace(blockId, pick.id);

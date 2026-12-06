@@ -6,7 +6,7 @@ import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMem
 import { APIProvider, InfoWindow, Map, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
-import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutline, moveStop, myPlaces, pastDrawings, rememberedRoute, removeStop, markBusStop, markBusStopAt, unmarkBusStop, nameBusStop, reportRoute, saveDrawing, savedDrawings, trustedRoutes, saveBlock, setPlaceOutline, setStopOutline, setStopPlace, trailCells, type PlaceLite, type PlacePick } from "@/app/mbm/actions";
+import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutline, moveStop, myPlaces, pastDrawings, rememberedRoute, removeStop, markBusStop, markBusStopAt, unmarkBusStop, nameBusStop, reportRoute, saveDrawing, savedDrawings, trustedRoutes, saveBlock, setPlaceOutline, setStopOutline, setStopPlace, stopWasReally, trailCells, type PlaceLite, type PlacePick } from "@/app/mbm/actions";
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
 import { useConfirm } from "@/components/ui/ConfirmDialog";
@@ -1702,6 +1702,9 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
   const [message, setMessage] = useState<string | null>(null);
   const [pending, run] = useTransition();
   const [more, setMore] = useState(false);
+  // (Wrong place: the stop was put at the wrong one of your places, or the wrong business. You say
+  // where you really were; the place it was at stays as it is, for its other visits.)
+  const [wrong, setWrong] = useState(false);
   useEffect(() => {
     if (legacy) return;
     let live = true;
@@ -1710,11 +1713,21 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
       live = false;
     };
   }, [legacy]);
-  const linked = real ? { name: real.label, address: real.detail } : (visit.placeReal ?? null);
-  const changed = own.trim() !== startOwn.trim() || !!real;
+  const linked = real ? { name: real.label, address: real.detail } : wrong ? null : (visit.placeReal ?? null);
+  const changed = wrong ? !!real || !!own.trim() : own.trim() !== startOwn.trim() || !!real;
   const save = () => {
     setMessage(null);
     run(async () => {
+      if (wrong) {
+        // (Where you really were: the place you picked, or one named what you typed. Never a
+        // rename of the place it was wrongly at.)
+        const far = real ? await pickIsNear({ visitId: visit.id }, real) : null;
+        if (far) return setMessage(far);
+        const res = await stopWasReally(visit.id, own.trim() ? own : null, real ?? null);
+        if (res.ok) onDone();
+        else setMessage(res.message);
+        return;
+      }
       const pick: PlacePick | null = real ?? (visit.placeId ? { kind: "mine", id: visit.placeId } : null);
       // (A newly picked place: only one next to where the phone had you.)
       const far = real ? await pickIsNear({ visitId: visit.id }, real) : null;
@@ -1735,6 +1748,43 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
       }}
       className="flex w-72 flex-col gap-2 p-1 pr-4 font-sans"
     >
+      {wrong ? (
+        <>
+          <p className="text-sm font-semibold text-[#2b1c14]">Not {visit.place ?? visit.auto_name ?? "there"}? Where were you?</p>
+          {real ? (
+            <div className="flex items-start gap-2 rounded-[10px] bg-[#f0e7db] px-2.5 py-2">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold text-[#2b1c14]">{real.label}</span>
+                {real.detail && <span className="block truncate text-xs text-[#86705f]">{real.detail}</span>}
+              </span>
+              <button type="button" onClick={() => setReal(null)} className="shrink-0 text-xs font-semibold text-[#3e281b] underline underline-offset-2">
+                Change
+              </button>
+            </div>
+          ) : (
+            <PlaceSearch
+              places={places.filter((p) => p.id !== visit.placeId)}
+              initial=""
+              near={{ lat: visit.lat, lng: visit.lng }}
+              autoFocus
+              quiet
+              placeholder="Search: Mochi Mochi, SGD…"
+              inputClassName="w-full rounded-[10px] border border-[#e2d5c4] bg-[#faf6f0] px-2.5 py-2 text-sm text-[#2b1c14] focus:border-[#2b1c14]"
+              onPick={(p) => setReal(p)}
+            />
+          )}
+          <p className={`${label} mt-1`}>Your name for it (optional)</p>
+          <input
+            value={own}
+            onChange={(e) => setOwn(e.target.value)}
+            placeholder={real ? `Else “${real.label}”` : "Or just type a name"}
+            maxLength={80}
+            className="rounded-[10px] border border-[#e2d5c4] bg-[#faf6f0] px-2.5 py-2 text-sm text-[#2b1c14] outline-none focus:border-[#2b1c14]"
+          />
+          <p className="text-xs text-[#86705f]">{visit.place ?? "The place it was at"} stays as it is for your other visits.</p>
+        </>
+      ) : (
+      <>
       <div className="flex items-center justify-between gap-2">
         <p className={label}>{legacy ? (!visit.place && visit.auto_name ? "Name found by your phone" : "Name") : "Your name for it"}</p>
         <span className="flex items-center">
@@ -1826,14 +1876,44 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
           )}
         </>
       )}
-      {/* Close, Move (wrong spot), Remove (not a real stop), Save: one row of icons. */}
+      </>
+      )}
+      {/* Close, Wrong place, Move (wrong spot), Remove (not a real stop), Save: one row of icons. */}
       <div className="mt-1 flex gap-1.5 border-t border-[#e2d5c4] pt-2">
-        <IconButton label="Close" onClick={onDone} className="text-[#86705f] hover:bg-[#f0e7db]">
+        <IconButton
+          label={wrong ? "Back" : "Close"}
+          onClick={
+            wrong
+              ? () => {
+                  setWrong(false);
+                  setReal(null);
+                  setOwn(startOwn);
+                }
+              : onDone
+          }
+          className="text-[#86705f] hover:bg-[#f0e7db]"
+        >
           <path d="M6 6l12 12M18 6L6 18" />
         </IconButton>
+        {/* (Put at the wrong place: say where you really were.) */}
+        {!legacy && !wrong && (visit.placeId || visit.placeReal || visit.auto_name) && (
+          <IconButton
+            label="Wrong place"
+            onClick={() => {
+              setWrong(true);
+              setReal(null);
+              setOwn("");
+              setMessage(null);
+            }}
+            className="text-[#3e281b] hover:bg-[#f0e7db]"
+          >
+            <path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z" />
+            <path d="M10 9l4 4M14 9l-4 4" />
+          </IconButton>
+        )}
         {/* (One of your places: its Google pin and building say where it is. Moving is for a stop
             with no place yet.) */}
-        {!visit.placeId && (
+        {!visit.placeId && !wrong && (
           <IconButton label="Move" onClick={onMove} className="text-[#3e281b] hover:bg-[#f0e7db]">
             <path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z" />
             <circle cx="12" cy="11" r="2.2" />
