@@ -610,9 +610,18 @@ export default function DayBar({
   const aimNote = aimed
     ? `Join the two ${nameOf(aimed[0].block)?.name ?? "entries"} into one, and move ${nameOf(aimed[1].block)?.name ?? "the one between"} below it`
     : null;
+  // (Kept while it fades out.)
+  const [lastNote, setLastNote] = useState<string | null>(null);
+  if (aimNote && aimNote !== lastNote) setLastNote(aimNote);
   const zoomTo = (
-    <span className="flex items-center gap-2">
-    {aimNote && <span className="max-w-[22rem] truncate text-xs text-ink">{aimNote}</span>}
+    <span className="relative flex items-center">
+    {/* (To the right of the icons, over whatever's there, so nothing moves.) */}
+    <span
+      aria-live="polite"
+      className={`pointer-events-none absolute left-full top-1/2 z-40 ml-2 max-w-[24rem] -translate-y-1/2 truncate whitespace-nowrap text-xs font-medium text-muted transition-opacity duration-200 ${aimNote ? "opacity-100" : "opacity-0"}`}
+    >
+      {aimNote ?? lastNote}
+    </span>
     <span role="group" aria-label="Zoom" className="flex items-center gap-0.5 rounded-full bg-surface p-0.5 text-muted">
       <button
         type="button"
@@ -926,7 +935,12 @@ export default function DayBar({
         <div className="absolute inset-[3px]">
         {/* Untracked: striped, full height. The rest of today (not happened yet): plain. */}
         {gaps.map((g) => {
-          const cls = "absolute inset-y-0 rounded-[9px] bg-[repeating-linear-gradient(135deg,var(--line)_0_6px,transparent_6px_12px)] bg-paper";
+          // (Pointing at a trip on the map that was untracked time: its stripes darken, like an entry
+          // staying lit; untracked time it isn't, dims with the rest.)
+          const gapLit = marks?.length ? marks.some((m) => m.start < g.end && m.end > g.start) : null;
+          const cls = `absolute inset-y-0 rounded-[9px] bg-paper transition-opacity ${
+            gapLit ? "z-[16] bg-[repeating-linear-gradient(135deg,var(--muted)_0_6px,transparent_6px_12px)] ring-1 ring-inset ring-muted/60" : "bg-[repeating-linear-gradient(135deg,var(--line)_0_6px,transparent_6px_12px)]"
+          } ${gapLit === false ? "opacity-40" : ""}`;
           const style = pill(g.start, g.end);
           return onSelectGap ? (
             <button
@@ -1003,9 +1017,13 @@ export default function DayBar({
             const mid = X((Math.max(m.start, from) + Math.min(m.end, to)) / 2);
             const y = height / 2;
             // (From inside each one, not far off: a long entry's arrow starts near its edge.)
-            const sx = Math.max(X((Math.max(b.start, from) + Math.min(b.end, to)) / 2), X(m.start) - 70);
-            const ex = Math.min(X((Math.max(af.start, from) + Math.min(af.end, to)) / 2), X(m.end) + 70);
-            const arc = (x0: number, x1: number) => `M${x0},${y + 8} Q${(x0 + x1) / 2},${y - height * 0.42} ${x1},${y - 4}`;
+            // Tails in the middle of each one either side (never more than 70 px out, and at least 16 px
+            // from where they meet, so a sliver still gets a proper arc); heads meet in the middle of
+            // the one going under. All at the bar's middle height, arcing up over it.
+            const sx = Math.min(mid - 16, Math.max(X((Math.max(b.start, from) + Math.min(b.end, to)) / 2), X(m.start) - 70));
+            const ex = Math.max(mid + 16, Math.min(X((Math.max(af.start, from) + Math.min(af.end, to)) / 2), X(m.end) + 70));
+            const lift = height * 0.55;
+            const arc = (x0: number, x1: number) => `M${x0},${y} C${x0},${y - lift} ${x1},${y - lift} ${x1},${y - 2}`;
             // (Black, or white on dark entries: by how light the one going under is.)
             const hex = (byId.get(m.block.activity_id ?? "")?.color ?? "#a98467").replace("#", "");
             const [r, g, bl] = [0, 2, 4].map((k) => parseInt(hex.slice(k, k + 2), 16) / 255);
@@ -1017,9 +1035,13 @@ export default function DayBar({
                     <path d="M1,1 L8,5 L1,9" fill="none" stroke={ink} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                   </marker>
                 </defs>
-                {/* (Onto its two edges, so a sliver's arrows meet right at it.) */}
-                {[arc(sx, Math.min(mid - 2, X(Math.max(m.start, from)) + 1)), arc(ex, Math.max(mid + 2, X(Math.min(m.end, to)) - 1))].map((d) => (
-                  <path key={d} d={d} fill="none" stroke={ink} strokeWidth="2" strokeLinecap="round" markerEnd="url(#tuck-head)" />
+                {[arc(sx, mid - 4), arc(ex, mid + 4)].map((d) => (
+                  <g key={d}>
+                    {/* (A soft edge under it, so it reads over any color.) */}
+                    <path d={d} fill="none" stroke={ink === "#000" ? "#fff" : "#000"} strokeOpacity="0.35" strokeWidth="4.5" strokeLinecap="round" />
+                    <path d={d} fill="none" stroke={ink} strokeWidth="2" strokeLinecap="round" markerEnd="url(#tuck-head)" />
+                    <circle cx={d.split(/[ ,MC]/).filter(Boolean).map(Number)[0]} cy={y} r="2.5" fill={ink} />
+                  </g>
                 ))}
               </svg>
             );
