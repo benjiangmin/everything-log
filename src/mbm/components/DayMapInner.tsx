@@ -1721,8 +1721,17 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
       if (wrong) {
         // (Where you really were: the place you picked, or one named what you typed. Never a
         // rename of the place it was wrongly at.)
+        // (You were there, you know: a pick a little off from where the phone had you is asked
+        // about, not refused. The phone's spot for this stop may be the wrong place's.)
         const far = real ? await pickIsNear({ visitId: visit.id }, real) : null;
-        if (far) return setMessage(far);
+        if (far) {
+          const ok = await confirm({
+            title: `Use ${real?.label ?? "it"} anyway?`,
+            body: "It's a little away from where your phone had you. If that's where you were, go ahead.",
+            confirmLabel: "Use it",
+          });
+          if (!ok) return;
+        }
         const res = await stopWasReally(visit.id, own.trim() ? own : null, real ?? null);
         if (res.ok) onDone();
         else setMessage(res.message);
@@ -1781,7 +1790,6 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
             maxLength={80}
             className="rounded-[10px] border border-[#e2d5c4] bg-[#faf6f0] px-2.5 py-2 text-sm text-[#2b1c14] outline-none focus:border-[#2b1c14]"
           />
-          <p className="text-xs text-[#86705f]">{visit.place ?? "The place it was at"} stays as it is for your other visits.</p>
         </>
       ) : (
       <>
@@ -1908,7 +1916,8 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
             className="text-[#3e281b] hover:bg-[#f0e7db]"
           >
             <path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z" />
-            <path d="M10 9l4 4M14 9l-4 4" />
+            <circle cx="12" cy="11" r="2.2" />
+            <path d="M4 3l16 18M20 3L4 21" />
           </IconButton>
         )}
         {/* (One of your places: its Google pin and building say where it is. Moving is for a stop
