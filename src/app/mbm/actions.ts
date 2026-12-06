@@ -1346,13 +1346,14 @@ export async function buildingsNearPlace(lat: number, lng: number): Promise<{ sh
 // ---------- Finished days keep their routes (034_locked_days.sql) ----------
 
 // Save a finished day's drawn routes, so it's never worked out again (the first save stays).
-export async function lockDay(dayKey: string, trips: LockedTrip[]): Promise<Result> {
+export async function lockDay(dayKey: string, trips: LockedTrip[], version = "routes-v1"): Promise<Result> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey) || !Array.isArray(trips)) return fail("Bad day.");
   const { end } = dayRange(dayKey, mbmTz());
   if (end.getTime() > Date.now() - 3 * 3600_000) return fail("That day isn't over yet.");
   const { error } = await (await mbm())
     .from("day_locks")
-    .upsert({ day: dayKey, trips: trips.slice(0, 300), version: "routes-v1" }, { onConflict: "user_id,day", ignoreDuplicates: true });
+    // (Replacing one saved the old way: data.ts only uses a day's routes drawn the way they're drawn now.)
+    .upsert({ day: dayKey, trips: trips.slice(0, 300), version: String(version).slice(0, 24) }, { onConflict: "user_id,day" });
   if (error) return fail(/day_locks/.test(error.message) ? "Run supabase/minute-by-minute/034_locked_days.sql first." : error.message);
   return { ok: true };
 }

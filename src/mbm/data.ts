@@ -1,6 +1,7 @@
 import type { NamedPlace } from "./arrival";
 import "server-only";
 import type { Outline } from "./buildings";
+import { PATH_ENGINE } from "./engine";
 import { mbm } from "./supabase";
 import { DEFAULT_TZ, dayRange } from "./time";
 
@@ -87,11 +88,15 @@ export async function getDay(dayKey: string, opts: { points?: boolean } = {}): P
   const client = await mbm();
   // A finished day whose routes are saved stays as it was (034_locked_days.sql).
   const finished = end.getTime() < Date.now() - 3 * 3600_000;
-  const lockRow = finished ? await client.from("day_locks").select("trips").eq("day", dayKey).maybeSingle() : null;
-  const locked = (lockRow?.data as { trips?: LockedTrip[] } | null)?.trips ?? null;
+  const lockRow = finished ? await client.from("day_locks").select("trips, version").eq("day", dayKey).maybeSingle() : null;
+  const lock = lockRow?.data as { trips?: LockedTrip[]; version?: string } | null;
+  // (Its routes, only when they were drawn the way routes are drawn now: else they're drawn again,
+  // and saved again. Dec 6: every finished day kept its sidewalk lines after the simpler routes.
+  // The day itself (its stops, Commutes) stays as it was either way.)
+  const locked = lock?.trips && lock.version === PATH_ENGINE.slice(0, 24) ? lock.trips : null;
   // Otherwise: rebuild the day from the dots first (stops, Commutes: see 014_rebuild_day.sql), so
   // it's right every time you look. Falls back to the older repair if 014 isn't run yet.
-  if (!locked) {
+  if (!lock?.trips) {
     const rebuilt = await client.rpc("rebuild_day", { p_from: start.toISOString(), p_to: end.toISOString() });
     if (rebuilt.error) await client.rpc("repair_day", { p_from: start.toISOString(), p_to: end.toISOString() });
   }

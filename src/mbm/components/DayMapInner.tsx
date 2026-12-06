@@ -263,7 +263,7 @@ function DayMapAll({
         pieces: x.pieces.map((p) => ({ path: p.path.map((s) => ({ lat: Math.round(s.lat * 1e6) / 1e6, lng: Math.round(s.lng * 1e6) / 1e6 })), missing: p.missing })),
         waits: x.waits ?? [],
       });
-      lockDay(dayKey, filled.trips.map(strip)).catch(() => undefined);
+      lockDay(dayKey, filled.trips.map(strip), PATH_ENGINE.slice(0, 24)).catch(() => undefined);
     }, 4000);
     return () => clearTimeout(t);
   }, [lockedNow, finished, dayKey, filled.settled, filled.trips]);
