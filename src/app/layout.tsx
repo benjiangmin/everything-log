@@ -1,3 +1,4 @@
+import BusyButtons from "@/components/BusyButtons";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import "@fontsource-variable/bricolage-grotesque";
@@ -23,6 +24,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className="min-h-full">
+        {/* The button you pressed spins while its save is on its way. */}
+        <BusyButtons />
         <ConfirmProvider>
           {/* The navigation bar on the left of every page (not the login page). */}
           <Suspense fallback={null}>

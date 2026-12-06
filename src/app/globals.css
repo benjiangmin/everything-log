@@ -544,3 +544,39 @@ html[data-app="mbm"] [data-side-nav] { display: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .lift-in { animation: none; }
 }
+
+/* The button you pressed, while what it set off is on its way (BusyButtons): a spinner in the
+   button's own color, the button keeping its size. */
+.is-busy {
+  position: relative;
+  color: transparent !important;
+  pointer-events: none;
+}
+.is-busy > * {
+  visibility: hidden;
+}
+.is-busy::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 1em;
+  height: 1em;
+  min-width: 14px;
+  min-height: 14px;
+  border-radius: 9999px;
+  border: 2px solid var(--busy-color, currentColor);
+  border-right-color: transparent;
+  opacity: 0.9;
+  animation: busy-spin 0.7s linear infinite;
+}
+@keyframes busy-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .is-busy::after {
+    animation-duration: 2s;
+  }
+}
