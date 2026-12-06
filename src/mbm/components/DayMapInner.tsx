@@ -1913,11 +1913,11 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
               setOwn("");
               setMessage(null);
             }}
-            className="text-[#3e281b] hover:bg-[#f0e7db]"
+            className="text-[#86705f] hover:bg-[#f0e7db]"
           >
             <path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z" />
             <circle cx="12" cy="11" r="2.2" />
-            <path d="M4 3l16 18M20 3L4 21" />
+            <path d="M4 3l16 18" />
           </IconButton>
         )}
         {/* (One of your places: its Google pin and building say where it is. Moving is for a stop
