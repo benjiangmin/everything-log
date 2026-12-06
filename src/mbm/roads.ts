@@ -30,8 +30,11 @@ export function roadsOn(): boolean {
   }
 }
 
-// The kinds of path that are really just the street's edge: moved onto the street.
-const BESIDE = new Set(["sidewalk", "pedestrian_crossing", "crossing"]);
+// The kinds of path that can be just the street's edge: moved onto the street when there's one
+// running alongside (ontoStreets). The route server calls a sidewalk drawn as its own line a
+// "footway", the same as a path across a quad; the quad path has no street running beside it, so
+// it stays. (Dec 5: the walk to Chapter went down a line of its own along Lake St's west side.)
+const BESIDE = new Set(["sidewalk", "footway", "pedestrian_crossing", "crossing"]);
 
 export type RoadSpot = Spot & { beside?: boolean };
 
