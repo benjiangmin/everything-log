@@ -1,6 +1,7 @@
 import type { NamedPlace } from "./arrival";
 import "server-only";
 import type { Outline } from "./buildings";
+import { learnDoors, type Passage } from "./doors";
 import { PATH_ENGINE } from "./engine";
 import { mbm } from "./supabase";
 import { DEFAULT_TZ, dayRange } from "./time";
@@ -35,6 +36,7 @@ export type Visit = {
   placeOwn?: string | null; // (047) your name for its place
   placeReal?: { name: string; address: string | null } | null; // (047) the actual place it's linked to
   placeDoor?: { lat: number; lng: number }; // (134) the door you use at its place: routes go in and out by it
+  doors?: { lat: number; lng: number; n: number }[]; // (141) the doors you use there, learned from your dots: doors.ts
 };
 // Using your phone (018_phone_use.sql): unlocked → locked ('phone'), or one app open ('app').
 export type PhoneUse = { id: string; kind: "phone" | "app"; app: string | null; started_at: string; ended_at: string | null };
@@ -191,6 +193,26 @@ export async function getDay(dayKey: string, opts: { points?: boolean } = {}): P
     if (!doorRows.error)
       for (const r of (doorRows.data ?? []) as { id: string; door_lat: number; door_lng: number }[])
         for (const v of visits) if (v.placeId === r.id) v.placeDoor = { lat: r.door_lat, lng: r.door_lng };
+    // (141) The doors you use, learned from your dots round your past comings and goings there.
+    const dd = await client.rpc("door_dots", { p_places: placeIds });
+    if (!dd.error) {
+      const rows = (dd.data ?? []) as { place_id: string; visit_id: string; kind: "in" | "out"; at: string; lat: number; lng: number; acc: number | null }[];
+      const byPlace = new Map<string, Map<string, Passage>>();
+      for (const r of rows) {
+        const m = byPlace.get(r.place_id) ?? new Map<string, Passage>();
+        const k = `${r.visit_id}:${r.kind}`;
+        const p = m.get(k) ?? { kind: r.kind, dots: [] };
+        p.dots.push({ at: r.at, lat: r.lat, lng: r.lng, acc: r.acc });
+        m.set(k, p);
+        byPlace.set(r.place_id, m);
+      }
+      for (const [id, m] of byPlace) {
+        const o = visits.find((v) => v.placeId === id)?.outline;
+        if (!o) continue;
+        const doors = learnDoors(o, [...m.values()].map((p) => ({ ...p, dots: p.dots.sort((a, b) => a.at.localeCompare(b.at)) })));
+        if (doors.length) for (const v of visits) if (v.placeId === id) v.doors = doors;
+      }
+    }
   }
   const points: RoutePoint[] = pointRows;
   const phone: PhoneUse[] = phoneRows.error ? [] : (phoneRows.data as PhoneUse[]); // (018 not run yet: none)

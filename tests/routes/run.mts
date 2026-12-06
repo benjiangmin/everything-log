@@ -143,7 +143,8 @@ async function drawDay(f: Fixture): Promise<Drawn> {
   forgetBetween();
   seedBetween(f.between ?? []);
   const out: Drawn = {};
-  for (const t of await drawDayFresh({ visits: f.visits, points: f.points, blocks: f.blocks, cells: f.cells, now: f.capturedAt }))
+  const withDoors = (f.visits as (Fixture["visits"][number] & { placeId?: string })[]).map((v) => (v.placeId && doorsOf.get(v.placeId)?.length ? { ...v, doors: doorsOf.get(v.placeId) } : v));
+  for (const t of await drawDayFresh({ visits: withDoors, points: f.points, blocks: f.blocks, cells: f.cells, now: f.capturedAt }))
     out[t.key] = {
       start: new Date(t.start).toISOString(),
       end: new Date(t.end).toISOString(),
@@ -191,6 +192,35 @@ const checks: Check[] = fs.existsSync(path.join(DIR, "checks.json")) ? JSON.pars
 fs.mkdirSync(path.join(DIR, "_baseline"), { recursive: true });
 let changed = 0, failed = 0, trips = 0; // prettier-ignore
 const qualityTotals: Record<string, number> = {};
+// The doors you use (141): learned from every saved day's dots round your comings and goings,
+// as the website does from all of yours (door_dots, doors.ts).
+const { learnDoors } = await import("@/mbm/doors");
+const doorsOf = (() => {
+  type P = { at: string; lat: number; lng: number; acc: number | null; t: number };
+  const pts: P[] = [];
+  const vs = new Map<string, { placeId: string; outline: [number, number][]; arrived_at: string; departed_at: string | null }>();
+  for (const file of files) {
+    const j = JSON.parse(fs.readFileSync(path.join(DIR, file), "utf8")) as Fixture;
+    for (const p of j.points) pts.push({ at: p.at, lat: p.lat, lng: p.lng, acc: p.accuracy_m ?? null, t: +new Date(p.at) });
+    for (const v of j.visits as (Fixture["visits"][number] & { placeId?: string })[]) if (v.placeId && v.outline) vs.set(v.id, { placeId: v.placeId, outline: v.outline as [number, number][], arrived_at: v.arrived_at, departed_at: v.departed_at });
+  }
+  pts.sort((a, b) => a.t - b.t);
+  const out = new Map<string, { lat: number; lng: number; n: number }[]>();
+  const by = new Map<string, { outline: [number, number][]; ps: { kind: "in" | "out"; dots: P[] }[] }>();
+  for (const v of vs.values()) {
+    const e = by.get(v.placeId) ?? { outline: v.outline, ps: [] };
+    const a = +new Date(v.arrived_at);
+    e.ps.push({ kind: "in", dots: pts.filter((p) => p.t >= a - 6 * 60e3 && p.t <= a + 4 * 60e3 && (p.acc == null || p.acc <= 30)) });
+    if (v.departed_at) {
+      const d = +new Date(v.departed_at);
+      e.ps.push({ kind: "out", dots: pts.filter((p) => p.t >= d - 4 * 60e3 && p.t <= d + 6 * 60e3 && (p.acc == null || p.acc <= 30)) });
+    }
+    by.set(v.placeId, e);
+  }
+  for (const [id, e] of by) out.set(id, learnDoors(e.outline, e.ps));
+  return out;
+})();
+
 for (const file of files.sort()) {
   const day = file.slice(0, 10);
   if (only.length && !only.includes(day)) continue;

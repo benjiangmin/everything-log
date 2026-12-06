@@ -556,7 +556,7 @@ function inside(o: [number, number][], p: Spot): boolean {
 // The line, ending at the stop: where it comes by the building, at the point nearest the
 // building's middle, then straight to the wall (or the pin, with no building). "Comes by": the
 // line's last stretch that's about as near the building as it gets (within 8 m of its nearest).
-type Stop = { lat: number; lng: number; outline?: [number, number][] | null };
+type Stop = { lat: number; lng: number; outline?: [number, number][] | null; placeDoor?: Spot; doors?: { lat: number; lng: number; n: number }[] };
 function intoStop(path: Spot[], stop: Stop, by?: Spot[]): Spot[] {
   const c = cutIn(path, stop, by);
   return [...path.slice(0, c.keep), ...c.tail];
@@ -593,6 +593,34 @@ function cutIn(path: Spot[], stop: Stop, by?: Spot[]): { keep: number; tail: Spo
   // drew lines where you never were: QQ's from Campus Dr, Morgridge through its annex.)
   // (Your dots walking on beside the building to where you went in (by, trips.ts: QQ's, along
   // University Ave to its door): on along the line's way to level with the last of them, then in.)
+  // (The doors you use here, learned from your comings and goings (doors.ts), or the one you set
+  // (134): in by the one your way passes closest, from that point of it. Only the doors you use
+  // most, a quarter as often as the top one or more. And only when that's clear of other
+  // buildings and near your way (60 m).)
+  const clear = (q: Spot[]) => q.every((x, k) => k === 0 || !throughOthers(q[k - 1], x, middle, o));
+  const used = stop.placeDoor ? [{ ...stop.placeDoor, n: Infinity }] : (stop.doors ?? []);
+  if (o && used.length) {
+    const top = Math.max(...used.map((d) => d.n));
+    let from = end, back = 0;
+    while (from > 0 && back < 150) {
+      back += metres(out[from - 1].p, out[from].p);
+      from--;
+    }
+    let best: { k: number; d: Spot; m: number } | null = null;
+    for (const d of used.filter((x) => x.n * 4 >= top))
+      for (let k = from; k <= end; k++) {
+        const m = metres(out[k].p, d);
+        if (!best || m < best.m) best = { k, d: { lat: d.lat, lng: d.lng }, m };
+      }
+    // (Further, when it's on from where your way ends: the line stopped short, at the end of the
+    // street it came down, and the door's on past it. SAC, Nov 23: down East Campus Mall to its
+    // west door.)
+    if (best && (best.m <= 60 || (best.k === end && best.m <= 120))) {
+      const at = out[best.k];
+      const tail = [at.p, best.d, middle];
+      if (clear(tail)) return { keep: at.seg, tail };
+    }
+  }
   const door = by?.length ? by[by.length - 1] : null;
   let way = { keep: pick.seg, tail: [pick.p, middle] };
   if (o && door) {
@@ -610,7 +638,6 @@ function cutIn(path: Spot[], stop: Stop, by?: Spot[]): { keep: number; tail: Spo
   // (Straight in would go through another building (Theory's neighbours, Dec 5: the line came along
   // University Ave, and in from there cut through the apartments between): round the corner to the
   // street that runs by the stop's building, and in from that street, level with the pin.)
-  const clear = (pts: Spot[]) => pts.every((q, k) => k === 0 || !throughOthers(pts[k - 1], q, middle, o));
   if (o && !clear(way.tail)) {
     const { segs } = knownMap();
     const kx = kLng(pick.p.lat);
