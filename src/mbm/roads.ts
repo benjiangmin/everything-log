@@ -53,7 +53,9 @@ export async function ontoStreets(line: Spot[]): Promise<Spot[]> {
 
 // The same, and which points of it are on a street (street[i]).
 // (unknown: some of the map couldn't be had just now, so this isn't the line to keep.)
-export async function ontoStreetsMarked(line: Spot[]): Promise<{ path: Spot[]; street: boolean[]; unknown?: boolean }> {
+// (noise: how far off the phone was here, in metres (its dots' usual accuracy): off the streets the
+// line follows your dots, and wiggles smaller than half that are the GPS, not you: smoothed out.)
+export async function ontoStreetsMarked(line: Spot[], noise = 0): Promise<{ path: Spot[]; street: boolean[]; unknown?: boolean }> {
   let unknown = false;
   const as = (path: Spot[], on: boolean) => ({ path, street: path.map(() => on), unknown });
   if (line.length < 2) return as(line, false);
@@ -210,6 +212,17 @@ export async function ontoStreetsMarked(line: Spot[]): Promise<{ path: Spot[]; s
     A.pts = [...A.pts.slice(0, nearest(A.pts, c) + 1), c];
     B.pts = [c, ...B.pts.slice(nearest(B.pts, c))];
   }
+  const cross = (a: XY, b: XY, c: XY, d: XY) => {
+    const o = (p: XY, q: XY, r: XY) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+  };
+  const throughBuilding = (a: XY, b: XY) =>
+    blds.some(
+      (B) =>
+        Math.max(a.x, b.x) >= B.x0 && Math.min(a.x, b.x) <= B.x1 && Math.max(a.y, b.y) >= B.y0 && Math.min(a.y, b.y) <= B.y1 &&
+        B.pts.some((q, k) => k > 0 && cross(a, b, B.pts[k - 1], q)),
+    );
+  for (const r of runs) if (r.road === null && noise > 1.6) r.pts = simplify(r.pts, noise / 2, throughBuilding);
   const out: (XY & { st: boolean })[] = runs.flatMap((r) => r.pts.map((p) => ({ ...p, st: r.road !== null })));
   const kept = tidy(simplify(out, 0.8).map((p) => ({ ...back(p), st: p.st })));
   return { path: kept.map(({ lat, lng }) => ({ lat, lng })), street: kept.map((p) => p.st), unknown };
@@ -249,7 +262,7 @@ function meet(g: { a: XY; b: XY }, h: { a: XY; b: XY }): XY | null {
 }
 
 // Fewer points, the same shape (within tol metres).
-function simplify<T extends XY>(p: T[], tol: number): T[] {
+function simplify<T extends XY>(p: T[], tol: number, blocked?: (a: XY, b: XY) => boolean): T[] {
   if (p.length < 3) return p;
   const keep = new Array(p.length).fill(false);
   keep[0] = keep[p.length - 1] = true;
@@ -264,6 +277,17 @@ function simplify<T extends XY>(p: T[], tol: number): T[] {
       if (d > fd) {
         fd = d;
         far = k;
+      }
+    }
+    // (Never straightened through a building: split there anyway.)
+    if (far < 0 && b - a > 1 && blocked?.(p[a], p[b])) {
+      let fd2 = -1;
+      for (let k = a + 1; k < b; k++) {
+        const d = len < 1e-6 ? Math.hypot(p[k].x - p[a].x, p[k].y - p[a].y) : Math.abs((p[k].x - p[a].x) * vy - (p[k].y - p[a].y) * vx) / len;
+        if (d > fd2) {
+          fd2 = d;
+          far = k;
+        }
       }
     }
     if (far >= 0) {
