@@ -7,6 +7,7 @@ import { closestOnOutline, contains, entrancesOf, mapIn, nothingBetween, streets
 import { driftOn, driftRuns, indoorRuns } from "@/mbm/drift";
 import { offStreetEnds, ontoStreetsMarked, roadsOn } from "@/mbm/roads";
 import { alongTheMap, noRetraceSpots, seenFrom, type Seen } from "@/mbm/match";
+import { googleOn, googleTrip } from "@/mbm/groutes";
 import { alongside } from "@/mbm/alongside";
 import { fitsTrusted } from "@/mbm/routefit";
 import { buildTrips, decodePolyline, fitToEntries, metres, type Piece, type Spot, type Trip, yourDoor } from "@/mbm/trips";
@@ -908,6 +909,13 @@ async function drawPieceSimply(t: Trip, i: number): Promise<{ path: Spot[] | nul
   const pin = (s: Spot): Seen => ({ p: s, sd: 30, r: 80 });
   const fromStop = i === 0 && !!t.fromId;
   const toStop = i === t.pieces.length - 1 && !!t.toId;
+  // (Being tried, ?routes=google: a whole trip between two stops as Google's route your dots fit
+  // best, google.ts. Nothing fits: the map matcher, below.)
+  if (googleOn() && t.pieces.length === 1 && !p.missing && p.dots?.length && t.pins?.from && t.pins?.to) {
+    const g = await googleTrip(p.dots, t.pins.from, t.pins.to, byCar(t) ? "DRIVE" : "WALK").catch(() => null);
+    if (g?.later) later = true;
+    else if (g && g.path.length >= 2) return { path: g.path, guess: false, later };
+  }
   if (!p.missing && p.dots?.length) {
     // (On foot, standing still between (waiting to cross) included, as one walk: matched leg by leg,
     // each leg's ends hooked round the corner they met at, a clump; Nov 20 by Theory.)
