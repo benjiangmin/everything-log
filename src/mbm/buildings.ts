@@ -412,15 +412,19 @@ function mapQueue(ask: () => Promise<Response>): Promise<Response | null> {
 const CAR_ROADS = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "service", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"]);
 // (walks: named streets you can only walk or bike down, State St and East Campus Mall: a street for
 // drawing a walk down its middle, roads.ts, but not one a car crosses, drift.ts.)
-export async function mapIn(south: number, west: number, north: number, east: number): Promise<{ buildings: Outline[]; roads: [number, number][][]; roadNames: (string | null)[]; walks: [number, number][][]; walkNames: (string | null)[]; known: boolean }> {
+// (paths: footpaths, parking aisles and driveways, for a line off the streets to follow, roads.ts;
+// not sidewalks or crossings, which are their street. doors: the buildings' mapped entrances.)
+type MapIn = { buildings: Outline[]; roads: [number, number][][]; roadNames: (string | null)[]; walks: [number, number][][]; walkNames: (string | null)[]; paths: [number, number][][]; doors: [number, number][]; known: boolean };
+const NONE: MapIn = { buildings: [], roads: [], roadNames: [], walks: [], walkNames: [], paths: [], doors: [], known: false };
+export async function mapIn(south: number, west: number, north: number, east: number): Promise<MapIn> {
   const r = (x: number) => Math.round(x * 2000) / 2000; // (~50 m grid, so nearby asks share)
   const box = [r(west) - 0.0005, r(south) - 0.0005, r(east) + 0.0005, r(north) + 0.0005].map((x) => x.toFixed(4));
-  const key = `mbm-map:v5:${box.join(",")}`;
+  const key = `mbm-map:v6:${box.join(",")}`;
   try {
     const kept = localStorage.getItem(key);
     if (kept) {
-      const k = JSON.parse(kept) as { at: number; o: [number, number][][]; r: [number, number][][]; rn: (string | null)[]; w?: [number, number][][]; wn?: (string | null)[] };
-      if (Date.now() - k.at < 30 * 86400_000) return { buildings: k.o, roads: k.r, roadNames: k.rn ?? k.r.map(() => null), walks: k.w ?? [], walkNames: k.wn ?? (k.w ?? []).map(() => null), known: true };
+      const k = JSON.parse(kept) as { at: number; o: [number, number][][]; r: [number, number][][]; rn: (string | null)[]; w?: [number, number][][]; wn?: (string | null)[]; p?: [number, number][][]; d?: [number, number][] };
+      if (Date.now() - k.at < 30 * 86400_000) return { buildings: k.o, roads: k.r, roadNames: k.rn ?? k.r.map(() => null), walks: k.w ?? [], walkNames: k.wn ?? (k.w ?? []).map(() => null), paths: k.p ?? [], doors: k.d ?? [], known: true };
     }
   } catch {}
   try {
@@ -428,7 +432,7 @@ export async function mapIn(south: number, west: number, north: number, east: nu
     // trips asks for a few dozen areas at once, and the server turned most of them away, Dec 6,
     // leaving those walks off the streets' middles.)
     const res = await mapQueue(() => fetch(`https://api.openstreetmap.org/api/0.6/map.json?bbox=${box.join(",")}`, { signal: AbortSignal.timeout(15000), cache: "no-store" }));
-    if (!res?.ok) return { buildings: [], roads: [], roadNames: [], walks: [], walkNames: [], known: false };
+    if (!res?.ok) return NONE;
     type E = { type: string; id: number; lat?: number; lon?: number; nodes?: number[]; tags?: Record<string, string> };
     const els = ((await res.json()) as { elements?: E[] }).elements ?? [];
     const nodes = new Map<number, [number, number]>();
@@ -438,6 +442,11 @@ export async function mapIn(south: number, west: number, north: number, east: nu
     const roadNames: (string | null)[] = [];
     const walks: [number, number][][] = [];
     const walkNames: (string | null)[] = [];
+    const paths: [number, number][][] = [];
+    const doors: [number, number][] = [];
+    for (const e of els)
+      if (e.type === "node" && e.tags?.entrance && !["emergency", "no", "service"].includes(e.tags.entrance) && e.tags.access !== "private" && e.lat != null && e.lon != null)
+        doors.push([+e.lat.toFixed(6), +e.lon.toFixed(6)]);
     const line = (e: E) => (e.nodes ?? []).map((n) => nodes.get(n)).filter((p): p is [number, number] => !!p).map(([a, b]) => [+a.toFixed(6), +b.toFixed(6)] as [number, number]);
     for (const e of els) {
       if (e.type !== "way" || !e.nodes) continue;
@@ -458,13 +467,23 @@ export async function mapIn(south: number, west: number, north: number, east: nu
           walks.push(l);
           walkNames.push(e.tags.name ?? null);
         }
+      } else if (
+        e.tags?.highway &&
+        e.tags.area !== "yes" &&
+        e.tags.access !== "private" &&
+        (["footway", "path", "pedestrian", "steps", "cycleway", "corridor"].includes(e.tags.highway) || (e.tags.highway === "service" && ["parking_aisle", "driveway", "drive-through"].includes(e.tags.service ?? ""))) &&
+        !["sidewalk", "crossing"].includes(e.tags.footway ?? "") &&
+        !["sidewalk", "crossing"].includes(e.tags.path ?? "")
+      ) {
+        const l = line(e);
+        if (l.length >= 2) paths.push(l);
       }
     }
     try {
-      localStorage.setItem(key, JSON.stringify({ at: Date.now(), o: out, r: roads, rn: roadNames, w: walks, wn: walkNames }));
+      localStorage.setItem(key, JSON.stringify({ at: Date.now(), o: out, r: roads, rn: roadNames, w: walks, wn: walkNames, p: paths, d: doors }));
     } catch {}
-    return { buildings: out, roads, roadNames, walks, walkNames, known: true };
+    return { buildings: out, roads, roadNames, walks, walkNames, paths, doors, known: true };
   } catch {
-    return { buildings: [], roads: [], roadNames: [], walks: [], walkNames: [], known: false };
+    return NONE;
   }
 }

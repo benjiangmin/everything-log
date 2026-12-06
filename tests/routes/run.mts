@@ -22,6 +22,13 @@ const only = args.filter((a) => !a.startsWith("--"));
 
 type Net = Record<string, { status: number; body: unknown }>;
 let net: Net = {};
+const extraNet: Net = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(process.env.MBM_FIXTURES ?? "", "routes", "_extra.json"), "utf8"));
+  } catch {
+    return {};
+  }
+})();
 const wanted: Record<string, { url: string; method: string; body?: string }> = {};
 
 // Asking the network: the saved answer, or (none saved) a 503, noted as wanted. The website treats
@@ -48,6 +55,7 @@ export const netKey = (url: string, body?: string) => crypto.createHash("sha1").
 // an area's map that wasn't asked on the day (a newer way of drawing asks for different areas).
 type OsmEl = { type: string; id: number; lat?: number; lon?: number; nodes?: number[]; tags?: Record<string, string>; geometry?: { lat: number; lon: number }[] };
 const osmNodes = new Map<number, [number, number]>();
+const osmDoors = new Map<number, { lat: number; lon: number; tags: Record<string, string> }>();
 const osmWays = new Map<number, { nodes: number[]; tags: Record<string, string> }>();
 {
   let fake = -1;
@@ -55,7 +63,10 @@ const osmWays = new Map<number, { nodes: number[]; tags: Record<string, string> 
     const f = JSON.parse(fs.readFileSync(path.join(DIR, file), "utf8")) as { net?: Record<string, { body?: { elements?: OsmEl[] } }> };
     for (const v of Object.values(f.net ?? {})) {
       for (const e of v?.body?.elements ?? []) {
-        if (e.type === "node" && e.lat != null && e.lon != null) osmNodes.set(e.id, [e.lat, e.lon]);
+        if (e.type === "node" && e.lat != null && e.lon != null) {
+          osmNodes.set(e.id, [e.lat, e.lon]);
+          if (e.tags?.entrance) osmDoors.set(e.id, { lat: e.lat, lon: e.lon, tags: e.tags });
+        }
         else if (e.type === "way" && e.tags && (e.tags.highway || e.tags.building)) {
           if (e.nodes?.length) osmWays.set(e.id, { nodes: e.nodes, tags: e.tags });
           else if (e.geometry?.length && !osmWays.has(e.id)) {
@@ -84,8 +95,9 @@ function osmIn(url: string): { elements: OsmEl[] } | null {
   }
   for (const nid of used) {
     const p = osmNodes.get(nid);
-    if (p) els.push({ type: "node", id: nid, lat: p[0], lon: p[1] });
+    if (p) els.push({ type: "node", id: nid, lat: p[0], lon: p[1], ...(osmDoors.has(nid) ? { tags: osmDoors.get(nid)!.tags } : {}) });
   }
+  for (const [id, d] of osmDoors) if (!used.has(id) && d.lat >= so && d.lat <= n && d.lon >= w && d.lon <= e) els.push({ type: "node", id, lat: d.lat, lon: d.lon, tags: d.tags });
   return { elements: els };
 }
 
@@ -125,7 +137,8 @@ type Fixture = {
 type Drawn = Record<string, { start: string; end: string; pieces: { missing: boolean; path: [number, number][] }[] }>;
 
 async function drawDay(f: Fixture): Promise<Drawn> {
-  net = f.net ?? {};
+  // (Plus answers fetched afterwards for what a change asked that the day never did: _extra.json.)
+  net = { ...extraNet, ...(f.net ?? {}) };
   store = {};
   forgetBetween();
   seedBetween(f.between ?? []);
@@ -168,6 +181,12 @@ if (!files.length) {
   console.log(`No fixtures in ${DIR}.`);
   process.exit(0);
 }
+// What you said of each route when you looked at them all (Dec 6, judged.json): good ones must
+// stay as they were (within 15 m); "good" with a note of something off may change; wrong ones
+// should.
+type Judged = { day: string; key: string; v: "good" | "bad"; note: string; path: [number, number][] };
+const judged: Record<string, Judged> = fs.existsSync(path.join(DIR, "judged.json")) ? JSON.parse(fs.readFileSync(path.join(DIR, "judged.json"), "utf8")) : {};
+const judgedTotals = { kept: 0, moved: 0, wrongChanged: 0, wrongSame: 0 };
 const checks: Check[] = fs.existsSync(path.join(DIR, "checks.json")) ? JSON.parse(fs.readFileSync(path.join(DIR, "checks.json"), "utf8")) : [];
 fs.mkdirSync(path.join(DIR, "_baseline"), { recursive: true });
 let changed = 0, failed = 0, trips = 0; // prettier-ignore
@@ -238,6 +257,27 @@ for (const file of files.sort()) {
     for (const [kind, n] of Object.entries(q.counts)) qualityTotals[kind] = (qualityTotals[kind] ?? 0) + n;
     if (q.notes.length) lines.push(`  look (${clockOf(t.start, f.tz)}): ${q.notes.join("; ")}`);
   }
+  // What you said when you looked at them.
+  for (const j of Object.values(judged)) {
+    if (j.day !== day) continue;
+    const t = drawn[j.key];
+    if (!t) continue;
+    const now = whole(t);
+    const apart = Math.max(...now.map((p) => fromLine(p, j.path)), ...j.path.map((p) => fromLine(p, now)));
+    const strict = j.v === "good" && !/but|not |cut|wrong|isn|missing|divot|doesn/i.test(j.note);
+    if (j.v === "good") {
+      if (apart <= 15) judgedTotals.kept++;
+      else {
+        judgedTotals.moved++;
+        lines.push(`  ${strict ? "MOVED (you said good)" : "changed (you said good, with a note)"} (${clockOf(t.start, f.tz)}): ${Math.round(apart)} m from how it was${j.note ? ` — "${j.note.slice(0, 90)}"` : ""}`);
+        if (strict) failed++;
+      }
+    } else {
+      if (apart > 15) judgedTotals.wrongChanged++;
+      else judgedTotals.wrongSame++;
+      lines.push(`  you said wrong (${clockOf(t.start, f.tz)}): ${apart > 15 ? `changed, ${Math.round(apart)} m` : "still the same"} — "${j.note.slice(0, 90)}"`);
+    }
+  }
   // What you said really happened.
   for (const c of checks.filter((x) => x.day === day)) {
     const t = Object.values(drawn).find((x) => +new Date(x.start) <= +new Date(c.at) && +new Date(x.end) >= +new Date(c.at));
@@ -253,7 +293,8 @@ for (const file of files.sort()) {
   if (accept) fs.writeFileSync(basePath, JSON.stringify(drawn));
 }
 fs.writeFileSync(path.join(DIR, "_wanted.json"), JSON.stringify(wanted));
-console.log(`\nTo look at: ${Object.entries(qualityTotals).map(([k, n]) => `${n} ${k}`).join(", ") || "nothing"}`);
+console.log(`\nYour look (Dec 6): ${judgedTotals.kept} good ones kept, ${judgedTotals.moved} good ones moved; of the wrong ones ${judgedTotals.wrongChanged} changed, ${judgedTotals.wrongSame} still the same`);
+console.log(`To look at: ${Object.entries(qualityTotals).map(([k, n]) => `${n} ${k}`).join(", ") || "nothing"}`);
 console.log(`${trips} trips: ${changed} moved, ${failed} checks failed${Object.keys(wanted).length ? `, ${Object.keys(wanted).length} answers missing (see _wanted.json)` : ""}${accept ? " (accepted as the baseline)" : ""}`);
 process.exit(failed ? 1 : 0);
 

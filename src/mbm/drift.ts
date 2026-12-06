@@ -65,7 +65,14 @@ export function driftRuns(seq: DriftDot[], ways: [number, number][][], names?: (
       const t0 = seq[i - 1].t ?? seq[i].t;
       const t1 = seq[j + 1].t ?? seq[j].t;
       const quick = t0 == null || t1 == null || t1 - t0 <= 180_000;
-      if (back && far >= 20 && quick) runs.push([i, j]);
+      // (Unless over there your dots go steadily out and steadily back, five or more: you, going
+      // over and back. GPS bouncing jumps about. Dec 3: down N Mills St into the parking lot by
+      // Dayton and back up, dropped as bounce.)
+      const ds = at.slice(i, j + 1).map((s) => s?.dist ?? 0);
+      let turns = 0;
+      for (let k = 2; k < ds.length; k++) if ((ds[k] - ds[k - 1]) * (ds[k - 1] - ds[k - 2]) < 0 && Math.abs(ds[k] - ds[k - 1]) > 3) turns++;
+      const steady = ds.length >= 5 && turns <= 1;
+      if (back && far >= 20 && quick && !steady) runs.push([i, j]);
       i = j;
     }
   }

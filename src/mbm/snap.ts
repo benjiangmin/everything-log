@@ -206,7 +206,10 @@ function judge(raw: Dot[], matchedIn: Spot[], length: number, off?: boolean[]): 
   if (k > 0 && k < raw.length) {
     const run = raw.slice(k - 1);
     const far = Math.max(...run.map((d) => metres(d, matched[matched.length - 1])));
-    if (far >= 15 && run.every((d) => accOf(d) <= 20)) for (let i = k; i < raw.length; i++) near[i] = false;
+    // (Sure of themselves: most of them within 20 m, one or two a little less sure don't undo it.
+    // Dec 3, down N Mills St into the parking lot: one dot at ±25 m, and the walk there was cut.)
+    const accs = run.map(accOf).sort((x, y) => x - y);
+    if (far >= 15 && accs[Math.floor(accs.length / 2)] <= 20 && accs[accs.length - 1] <= 40) for (let i = k; i < raw.length; i++) near[i] = false;
   }
   if (near.filter(Boolean).length < raw.length * 0.4) return null; // mostly somewhere else
   return blend(raw, matched, near, off);
@@ -424,6 +427,27 @@ export function encodePolyline(path: Spot[], precision: number) {
 // and where they rejoin it. Dots drifting off and back (common near buildings) stay on the match.
 function blend(raw: Dot[], matched: Spot[], near: boolean[], off?: boolean[]): Spot[] {
   const ok = near.map((n, i) => !off?.[i] && (n || (i > 0 && i < near.length - 1 && near[i - 1] && near[i + 1])));
+  // (A lobe: your dots going steadily off the match and steadily back, 4+ dots over 20 s+.
+  // GPS wandering zig-zags; a lobe (20 m+ out) is you, even within what the phone said it was sure of.
+  // Dec 3: down into the parking lot by Mills and Dayton and back.)
+  {
+    const d = raw.map((q) => project(q, matched).dist);
+    for (let i = 0; i < raw.length; ) {
+      if (d[i] < 15) {
+        i++;
+        continue;
+      }
+      let j = i;
+      while (j + 1 < raw.length && d[j + 1] >= 15) j++;
+      const top = d.slice(i, j + 1).reduce((b, v, k) => (v > d[b] ? i + k : b), i);
+      let steps = 0;
+      for (let k = i + 1; k <= j; k++) steps += metres(raw[k - 1], raw[k]);
+      let turns = 0;
+      for (let k = i + 1; k <= j; k++) if ((d[k] - d[k - 1]) * (k <= top ? 1 : -1) < -3) turns++;
+      if (j - i + 1 >= 4 && raw[j].t - raw[i].t >= 20_000 && d[top] >= 20 && turns <= 1 && steps <= 4 * d[top]) for (let k = i; k <= j; k++) ok[k] = false;
+      i = j + 1;
+    }
+  }
   const W = dotWorth(raw);
   for (let i = 0; i < raw.length; i++) {
     if (ok[i]) continue;
@@ -443,7 +467,13 @@ function blend(raw: Dot[], matched: Spot[], near: boolean[], off?: boolean[]): S
       const run = raw.slice(i, j + 1);
       const sure = [...run.map(accOf)].sort((x, y) => x - y)[Math.floor(run.length / 2)] <= 15;
       const shortcut = worthOf(W.slice(i, j + 1)) >= 2.75 && run[run.length - 1].t - run[0].t >= 25_000 && sure && matchLen > dotLen * 1.3 + 25;
-      if (!shortcut && !off?.slice(i, j + 1).some(Boolean)) for (let k = i; k <= j; k++) ok[k] = true;
+      // (Or a way off it and back you clearly took: several dots, over 20 s+, going off it further
+      // than twice how unsure they are. Dec 3: down into the parking lot by Mills and Dayton and
+      // back, left out as GPS wandering.)
+      const far = Math.max(...run.map((d) => project(d, matched).dist));
+      const unsure = [...run.map(accOf)].sort((x, y) => x - y)[Math.floor(run.length / 2)];
+      const detour = run.length >= 3 && run[run.length - 1].t - run[0].t >= 20_000 && far >= Math.max(25, 2 * unsure);
+      if (!shortcut && !detour && !off?.slice(i, j + 1).some(Boolean)) for (let k = i; k <= j; k++) ok[k] = true;
     }
     i = j;
   }

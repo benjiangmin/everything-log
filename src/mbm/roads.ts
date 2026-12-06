@@ -81,6 +81,7 @@ export async function ontoStreetsMarked(line: Spot[], noise = 0): Promise<{ path
   // through the same part of town asks for the same ones and they're kept for next time.
   // (A street is one street by its name, however many pieces the map has it in.)
   const segs: { a: XY; b: XY; road: string }[] = [];
+  const psegs: { a: XY; b: XY }[] = [];
   const seen = new Set<string>();
   let roadId = 0;
   // (Buildings: a street's middle that's inside one (a lane under a museum, a loading dock) isn't
@@ -112,6 +113,13 @@ export async function ontoStreetsMarked(line: Spot[], noise = 0): Promise<{ path
         seen.add(key);
         const id = name ? `name:${name}` : `way:${roadId++}`;
         for (let k = 1; k < r.length; k++) segs.push({ a: xy(r[k - 1][0], r[k - 1][1]), b: xy(r[k][0], r[k][1]), road: id });
+      }
+    if (map?.known)
+      for (const r of map.paths) {
+        const key = "p" + r.map(([a, b]) => `${a},${b}`).join(";");
+        if (seen.has(key)) continue;
+        seen.add(key);
+        for (let k = 1; k < r.length; k++) psegs.push({ a: xy(r[k - 1][0], r[k - 1][1]), b: xy(r[k][0], r[k][1]) });
       }
   }
   if (!segs.length) return as(line, false);
@@ -197,9 +205,17 @@ export async function ontoStreetsMarked(line: Spot[], noise = 0): Promise<{ path
       runs.splice(k--, 1);
     }
   // (Corners: each pair of streets cut back to where they meet.)
-  const nearest = (pts: XY[], c: XY) => {
-    let b = 0;
-    for (let k = 1; k < pts.length; k++) if (Math.hypot(pts[k].x - c.x, pts[k].y - c.y) < Math.hypot(pts[b].x - c.x, pts[b].y - c.y)) b = k;
+  // (Nearest the corner within the run's first (or last) 40 m: a run down a street and back up it
+  // passes the corner twice, and cutting at the far pass dropped the walk down and back. Dec 3,
+  // down N Mills St to the parking lot and back.)
+  const nearest = (pts: XY[], c: XY, fromEnd = false) => {
+    const order = pts.map((_, k) => (fromEnd ? pts.length - 1 - k : k));
+    let b = order[0], run = 0;
+    for (let n = 1; n < order.length && run <= 40; n++) {
+      const k = order[n];
+      run += Math.hypot(pts[k].x - pts[order[n - 1]].x, pts[k].y - pts[order[n - 1]].y);
+      if (Math.hypot(pts[k].x - c.x, pts[k].y - c.y) < Math.hypot(pts[b].x - c.x, pts[b].y - c.y)) b = k;
+    }
     return b;
   };
   for (let k = 1; k < runs.length; k++) {
@@ -209,7 +225,7 @@ export async function ontoStreetsMarked(line: Spot[], noise = 0): Promise<{ path
     if (!c) continue;
     const ea = A.pts[A.pts.length - 1], sb = B.pts[0];
     if (Math.hypot(c.x - ea.x, c.y - ea.y) > 30 || Math.hypot(c.x - sb.x, c.y - sb.y) > 30) continue;
-    A.pts = [...A.pts.slice(0, nearest(A.pts, c) + 1), c];
+    A.pts = [...A.pts.slice(0, nearest(A.pts, c, true) + 1), c];
     B.pts = [c, ...B.pts.slice(nearest(B.pts, c))];
   }
   const cross = (a: XY, b: XY, c: XY, d: XY) => {
@@ -223,9 +239,115 @@ export async function ontoStreetsMarked(line: Spot[], noise = 0): Promise<{ path
         B.pts.some((q, k) => k > 0 && cross(a, b, B.pts[k - 1], q)),
     );
   for (const r of runs) if (r.road === null && noise > 1.6) r.pts = simplify(r.pts, noise / 2, throughBuilding);
+  // (Off the streets: along the map's footpaths, parking aisles and driveways where they go the way
+  // the line does (the quad's paths, McDonald's driveway, Dec 6: the line cut straight across).)
+  for (const r of runs) if (r.road === null && len(r.pts) >= 15) r.pts = alongPaths(r.pts, [...segs, ...psegs]) ?? r.pts;
   const out: (XY & { st: boolean })[] = runs.flatMap((r) => r.pts.map((p) => ({ ...p, st: r.road !== null })));
   const kept = tidy(simplify(out, 0.8).map((p) => ({ ...back(p), st: p.st })));
   return { path: kept.map(({ lat, lng }) => ({ lat, lng })), street: kept.map((p) => p.st), unknown };
+}
+
+// A line off the streets, along the map's ways instead where they go the way it does: the way
+// through the map's footpaths and streets from its start to its end that stays closest to it (each
+// metre counts more the further it is from the line). Only when that way keeps to the line (within
+// 30 m all along, both ways) and isn't much longer: otherwise the line, as it was. Its ends stay.
+const NEAR_M = 8; // (how far off the line a way can be before each metre of it costs double)
+function alongPaths(pts: XY[], ways: { a: XY; b: XY }[]): XY[] | null {
+  const x0 = Math.min(...pts.map((p) => p.x)) - 40, x1 = Math.max(...pts.map((p) => p.x)) + 40;
+  const y0 = Math.min(...pts.map((p) => p.y)) - 40, y1 = Math.max(...pts.map((p) => p.y)) + 40;
+  const near = ways.filter((g) => Math.max(g.a.x, g.b.x) >= x0 && Math.min(g.a.x, g.b.x) <= x1 && Math.max(g.a.y, g.b.y) >= y0 && Math.min(g.a.y, g.b.y) <= y1);
+  if (!near.length) return null;
+  const off = (q: XY) => {
+    let d = Infinity;
+    for (let k = 1; k < pts.length; k++) d = Math.min(d, segDist(q, pts[k - 1], pts[k]));
+    return d;
+  };
+  // The graph: the ways' points (the same point where ways meet), each way's pieces both ways.
+  const id = new Map<string, number>();
+  const node: XY[] = [];
+  const edges: { to: number; cost: number }[][] = [];
+  const nodeOf = (p: XY) => {
+    const k = `${Math.round(p.x * 2)},${Math.round(p.y * 2)}`;
+    let i = id.get(k);
+    if (i === undefined) {
+      i = node.length;
+      id.set(k, i);
+      node.push(p);
+      edges.push([]);
+    }
+    return i;
+  };
+  const cost = (a: XY, b: XY) => {
+    const l = Math.hypot(b.x - a.x, b.y - a.y);
+    const n = Math.max(1, Math.ceil(l / 5));
+    let c = 0;
+    for (let k = 0; k < n; k++) {
+      const t = (k + 0.5) / n;
+      const d = off({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+      c += (l / n) * (1 + (d / NEAR_M) ** 2);
+    }
+    return c;
+  };
+  const link = (i: number, j: number) => {
+    if (i === j) return;
+    const c = cost(node[i], node[j]);
+    edges[i].push({ to: j, cost: c });
+    edges[j].push({ to: i, cost: c });
+  };
+  for (const g of near) link(nodeOf(g.a), nodeOf(g.b));
+  // The line's ends, joined to the nearest way.
+  const end = (p: XY) => {
+    const i = nodeOf(p);
+    let best: { g: { a: XY; b: XY }; q: XY; d: number } | null = null;
+    for (const g of near) {
+      const q = closestOn(p, g.a, g.b);
+      const d = Math.hypot(q.x - p.x, q.y - p.y);
+      if (d <= 40 && (!best || d < best.d)) best = { g, q, d };
+    }
+    if (!best) return null;
+    const qi = nodeOf(best.q);
+    link(i, qi);
+    link(qi, nodeOf(best.g.a));
+    link(qi, nodeOf(best.g.b));
+    return i;
+  };
+  const s0 = end(pts[0]), s1 = end(pts[pts.length - 1]);
+  if (s0 === null || s1 === null || s0 === s1) return null;
+  // Cheapest way from one end to the other.
+  const dist = new Array(node.length).fill(Infinity), prev = new Array(node.length).fill(-1), done = new Array(node.length).fill(false);
+  dist[s0] = 0;
+  for (;;) {
+    let u = -1;
+    for (let k = 0; k < node.length; k++) if (!done[k] && dist[k] < Infinity && (u < 0 || dist[k] < dist[u])) u = k;
+    if (u < 0 || u === s1) break;
+    done[u] = true;
+    for (const e of edges[u]) if (dist[u] + e.cost < dist[e.to]) {
+      dist[e.to] = dist[u] + e.cost;
+      prev[e.to] = u;
+    }
+  }
+  if (dist[s1] === Infinity) return null;
+  const way: XY[] = [];
+  for (let k = s1; k >= 0; k = prev[k]) way.unshift(node[k]);
+  // (Keeps to the line, both ways, and not much longer.)
+  const L = (q: XY[]) => q.slice(1).reduce((t, p, k) => t + Math.hypot(p.x - q[k].x, p.y - q[k].y), 0);
+  const wayOff = (p: XY) => {
+    let d = Infinity;
+    for (let k = 1; k < way.length; k++) d = Math.min(d, segDist(p, way[k - 1], way[k]));
+    return d;
+  };
+  if (L(way) > L(pts) * 1.4 + 20) return null;
+  if (way.some((p) => off(p) > 30) || pts.some((p) => wayOff(p) > 30)) return null;
+  return way;
+}
+function segDist(p: XY, a: XY, b: XY): number {
+  const q = closestOn(p, a, b);
+  return Math.hypot(q.x - p.x, q.y - p.y);
+}
+function closestOn(p: XY, a: XY, b: XY): XY {
+  const vx = b.x - a.x, vy = b.y - a.y, l2 = vx * vx + vy * vy;
+  const t = l2 < 1e-9 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * vx + (p.y - a.y) * vy) / l2));
+  return { x: a.x + t * vx, y: a.y + t * vy };
 }
 
 // A stop's end of the line: a short bit off the street right at the end (the GPS by the door, a
@@ -353,7 +475,7 @@ function knownMap(): typeof known {
     const keys: string[] = [];
     for (let k = 0; k < localStorage.length; k++) {
       const key = localStorage.key(k);
-      if (key?.startsWith("mbm-map:v5:")) keys.push(key);
+      if (key?.startsWith("mbm-map:v6:")) keys.push(key);
     }
     if (keys.length === known.n) return known;
     const segs: { a: Spot; b: Spot }[] = [];

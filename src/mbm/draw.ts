@@ -858,12 +858,17 @@ export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ 
         path = [a, ...found, b];
       }
     }
-  } else if (p.missing && roads && metres(a, b) >= 20 && metres(a, b) < 120) {
+  } else if (p.missing && roads && metres(a, b) >= 20 && metres(a, b) < 120 && !(i === 0 && t.fromId) && !(i === t.pieces.length - 1 && t.toId)) {
+    // (Not at a stop's end: from the stop to where your dots start is the stop's join, toOutlines,
+    // not a walk round the block. Nov 25: home from McDonald's hooked round Theory's corner.)
     // (Simpler routes: a quick hop the phone didn't see, next door or across the street, goes out
     // to the street and along it, not straight through whatever's between: the walking route,
     // then the streets' middles and the buildings' sides like any other line.)
     const way = await walkingRoute(a, b).catch(() => null);
-    path = way && way.length >= 2 ? [a, ...noReversals(way), b] : null;
+    // (Not when the walk it finds goes far round: two spots close together, one by a building's
+    // door, can be a walk round the whole building (Morgridge, Nov 10). Then straight across.)
+    const long = way ? way.reduce((t, q, k) => t + (k ? metres(way[k - 1], q) : 0), 0) : Infinity;
+    path = way && way.length >= 2 && long <= 2 * metres(a, b) + 40 ? [a, ...noReversals(way), b] : null;
   } else if (p.missing && metres(a, b) >= 120) {
     const remembered = trusted[0]?.line.slice(1, -1) ?? (whole && !roads ? await deps.remembered() : null);
     // (Joined to both ends: the route found starts and ends on the nearest street, which left
