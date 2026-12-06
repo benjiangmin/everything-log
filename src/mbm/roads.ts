@@ -132,27 +132,39 @@ export async function ontoStreetsMarked(line: Spot[]): Promise<{ path: Spot[]; s
   // A short bit off between two streets is a crossing or a corner: dropped, the two runs meeting
   // where the streets do. Two runs on different streets are cut back to where those streets meet
   // (the line used to go a few metres past the corner and back: a divot, Dec 6, State and Lake).
-  type Run = { road: string | null; pts: XY[]; seg0: number; seg1: number };
+  type Run = { road: string | null; pts: XY[]; raw: XY[]; seg0: number; seg1: number };
   const runs: Run[] = [];
   for (let i = 0; i < S.length; ) {
     let j = i;
     if (on[i]) {
       while (j + 1 < S.length && on[j + 1] && on[j + 1]!.road === on[i]!.road) j++;
-      runs.push({ road: on[i]!.road, pts: on.slice(i, j + 1).map((x) => x!.q), seg0: on[i]!.seg, seg1: on[j]!.seg });
+      runs.push({ road: on[i]!.road, pts: on.slice(i, j + 1).map((x) => x!.q), raw: S.slice(i, j + 1).map(({ x, y }) => ({ x, y })), seg0: on[i]!.seg, seg1: on[j]!.seg });
     } else {
       while (j + 1 < S.length && !on[j + 1]) j++;
-      runs.push({ road: null, pts: S.slice(i, j + 1).map(({ x, y }) => ({ x, y })), seg0: -1, seg1: -1 });
+      const raw = S.slice(i, j + 1).map(({ x, y }) => ({ x, y }));
+      runs.push({ road: null, pts: raw, raw, seg0: -1, seg1: -1 });
     }
     i = j + 1;
   }
   const len = (pts: XY[]) => pts.slice(1).reduce((t, p, k) => t + Math.hypot(p.x - pts[k].x, p.y - pts[k].y), 0);
+  // (A few metres "along" a street between other things is just passing its end at a corner (the
+  // bit of East Campus Mall north of University Ave, Dec 5): not along it.)
+  for (let k = 0; k < runs.length; k++)
+    if (runs[k].road !== null && len(runs[k].pts) < 12 && (k > 0 || k + 1 < runs.length)) {
+      runs[k] = { road: null, pts: runs[k].raw, raw: runs[k].raw, seg0: -1, seg1: -1 };
+    }
+  for (let k = 1; k < runs.length; k++)
+    if (runs[k].road === null && runs[k - 1].road === null) {
+      runs[k - 1] = { ...runs[k - 1], pts: [...runs[k - 1].pts, ...runs[k].pts], raw: [...runs[k - 1].raw, ...runs[k].raw] };
+      runs.splice(k--, 1);
+    }
   // (Short bits off between two streets go.)
   for (let k = 1; k + 1 < runs.length; k++)
     if (runs[k].road === null && runs[k - 1].road !== null && runs[k + 1].road !== null && len(runs[k].pts) <= CROSSING_M) runs.splice(k--, 1);
   // (Runs on the same street, now next to each other: one.)
   for (let k = 1; k < runs.length; k++)
     if (runs[k].road !== null && runs[k].road === runs[k - 1].road) {
-      runs[k - 1] = { ...runs[k - 1], pts: [...runs[k - 1].pts, ...runs[k].pts], seg1: runs[k].seg1 };
+      runs[k - 1] = { ...runs[k - 1], pts: [...runs[k - 1].pts, ...runs[k].pts], raw: [...runs[k - 1].raw, ...runs[k].raw], seg1: runs[k].seg1 };
       runs.splice(k--, 1);
     }
   // (Corners: each pair of streets cut back to where they meet.)
