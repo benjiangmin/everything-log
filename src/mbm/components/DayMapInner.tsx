@@ -450,7 +450,6 @@ function DayMapAll({
         {/* The building you were in, lit up while you hover the stop (here or on the day bar). */}
         {visits.map((v) => (v.outline && lit?.stops.has(v.id) ? <Building key={`b-${v.id}`} outline={v.outline} /> : null))}
         {/* Each stop's building, outlined (the routes end at it). */}
-        {roadsOn() && visits.map((v) => (v.outline && v.outline.length >= 3 && !lit?.stops.has(v.id) ? <Building key={`o-${v.id}`} outline={v.outline} bare /> : null))}
         {trips.map((t) => {
           const on = lit?.trip.has(t.key) ?? false;
           return (
@@ -1337,14 +1336,23 @@ function plainly(path: Spot[]): boolean {
   return along <= 1000 && along <= straight * 1.3 + 40;
 }
 
+// a toward b, by f (0 to 1), for #rrggbb colors.
+function mixHex(a: string, b: string, f: number): string {
+  const n = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const x = n(a), y = n(b);
+  return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * f).toString(16).padStart(2, "0")).join("");
+}
+
 function Route({ path, dashed, lit, faded }: { path: Spot[]; dashed: boolean; lit: boolean; faded: boolean }) {
   const map = useMap();
   const maps = useMapsLibrary("maps");
   const paint = useContext(PaintOf);
   useEffect(() => {
     if (!map || !maps) return;
-    const color = lit ? paint.lit : paint.route;
-    const opacity = lit ? 1 : faded ? 0.3 : 0.85;
+    // (Solid, never see-through: see-through lines darken wherever trips overlap (Reflect, Dec 6).
+    // Faded: the route's color paled toward the map's land instead.)
+    const color = lit ? paint.lit : faded ? mixHex(paint.route, "#e8e6e1", 0.7) : paint.route;
+    const opacity = 1;
     const weight = lit ? 8 : 5.5;
     const line = new maps.Polyline({
       path,

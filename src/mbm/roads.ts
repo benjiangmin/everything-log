@@ -398,7 +398,8 @@ function inside(o: [number, number][], p: Spot): boolean {
 function intoStop(path: Spot[], stop: { lat: number; lng: number; outline?: [number, number][] | null }): Spot[] {
   if (path.length < 2) return path;
   const o = stop.outline && stop.outline.length >= 3 ? stop.outline : null;
-  const middle: Spot = o ? { lat: o.reduce((t, p) => t + p[0], 0) / o.length, lng: o.reduce((t, p) => t + p[1], 0) / o.length } : { lat: stop.lat, lng: stop.lng };
+  // (The line ends at the stop's pin, straight in from the street: Dec 6, not at the outline.)
+  const middle: Spot = { lat: stop.lat, lng: stop.lng };
   const distTo = (p: Spot) => (o ? (inside(o, p) ? 0 : metres(p, nearestOn(o, p))) : metres(p, middle));
   // (Every few metres along the line, outside the building.)
   const pts: { p: Spot; seg: number }[] = [];
@@ -432,8 +433,8 @@ function intoStop(path: Spot[], stop: { lat: number; lng: number; outline?: [num
         const t = ((q.lng - st.a.lng) * kx * v.x + (q.lat - st.a.lat) * K_LAT * v.y) / l2;
         return { lat: st.a.lat + (t * v.y) / K_LAT, lng: st.a.lng + (t * v.x) / kx };
       };
-      const wall = wallMiddle(o, nearestOn(o, onSt(middle)));
-      // (The street's own point nearest that, where the map bends it a little: the same for every
+      const wall = middle;
+      // (The street's own point nearest the pin, where the map bends it a little: the same for every
       // trip, whichever piece of the street it came along.)
       let street = onSt(wall);
       const dirOf = (g: { a: Spot; b: Spot }) => {
@@ -448,7 +449,7 @@ function intoStop(path: Spot[], stop: { lat: number; lng: number; outline?: [num
         const q = nearestOn([[g.a.lat, g.a.lng], [g.b.lat, g.b.lng]], wall);
         if (metres(q, wall) < metres(street, wall) - 0.5) street = q;
       }
-      if (!inside(o, street) && metres(street, wall) <= pick.d + 15 && metres(street, pick.p) <= 80) {
+      if (!inside(o, street) && metres(street, nearestOn(o, street)) <= pick.d + 15 && metres(street, pick.p) <= 80) {
         // (Passed it already: cut there. Not yet: on along the street to it.)
         let near = start;
         for (let k = start; k <= end; k++) if (metres(out[k].p, street) < metres(out[near].p, street)) near = k;
@@ -487,9 +488,9 @@ function intoStop(path: Spot[], stop: { lat: number; lng: number; outline?: [num
         const t = ((q.lng - g.a.lng) * kx * v.x + (q.lat - g.a.lat) * K_LAT * v.y) / l2;
         return { lat: g.a.lat + (t * v.y) / K_LAT, lng: g.a.lng + (t * v.x) / kx };
       };
-      const wall = wallMiddle(o, nearestOn(o, onG(middle)));
+      const wall = middle;
       const street = onG(wall);
-      if (metres(corner, pick.p) <= 80 && metres(corner, street) <= 120 && !inside(o, corner) && !inside(o, street) && metres(street, wall) <= 30)
+      if (metres(corner, pick.p) <= 80 && metres(corner, street) <= 120 && !inside(o, corner) && !inside(o, street) && metres(street, nearestOn(o, street)) <= 30)
         return [...path.slice(0, pick.seg), pick.p, corner, street, wall];
     }
   }
@@ -506,66 +507,15 @@ function intoStop(path: Spot[], stop: { lat: number; lng: number; outline?: [num
     const l2 = v.x * v.x + v.y * v.y;
     const along = (q: Spot) => ((q.lng - a.lng) * kx * v.x + (q.lat - a.lat) * K_LAT * v.y) / l2;
     const onLine = (t: number): Spot => ({ lat: a.lat + (t * v.y) / K_LAT, lng: a.lng + (t * v.x) / kx });
-    const level = onLine(Math.max(0, along(middle)));
-    const wall = wallMiddle(o, nearestOn(o, level));
+    const wall = middle;
     const t = along(wall);
     const street = onLine(t);
-    const ok = !inside(o, street) && metres(street, wall) <= pick.d + 15;
+    const ok = !inside(o, street) && metres(street, nearestOn(o, street)) <= pick.d + 15;
     if (ok && t >= 1 && metres(street, pick.p) <= 80) return [...path.slice(0, pick.seg), pick.p, street, wall];
     if (ok && t >= 0 && t < 1) return [...path.slice(0, out[k0].seg), out[k0].p, street, wall];
   }
   // (Otherwise: the middle of the side it comes to.)
-  const wall = o ? wallMiddle(o, nearestOn(o, pick.p)) : middle;
-  return [...path.slice(0, pick.seg), pick.p, wall];
-}
-
-// The middle of the building's side that a spot on it is on. A side: one of the four sides of the
-// box the building sits square in (turned the way its walls mostly run), so a wall with steps and
-// notches in it (Vilas Hall's east side, Dec 5) is still one side, and every trip that comes to
-// that side comes in at the same point. The point: where the wall is, straight in from the middle
-// of that side of the box.
-function wallMiddle(o: [number, number][], at: Spot): Spot {
-  const lat0 = o[0][0], lng0 = o[0][1], kx = kLng(lat0);
-  const pts = o.map(([la, ln]) => ({ x: (ln - lng0) * kx, y: (la - lat0) * K_LAT }));
-  // (The way the walls mostly run: their directions, folded to a quarter turn, weighed by length.)
-  let sx = 0, sy = 0;
-  for (let k = 1; k < pts.length; k++) {
-    const dx = pts[k].x - pts[k - 1].x, dy = pts[k].y - pts[k - 1].y;
-    const l = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
-    sx += l * Math.cos(4 * a);
-    sy += l * Math.sin(4 * a);
-  }
-  const th = Math.atan2(sy, sx) / 4;
-  const ux = Math.cos(th), uy = Math.sin(th);
-  const U = (p: XY) => p.x * ux + p.y * uy, V = (p: XY) => -p.x * uy + p.y * ux;
-  const us = pts.map(U), vs = pts.map(V);
-  const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs);
-  const q = { x: (at.lng - lng0) * kx, y: (at.lat - lat0) * K_LAT };
-  const qu = U(q), qv = V(q);
-  // (Which side: the one it's nearest, for the box's own size.)
-  const sides = [
-    { d: (qu - u0) / (u1 - u0 || 1), m: { u: u0, v: (v0 + v1) / 2 }, n: { u: 1, v: 0 } },
-    { d: (u1 - qu) / (u1 - u0 || 1), m: { u: u1, v: (v0 + v1) / 2 }, n: { u: -1, v: 0 } },
-    { d: (qv - v0) / (v1 - v0 || 1), m: { u: (u0 + u1) / 2, v: v0 }, n: { u: 0, v: 1 } },
-    { d: (v1 - qv) / (v1 - v0 || 1), m: { u: (u0 + u1) / 2, v: v1 }, n: { u: 0, v: -1 } },
-  ];
-  const side = sides.reduce((x, y) => (y.d < x.d ? y : x));
-  const toXY = (u: number, v: number) => ({ x: u * ux - v * uy, y: u * uy + v * ux });
-  const from = toXY(side.m.u, side.m.v), dir = toXY(side.n.u, side.n.v);
-  // (In from there to the first wall.)
-  let best = Infinity;
-  for (let k = 1; k < pts.length; k++) {
-    const a = pts[k - 1], b = pts[k];
-    const ex = b.x - a.x, ey = b.y - a.y;
-    const den = dir.x * ey - dir.y * ex;
-    if (Math.abs(den) < 1e-9) continue;
-    const t = ((a.x - from.x) * ey - (a.y - from.y) * ex) / den;
-    const s2 = ((a.x - from.x) * dir.y - (a.y - from.y) * dir.x) / den;
-    if (t >= -0.01 && s2 >= 0 && s2 <= 1 && t < best) best = t;
-  }
-  const hit = Number.isFinite(best) ? { x: from.x + dir.x * best, y: from.y + dir.y * best } : null;
-  const back = (p: XY): Spot => ({ lat: lat0 + p.y / K_LAT, lng: lng0 + p.x / kx });
-  return hit ? back(hit) : nearestOn(o, back(from));
+  return [...path.slice(0, pick.seg), pick.p, middle];
 }
 
 // A trip's line ends at the stop's building and starts at the one it left (intoStop, both ways).

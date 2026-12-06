@@ -833,8 +833,9 @@ export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ 
       if (roads) {
         // (On the streets' middles, roads.ts; a few steps off the street right at a stop left off.)
         const line = despike([...(p.ends?.from ? [] : head), ...lead, ...body, ...tail, ...(p.ends?.to ? [] : [b])], sure);
-        const accs = (p.dots ?? []).map((d) => d.acc).filter((v): v is number => typeof v === "number").sort((x, y) => x - y);
-        const marked = await ontoStreetsMarked(line, accs.length ? accs[Math.floor(accs.length / 2)] : 0);
+        // (Footpaths as the route server matched them: not smoothed, which straightened the quad's
+        // diagonal path into a blocky shortcut, Dec 6.)
+        const marked = await ontoStreetsMarked(line);
         if (marked.unknown) later = true; // (drawn for now; not kept: the map's asked again next time)
         path = offStreetEnds(marked.path, marked.street, i === 0 && !!t.fromId, i === t.pieces.length - 1 && !!t.toId);
         streeted = true;
