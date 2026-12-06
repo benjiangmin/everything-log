@@ -77,6 +77,10 @@ export async function ontoStreetsMarked(line: Spot[]): Promise<{ path: Spot[]; s
   // areas).
   // (A street is one street by its name, however many pieces the map has it in.)
   const segs: { a: XY; b: XY; road: string }[] = [];
+  // (Buildings: a street's middle that's inside one (a lane under a museum, a loading dock) isn't
+  // where a walk beside it went.)
+  const blds: { pts: XY[]; x0: number; x1: number; y0: number; y1: number }[] = [];
+  const seenB = new Set<string>();
   const seen = new Set<string>();
   let roadId = 0;
   for (let from = 0; from < S.length; ) {
@@ -85,6 +89,14 @@ export async function ontoStreetsMarked(line: Spot[]): Promise<{ path: Spot[]; s
     const part = S.slice(from, to + 1).map(back);
     const lats = part.map((s) => s.lat), lngs = part.map((s) => s.lng);
     const map = await mapIn(Math.min(...lats), Math.min(...lngs), Math.max(...lats), Math.max(...lngs)).catch(() => null);
+    if (map?.known)
+      for (const o of map.buildings) {
+        const key = `${o[0][0]},${o[0][1]},${o.length}`;
+        if (seenB.has(key)) continue;
+        seenB.add(key);
+        const pts = o.map(([la, ln]) => xy(la, ln));
+        blds.push({ pts, x0: Math.min(...pts.map((p) => p.x)), x1: Math.max(...pts.map((p) => p.x)), y0: Math.min(...pts.map((p) => p.y)), y1: Math.max(...pts.map((p) => p.y)) });
+      }
     if (map?.known)
       for (const [r, name] of [...map.roads.map((r, k) => [r, map.roadNames[k]] as const), ...map.walks.map((r, k) => [r, map.walkNames[k]] as const)]) {
         const key = r.map(([a, b]) => `${a},${b}`).join(";");
@@ -108,6 +120,16 @@ export async function ontoStreetsMarked(line: Spot[]): Promise<{ path: Spot[]; s
     }
     return S[Math.max(0, Math.min(S.length - 1, lo))];
   };
+  const inBuilding = (q: XY) =>
+    blds.some((b) => {
+      if (q.x < b.x0 || q.x > b.x1 || q.y < b.y0 || q.y > b.y1) return false;
+      let c = false;
+      for (let i = 0, j = b.pts.length - 1; i < b.pts.length; j = i++) {
+        const pi = b.pts[i], pj = b.pts[j];
+        if (pi.y > q.y !== pj.y > q.y && q.x < ((pj.x - pi.x) * (q.y - pi.y)) / (pj.y - pi.y) + pi.x) c = !c;
+      }
+      return c;
+    });
   const on: ({ road: string; q: XY; seg: number } | null)[] = S.map((p) => {
     const a = at(p.s - 10), b = at(p.s + 10);
     const dl = Math.hypot(b.x - a.x, b.y - a.y);
@@ -123,7 +145,7 @@ export async function ontoStreetsMarked(line: Spot[]): Promise<{ path: Spot[]; s
       const t = Math.max(0, Math.min(1, ((p.x - g.a.x) * vx + (p.y - g.a.y) * vy) / (len * len)));
       const q = { x: g.a.x + t * vx, y: g.a.y + t * vy };
       const dist = Math.hypot(p.x - q.x, p.y - q.y);
-      if (dist <= BESIDE_M && (!best || dist < best.dist)) best = { road: g.road, q, seg: gi, dist };
+      if (dist <= BESIDE_M && (!best || dist < best.dist) && !inBuilding(q)) best = { road: g.road, q, seg: gi, dist };
     }
     return best;
   });
@@ -399,6 +421,42 @@ function intoStop(path: Spot[], stop: { lat: number; lng: number; outline?: [num
         if (metres(out[near].p, street) <= 3) return [...path.slice(0, out[near].seg), street, wall];
         return [...path.slice(0, pick.seg), pick.p, street, wall];
       }
+    }
+  }
+  // (The street the line came along doesn't run by the building (Fitch Ct, ending at Lake St across
+  // from it): on to the street nearest the building, round the corner where they meet, and in from
+  // that one.)
+  if (o && st) {
+    const kx = kLng(st.a.lat);
+    const line = (g: { a: Spot; b: Spot }) => ({ a: { x: 0, y: 0 }, b: { x: (g.b.lng - g.a.lng) * kx, y: (g.b.lat - g.a.lat) * K_LAT }, o: g.a });
+    const toXY = (q: Spot, o0: Spot) => ({ x: (q.lng - o0.lng) * kx, y: (q.lat - o0.lat) * K_LAT });
+    // (Streets by the building, nearest first; the first one this street meets close by.)
+    const by: { g: { a: Spot; b: Spot }; d: number }[] = [];
+    for (const g of knownStreets()) {
+      if (g === st) continue;
+      const q = nearestOn([[g.a.lat, g.a.lng], [g.b.lat, g.b.lng]], middle);
+      if (inside(o, q)) continue;
+      const d = metres(q, nearestOn(o, q));
+      if (d <= 30) by.push({ g, d });
+    }
+    by.sort((x, y) => x.d - y.d);
+    for (const { g } of by) {
+      const L1 = line(st), L2 = line(g);
+      const ga = toXY(g.a, st.a);
+      const c0 = meet({ a: { x: 0, y: 0 }, b: L1.b }, { a: ga, b: { x: ga.x + L2.b.x, y: ga.y + L2.b.y } });
+      if (!c0) continue;
+      const corner: Spot = { lat: st.a.lat + c0.y / K_LAT, lng: st.a.lng + c0.x / kx };
+      const v = { x: (g.b.lng - g.a.lng) * kx, y: (g.b.lat - g.a.lat) * K_LAT };
+      const l2 = v.x * v.x + v.y * v.y;
+      if (l2 < 1) continue;
+      const onG = (q: Spot): Spot => {
+        const t = ((q.lng - g.a.lng) * kx * v.x + (q.lat - g.a.lat) * K_LAT * v.y) / l2;
+        return { lat: g.a.lat + (t * v.y) / K_LAT, lng: g.a.lng + (t * v.x) / kx };
+      };
+      const wall = wallMiddle(o, nearestOn(o, onG(middle)));
+      const street = onG(wall);
+      if (metres(corner, pick.p) <= 80 && metres(corner, street) <= 120 && !inside(o, corner) && !inside(o, street) && metres(street, wall) <= 30)
+        return [...path.slice(0, pick.seg), pick.p, corner, street, wall];
     }
   }
   // (No street known here: the same, along the line's own way.)
