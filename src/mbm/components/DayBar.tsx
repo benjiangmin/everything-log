@@ -943,7 +943,7 @@ export default function DayBar({
           // staying lit; untracked time it isn't, dims with the rest.)
           const gapLit = marks?.length ? marks.some((m) => m.start < g.end && m.end > g.start) : null;
           const cls = `absolute inset-y-0 rounded-[9px] bg-paper transition-opacity ${
-            gapLit ? "z-[16] bg-[repeating-linear-gradient(135deg,var(--muted)_0_6px,transparent_6px_12px)] ring-1 ring-inset ring-muted/60" : "bg-[repeating-linear-gradient(135deg,var(--line)_0_6px,transparent_6px_12px)]"
+            gapLit ? "z-[16] bg-[repeating-linear-gradient(135deg,color-mix(in_srgb,var(--muted)_30%,var(--line))_0_6px,transparent_6px_12px)]" : "bg-[repeating-linear-gradient(135deg,var(--line)_0_6px,transparent_6px_12px)]"
           } ${gapLit === false ? "opacity-40" : ""}`;
           const style = pill(g.start, g.end);
           return onSelectGap ? (
