@@ -398,20 +398,20 @@ export async function buildingsIn(south: number, west: number, north: number, ea
 const CAR_ROADS = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "service", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"]);
 // (walks: named streets you can only walk or bike down, State St and East Campus Mall: a street for
 // drawing a walk down its middle, roads.ts, but not one a car crosses, drift.ts.)
-export async function mapIn(south: number, west: number, north: number, east: number): Promise<{ buildings: Outline[]; roads: [number, number][][]; roadNames: (string | null)[]; walks: [number, number][][]; known: boolean }> {
+export async function mapIn(south: number, west: number, north: number, east: number): Promise<{ buildings: Outline[]; roads: [number, number][][]; roadNames: (string | null)[]; walks: [number, number][][]; walkNames: (string | null)[]; known: boolean }> {
   const r = (x: number) => Math.round(x * 2000) / 2000; // (~50 m grid, so nearby asks share)
   const box = [r(west) - 0.0005, r(south) - 0.0005, r(east) + 0.0005, r(north) + 0.0005].map((x) => x.toFixed(4));
-  const key = `mbm-map:v4:${box.join(",")}`;
+  const key = `mbm-map:v5:${box.join(",")}`;
   try {
     const kept = localStorage.getItem(key);
     if (kept) {
-      const k = JSON.parse(kept) as { at: number; o: [number, number][][]; r: [number, number][][]; rn: (string | null)[]; w?: [number, number][][] };
-      if (Date.now() - k.at < 30 * 86400_000) return { buildings: k.o, roads: k.r, roadNames: k.rn ?? k.r.map(() => null), walks: k.w ?? [], known: true };
+      const k = JSON.parse(kept) as { at: number; o: [number, number][][]; r: [number, number][][]; rn: (string | null)[]; w?: [number, number][][]; wn?: (string | null)[] };
+      if (Date.now() - k.at < 30 * 86400_000) return { buildings: k.o, roads: k.r, roadNames: k.rn ?? k.r.map(() => null), walks: k.w ?? [], walkNames: k.wn ?? (k.w ?? []).map(() => null), known: true };
     }
   } catch {}
   try {
     const res = await fetch(`https://api.openstreetmap.org/api/0.6/map.json?bbox=${box.join(",")}`, { signal: AbortSignal.timeout(15000), cache: "no-store" });
-    if (!res.ok) return { buildings: [], roads: [], roadNames: [], walks: [], known: false };
+    if (!res.ok) return { buildings: [], roads: [], roadNames: [], walks: [], walkNames: [], known: false };
     type E = { type: string; id: number; lat?: number; lon?: number; nodes?: number[]; tags?: Record<string, string> };
     const els = ((await res.json()) as { elements?: E[] }).elements ?? [];
     const nodes = new Map<number, [number, number]>();
@@ -420,6 +420,7 @@ export async function mapIn(south: number, west: number, north: number, east: nu
     const roads: [number, number][][] = [];
     const roadNames: (string | null)[] = [];
     const walks: [number, number][][] = [];
+    const walkNames: (string | null)[] = [];
     const line = (e: E) => (e.nodes ?? []).map((n) => nodes.get(n)).filter((p): p is [number, number] => !!p).map(([a, b]) => [+a.toFixed(6), +b.toFixed(6)] as [number, number]);
     for (const e of els) {
       if (e.type !== "way" || !e.nodes) continue;
@@ -436,14 +437,17 @@ export async function mapIn(south: number, west: number, north: number, east: nu
         }
       } else if (e.tags?.highway && ["pedestrian", "busway"].includes(e.tags.highway) && e.tags.name && e.tags.area !== "yes") {
         const l = line(e);
-        if (l.length >= 2) walks.push(l);
+        if (l.length >= 2) {
+          walks.push(l);
+          walkNames.push(e.tags.name ?? null);
+        }
       }
     }
     try {
-      localStorage.setItem(key, JSON.stringify({ at: Date.now(), o: out, r: roads, rn: roadNames, w: walks }));
+      localStorage.setItem(key, JSON.stringify({ at: Date.now(), o: out, r: roads, rn: roadNames, w: walks, wn: walkNames }));
     } catch {}
-    return { buildings: out, roads, roadNames, walks, known: true };
+    return { buildings: out, roads, roadNames, walks, walkNames, known: true };
   } catch {
-    return { buildings: [], roads: [], roadNames: [], walks: [], known: false };
+    return { buildings: [], roads: [], roadNames: [], walks: [], walkNames: [], known: false };
   }
 }

@@ -75,7 +75,8 @@ export async function ontoStreetsMarked(line: Spot[]): Promise<{ path: Spot[]; s
 
   // The streets around it, asked a few hundred metres at a time (the map server answers small
   // areas).
-  const segs: { a: XY; b: XY; road: number }[] = [];
+  // (A street is one street by its name, however many pieces the map has it in.)
+  const segs: { a: XY; b: XY; road: string }[] = [];
   const seen = new Set<string>();
   let roadId = 0;
   for (let from = 0; from < S.length; ) {
@@ -85,11 +86,11 @@ export async function ontoStreetsMarked(line: Spot[]): Promise<{ path: Spot[]; s
     const lats = part.map((s) => s.lat), lngs = part.map((s) => s.lng);
     const map = await mapIn(Math.min(...lats), Math.min(...lngs), Math.max(...lats), Math.max(...lngs)).catch(() => null);
     if (map?.known)
-      for (const r of [...map.roads, ...map.walks]) {
+      for (const [r, name] of [...map.roads.map((r, k) => [r, map.roadNames[k]] as const), ...map.walks.map((r, k) => [r, map.walkNames[k]] as const)]) {
         const key = r.map(([a, b]) => `${a},${b}`).join(";");
         if (seen.has(key)) continue;
         seen.add(key);
-        const id = roadId++;
+        const id = name ? `name:${name}` : `way:${roadId++}`;
         for (let k = 1; k < r.length; k++) segs.push({ a: xy(r[k - 1][0], r[k - 1][1]), b: xy(r[k][0], r[k][1]), road: id });
       }
     from = to + 1;
@@ -107,12 +108,12 @@ export async function ontoStreetsMarked(line: Spot[]): Promise<{ path: Spot[]; s
     }
     return S[Math.max(0, Math.min(S.length - 1, lo))];
   };
-  const on: ({ road: number; q: XY; seg: number } | null)[] = S.map((p) => {
+  const on: ({ road: string; q: XY; seg: number } | null)[] = S.map((p) => {
     const a = at(p.s - 10), b = at(p.s + 10);
     const dl = Math.hypot(b.x - a.x, b.y - a.y);
     if (dl < 5) return null; // (turning round, or standing: no way to go by)
     const d = { x: (b.x - a.x) / dl, y: (b.y - a.y) / dl };
-    let best: { road: number; q: XY; seg: number; dist: number } | null = null;
+    let best: { road: string; q: XY; seg: number; dist: number } | null = null;
     for (let gi = 0; gi < segs.length; gi++) {
       const g = segs[gi];
       const vx = g.b.x - g.a.x, vy = g.b.y - g.a.y;
@@ -131,7 +132,7 @@ export async function ontoStreetsMarked(line: Spot[]): Promise<{ path: Spot[]; s
   // A short bit off between two streets is a crossing or a corner: dropped, the two runs meeting
   // where the streets do. Two runs on different streets are cut back to where those streets meet
   // (the line used to go a few metres past the corner and back: a divot, Dec 6, State and Lake).
-  type Run = { road: number | null; pts: XY[]; seg0: number; seg1: number };
+  type Run = { road: string | null; pts: XY[]; seg0: number; seg1: number };
   const runs: Run[] = [];
   for (let i = 0; i < S.length; ) {
     let j = i;
@@ -256,6 +257,44 @@ function tidy<T extends Spot>(path: T[]): T[] {
 
 // ---------- Into and out of stops ----------
 
+// The streets this browser has already looked up (mapIn keeps them), for joining a line to a
+// building along the street it came by. (Read again only when more have been looked up.)
+let known: { n: number; segs: { a: Spot; b: Spot }[] } = { n: -1, segs: [] };
+function knownStreets(): { a: Spot; b: Spot }[] {
+  try {
+    const keys: string[] = [];
+    for (let k = 0; k < localStorage.length; k++) {
+      const key = localStorage.key(k);
+      if (key?.startsWith("mbm-map:v5:")) keys.push(key);
+    }
+    if (keys.length === known.n) return known.segs;
+    const segs: { a: Spot; b: Spot }[] = [];
+    for (const key of keys) {
+      const v = JSON.parse(localStorage.getItem(key) ?? "{}") as { r?: [number, number][][]; w?: [number, number][][] };
+      for (const r of [...(v.r ?? []), ...(v.w ?? [])])
+        for (let k = 1; k < r.length; k++) segs.push({ a: { lat: r[k - 1][0], lng: r[k - 1][1] }, b: { lat: r[k][0], lng: r[k][1] } });
+    }
+    known = { n: keys.length, segs };
+    return segs;
+  } catch {
+    return [];
+  }
+}
+
+// The street segment a spot is on (within a few metres), as a line carried on past its ends.
+function streetAt(p: Spot): { a: Spot; b: Spot } | null {
+  let best: { a: Spot; b: Spot } | null = null, bd = 4;
+  for (const g of knownStreets()) {
+    const q = nearestOn([[g.a.lat, g.a.lng], [g.b.lat, g.b.lng]], p);
+    const d = metres(p, q);
+    if (d < bd) {
+      bd = d;
+      best = g;
+    }
+  }
+  return best;
+}
+
 // Nearest point on a building's outline.
 function nearestOn(o: [number, number][], p: Spot): Spot {
   let best: Spot = { lat: o[0][0], lng: o[0][1] }, bd = Infinity;
@@ -312,6 +351,45 @@ function intoStop(path: Spot[], stop: { lat: number; lng: number; outline?: [num
   let pickAt = end;
   for (let k = start; k <= end; k++) if (metres(out[k].p, middle) < metres(out[pickAt].p, middle)) pickAt = k;
   const pick = out[pickAt];
+  // Where on the building: the middle of the side facing the street the line came along, and the
+  // point of that street level with it (the street itself, as the map has it, carried on along it
+  // if the line ended short of there). Every trip along that street comes in at the same spot.
+  const st = o ? streetAt(pick.p) : null;
+  if (o && st) {
+    const kx = kLng(st.a.lat);
+    const v = { x: (st.b.lng - st.a.lng) * kx, y: (st.b.lat - st.a.lat) * K_LAT };
+    const l2 = v.x * v.x + v.y * v.y;
+    if (l2 > 1) {
+      const onSt = (q: Spot): Spot => {
+        const t = ((q.lng - st.a.lng) * kx * v.x + (q.lat - st.a.lat) * K_LAT * v.y) / l2;
+        return { lat: st.a.lat + (t * v.y) / K_LAT, lng: st.a.lng + (t * v.x) / kx };
+      };
+      const wall = wallMiddle(o, nearestOn(o, onSt(middle)));
+      // (The street's own point nearest that, where the map bends it a little: the same for every
+      // trip, whichever piece of the street it came along.)
+      let street = onSt(wall);
+      const dirOf = (g: { a: Spot; b: Spot }) => {
+        const x = (g.b.lng - g.a.lng) * kx, y = (g.b.lat - g.a.lat) * K_LAT;
+        const l = Math.hypot(x, y) || 1;
+        return { x: x / l, y: y / l };
+      };
+      const d0 = dirOf(st);
+      for (const g of knownStreets()) {
+        const d = dirOf(g);
+        if (Math.abs(d.x * d0.x + d.y * d0.y) < SAME_WAY) continue;
+        const q = nearestOn([[g.a.lat, g.a.lng], [g.b.lat, g.b.lng]], wall);
+        if (metres(q, wall) < metres(street, wall) - 0.5) street = q;
+      }
+      if (!inside(o, street) && metres(street, wall) <= pick.d + 15 && metres(street, pick.p) <= 80) {
+        // (Passed it already: cut there. Not yet: on along the street to it.)
+        let near = start;
+        for (let k = start; k <= end; k++) if (metres(out[k].p, street) < metres(out[near].p, street)) near = k;
+        if (metres(out[near].p, street) <= 3) return [...path.slice(0, out[near].seg), street, wall];
+        return [...path.slice(0, pick.seg), pick.p, street, wall];
+      }
+    }
+  }
+  // (No street known here: the same, along the line's own way.)
   // Where on the building: the middle of the wall facing the street the line came along (so every
   // trip along that street comes in at the same spot), and the point of the street level with it.
   // (Past where the line ended, when the phone called the stop at the corner by the door: on along
