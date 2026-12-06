@@ -58,7 +58,8 @@ export default function DayView({
   const [focus, setFocus] = useState<Focus | null>(null); // hovering the bar → lit up on the map
   const [pin, setPin] = useState<DayPlan | null>(null);
   const [zoomSlot, setZoomSlot] = useState<HTMLDivElement | null>(null); // (over the map: where the bar's zoom icons go) // hovering a plan on the bar → where it is, on the map
-  const [rangeSlot, setRangeSlot] = useState<HTMLDivElement | null>(null); // (the day box: where the times shown on the bar go)
+  const [rangeSlot, setRangeSlot] = useState<HTMLDivElement | null>(null);
+  const [noteSlot, setNoteSlot] = useState<HTMLSpanElement | null>(null); // (small bar: the merge note, after the date) // (the day box: where the times shown on the bar go)
   const router = useRouter();
   const [marks, setMarks] = useState<{ start: number; end: number }[] | null>(null); // hovering the map → outlined on the bar
   const [marksFromMap, setMarksFromMap] = useState(false); // (the "v" over them only then: the bar's own hover has its bubble)
@@ -130,6 +131,7 @@ export default function DayView({
       phone={day.phone}
       slim={mapMode}
       zoomSlot={zoomSlot}
+      noteSlot={noteSlot}
       rangeSlot={mapMode ? null : rangeSlot}
       onHover={(h) => {
         if (!h) {
@@ -230,6 +232,7 @@ export default function DayView({
                 <h1 className="min-w-0 flex-1 truncate font-display text-lg font-semibold tracking-tight">
                   {title}
                   {subtitle && <span className="ml-2 text-sm font-normal text-muted">{subtitle}</span>}
+                  <span ref={setNoteSlot} className="ml-3 inline-flex align-middle font-sans" />
                 </h1>
                 <UndoButtons />
                 <div ref={setZoomSlot} className="flex items-center gap-1" />

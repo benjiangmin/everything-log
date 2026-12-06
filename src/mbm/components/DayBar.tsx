@@ -33,6 +33,7 @@ export default function DayBar({
   onHover,
   marks = null,
   markArrows = true,
+  noteSlot,
   spotlight = null,
   phone = [],
   compact = false,
@@ -66,6 +67,7 @@ export default function DayBar({
   // so pointing along it shows and fills in just that part.
   splitGap?: (t: number, gap: { start: number; end: number }) => { start: number; end: number; where: string } | null;
   onHover?: (span: { start: number; end: number; block?: Block; at?: number } | null) => void; // at: the time under the pointer
+  noteSlot?: HTMLElement | null; // (small bar: where the merge note goes, after the date)
   markArrows?: boolean; // the little "v" over what's outlined: for pointing at the map, not at the bar itself
   marks?: { start: number; end: number }[] | null; // outlined (what you're hovering on the map) // what's hovered (the map lights it up)
   spotlight?: { spans: { start: number; end: number }[]; ms: number } | null; // (from a stats tile: zoomed to fit, flashed, then fades)
@@ -613,15 +615,17 @@ export default function DayBar({
   // (Kept while it fades out.)
   const [lastNote, setLastNote] = useState<string | null>(null);
   if (aimNote && aimNote !== lastNote) setLastNote(aimNote);
-  const zoomTo = (
-    <span className="relative flex items-center">
-    {/* (To the right of the icons, over whatever's there, so nothing moves.) */}
+  // (Where it goes: after the date when the bar's small, after the times shown when it's big. Fades.)
+  const noteEl = (
     <span
       aria-live="polite"
-      className={`pointer-events-none absolute left-full top-1/2 z-40 ml-2 max-w-[24rem] -translate-y-1/2 truncate whitespace-nowrap text-xs font-medium text-muted transition-opacity duration-200 ${aimNote ? "opacity-100" : "opacity-0"}`}
+      className={`pointer-events-none min-w-0 truncate whitespace-nowrap text-xs font-medium text-muted transition-opacity duration-200 ${aimNote ? "opacity-100" : "opacity-0"}`}
     >
       {aimNote ?? lastNote}
     </span>
+  );
+  const zoomTo = (
+    <span className="flex items-center">
     <span role="group" aria-label="Zoom" className="flex items-center gap-0.5 rounded-full bg-surface p-0.5 text-muted">
       <button
         type="button"
@@ -1013,15 +1017,17 @@ export default function DayBar({
           aimed[1].lane === 0 &&
           (() => {
             const [b, m, af] = aimed;
-            const X = (t: number) => (Math.min(100, Math.max(0, at(t))) / 100) * barWidth;
+            // (The entries sit inside the bar's 3 px edge: the same here, or the tails drift right.)
+            const inner = barWidth - 6;
+            const X = (t: number) => (Math.min(100, Math.max(0, at(t))) / 100) * inner;
             const mid = X((Math.max(m.start, from) + Math.min(m.end, to)) / 2);
             const y = height / 2;
             // (From inside each one, not far off: a long entry's arrow starts near its edge.)
             // Tails in the middle of each one either side (never more than 70 px out, and at least 16 px
             // from where they meet, so a sliver still gets a proper arc); heads meet in the middle of
             // the one going under. All at the bar's middle height, arcing up over it.
-            const sx = Math.min(mid - 16, Math.max(X((Math.max(b.start, from) + Math.min(b.end, to)) / 2), X(m.start) - 70));
-            const ex = Math.max(mid + 16, Math.min(X((Math.max(af.start, from) + Math.min(af.end, to)) / 2), X(m.end) + 70));
+            const sx = Math.min(mid - 28, Math.max(X((Math.max(b.start, from) + Math.min(b.end, to)) / 2), X(m.start) - 70));
+            const ex = Math.max(mid + 28, Math.min(X((Math.max(af.start, from) + Math.min(af.end, to)) / 2), X(m.end) + 70));
             const lift = height * 0.55;
             const arc = (x0: number, x1: number) => `M${x0},${y} C${x0},${y - lift} ${x1},${y - lift} ${x1},${y - 2}`;
             // (Black, or white on dark entries: by how light the one going under is.)
@@ -1029,13 +1035,14 @@ export default function DayBar({
             const [r, g, bl] = [0, 2, 4].map((k) => parseInt(hex.slice(k, k + 2), 16) / 255);
             const ink = 0.2126 * r + 0.7152 * g + 0.0722 * bl < 0.45 ? "#fff" : "#000";
             return (
-              <svg aria-hidden="true" className="tuck-arrows pointer-events-none absolute inset-0 z-30 overflow-visible" width={barWidth} height={height}>
+              <svg aria-hidden="true" className="tuck-arrows pointer-events-none absolute inset-0 z-30 overflow-visible" width={barWidth - 6} height={height}>
                 <defs>
                   <marker id="tuck-head" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
                     <path d="M1,1 L8,5 L1,9" fill="none" stroke={ink} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                   </marker>
                 </defs>
-                {[arc(sx, mid - 4), arc(ex, mid + 4)].map((d) => (
+                {/* (Heads a little apart, either side of the middle.) */}
+                {[arc(sx, mid - 12), arc(ex, mid + 12)].map((d) => (
                   <g key={d}>
                     {/* (A soft edge under it, so it reads over any color.) */}
                     <path d={d} fill="none" stroke={ink === "#000" ? "#fff" : "#000"} strokeOpacity="0.35" strokeWidth="4.5" strokeLinecap="round" />
@@ -1144,10 +1151,12 @@ export default function DayBar({
       {/* The zoom icons go up in the box's header (zoomSlot), by undo / redo; the times shown
           too (rangeSlot), where the box's title was. */}
       {zoomable && slim && zoomSlot && createPortal(zoomTo, zoomSlot)}
+      {slim && noteSlot && createPortal(noteEl, noteSlot)}
       {zoomable && !slim && rangeSlot && createPortal(
         <span className="flex items-center gap-2">
           {zoomTo}
           {zoomed && <span className="num">{`${clock(new Date(from), tz)} – ${clock(new Date(to), tz)}`}</span>}
+          {noteEl}
         </span>,
         rangeSlot,
       )}
@@ -1156,6 +1165,7 @@ export default function DayBar({
           <span className="num">
             {zoomed ? `${clock(new Date(from), tz)} – ${clock(new Date(to), tz)}` : "Pinch or Ctrl+scroll on the bar to zoom"}
           </span>
+          {noteEl}
           <span className="flex items-center gap-1">
             {zoomTo}
           </span>
