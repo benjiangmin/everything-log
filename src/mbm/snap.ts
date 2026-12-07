@@ -551,3 +551,42 @@ function slice(path: Spot[], a: ReturnType<typeof project>, b: ReturnType<typeof
   };
   return [at(a), ...path.slice(a.seg, b.seg), at(b)];
 }
+
+// The plain match (?routes=new, Dec 7): your dots, thinned (a dot every 8 m walking, 60 m riding),
+// onto the map's paths or roads, nothing else done to them. The settings tried on nine days of
+// trips: no timestamps and a long break distance, so the server doesn't give up partway.
+export async function matchPlain(dots: Dot[], ride: boolean): Promise<Spot[] | null | "later"> {
+  const gap = ride ? 60 : 8;
+  const thin: Dot[] = [];
+  for (const d of dots) if (!thin.length || metres(thin[thin.length - 1], d) >= gap) thin.push(d);
+  if (dots.length && thin[thin.length - 1] !== dots[dots.length - 1]) thin.push(dots[dots.length - 1]);
+  if (thin.length < 2) return null;
+  const step = Math.ceil(thin.length / MAX_POINTS);
+  const shape = thin.filter((_, i) => i % step === 0 || i === thin.length - 1);
+  const id = `mbm-plain:v1:${ride ? "r" : "w"}:${hash(shape.map((s) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`).join(";"))}`;
+  try {
+    const kept = localStorage.getItem(id);
+    if (kept === "none") return null;
+    if (kept) return JSON.parse(kept) as Spot[];
+  } catch {}
+  const body = JSON.stringify({
+    shape: shape.map((s) => ({ lat: s.lat, lon: s.lng })),
+    costing: ride ? "auto" : "pedestrian",
+    shape_match: "map_snap",
+    directions_type: "none",
+    trace_options: { search_radius: ride ? 60 : 40, gps_accuracy: ride ? 20 : 15, breakage_distance: 5000, turn_penalty_factor: 200 },
+  });
+  let res: Response;
+  try {
+    res = await queued(() => fetch(SERVER, { method: "POST", headers: { "Content-Type": "application/json" }, body }));
+  } catch {
+    return "later";
+  }
+  if (res.status === 429 || res.status >= 500) return "later";
+  const answer = (await res.json().catch(() => ({}))) as { trip?: { legs?: { shape?: string }[] } };
+  const line = (answer.trip?.legs ?? []).flatMap((l) => (l.shape ? decodePolyline(l.shape, 6) : []));
+  try {
+    localStorage.setItem(id, line.length >= 2 ? JSON.stringify(line.map((q) => ({ lat: +q.lat.toFixed(6), lng: +q.lng.toFixed(6) }))) : "none");
+  } catch {}
+  return line.length >= 2 ? line : null;
+}

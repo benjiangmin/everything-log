@@ -33,6 +33,24 @@ export function googleOn(): boolean {
   return onInPage;
 }
 
+// (?routes=new, Dec 7: the middle of a trip is your dots matched onto the map; Google only joins it
+// to the stops. Decided once per page load, like googleOn.)
+let newInPage: boolean | null = null;
+export function newOn(): boolean {
+  try {
+    if (typeof process !== "undefined" && process.env?.MBM_NEW === "1") return true;
+  } catch {}
+  if (typeof window === "undefined") return false;
+  if (newInPage === null) {
+    try {
+      newInPage = new URLSearchParams(window.location.search).get("routes") === "new";
+    } catch {
+      newInPage = false;
+    }
+  }
+  return newInPage;
+}
+
 type Mode = "WALK" | "DRIVE" | "BICYCLE";
 
 // Google's routes from a to b (through via, in order): its best and, with no stops on the way, its
@@ -447,4 +465,97 @@ export function noCrossings(path: Spot[]): Spot[] {
     }
   }
   return out;
+}
+
+// ---- ?routes=new (Dec 7) ----
+// The middle: your dots matched onto the map's paths (or roads, riding), leg by leg. The ends:
+// Google's walking route from the stop to where that line starts, and from where it ends to the
+// next stop, joined where the two come closest (so neither runs on past the other and back). No
+// dots to match: Google's route stop to stop. No points forced onto Google's routes.
+
+// Dots drifting at a stop before you really left (or after you got there): the trip starts at the
+// last dot, before the farthest you got from the stop, that's no farther out than every dot after
+// it (give or take its own accuracy). Only cut when the cut part wanders: it covers far more ground
+// than it gets anywhere, more than twice as much as the rest of the trip does (7 minutes going
+// nowhere by Home, Dec 6).
+function leadIn(dots: Dot[], stop: Spot): number {
+  const d = dots.map((q) => metres(q, stop));
+  let far = 0;
+  for (let i = 1; i < d.length; i++) if (d[i] > d[far]) far = i;
+  let s = far;
+  let lo = d[far];
+  while (s > 0 && d[s - 1] <= lo + (dots[s - 1].acc ?? 30)) {
+    s--;
+    lo = Math.min(lo, d[s]);
+  }
+  return s;
+}
+function wander(q: Dot[]): number {
+  if (q.length < 3) return 1;
+  let len = 0;
+  for (let i = 1; i < q.length; i++) len += metres(q[i - 1], q[i]);
+  let span = 1;
+  for (let i = 0; i < q.length; i += 3) for (let j = i; j < q.length; j += 3) span = Math.max(span, metres(q[i], q[j]));
+  return len / span;
+}
+export function dropDrift(dots: Dot[], from: Spot | null, to: Spot | null): Dot[] {
+  if (dots.length < 4) return dots;
+  let s = from ? leadIn(dots, from) : 0;
+  let e = to ? dots.length - 1 - leadIn([...dots].reverse(), to) : dots.length - 1;
+  if (e <= s) return dots;
+  const w = wander(dots.slice(s, e + 1));
+  if (s > 0 && wander(dots.slice(0, s + 1)) < 2 * w) s = 0;
+  if (e < dots.length - 1 && wander(dots.slice(e)) < 2 * w) e = dots.length - 1;
+  return dots.slice(s, e + 1);
+}
+
+// Join a route onto the start (or end) of a line where the two come closest.
+function joinStart(route: Spot[], line: Spot[]): Spot[] {
+  let bi = route.length - 1, bj = 0, best = Infinity;
+  const half = Math.max(1, Math.ceil(line.length / 2));
+  for (let i = 0; i < route.length; i++) for (let j = 0; j < half; j++) {
+    const m = metres(route[i], line[j]);
+    if (m < best) [best, bi, bj] = [m, i, j];
+  }
+  return [...route.slice(0, bi + 1), ...line.slice(bj)];
+}
+function joinEnd(line: Spot[], route: Spot[]): Spot[] {
+  const r = joinStart([...route].reverse(), [...line].reverse());
+  return r.reverse();
+}
+
+export async function piecesNew(
+  legs: { ride: boolean; dots: Dot[] }[],
+  ends: { from: Place | null; to: Place | null },
+  match: (dots: Dot[], ride: boolean) => Promise<Spot[] | null | "later">,
+  car: boolean,
+): Promise<{ path: Spot[]; guessed: Spot[][]; later: boolean }> {
+  let later = false;
+  const L = legs.map((l, k) => ({
+    ride: l.ride,
+    dots: dropDrift(l.dots, k === 0 ? ends.from : null, k === legs.length - 1 ? ends.to : null),
+  }));
+  let mid: Spot[] = [];
+  for (const l of L) {
+    const m = await match(l.dots, l.ride);
+    if (m === "later") later = true;
+    else if (m && m.length >= 2) mid = mid.length ? joinEnd(mid, m) : m;
+  }
+  if (mid.length < 2) {
+    if (!ends.from || !ends.to) return { path: [], guessed: [], later };
+    const r = await routesBetween(ends.from, ends.to, [], car ? "DRIVE" : "WALK");
+    if (!r) return { path: [], guessed: [], later: true };
+    return { path: r[0] ?? [], guessed: r[0] ? [r[0]] : [], later };
+  }
+  if (ends.from && metres(ends.from, mid[0]) > 10) {
+    const r = await routesBetween(ends.from, mid[0], [], "WALK");
+    if (!r) later = true;
+    else if (r[0]) mid = joinStart(r[0], mid);
+  }
+  if (ends.to && metres(mid[mid.length - 1], ends.to) > 10) {
+    const r = await routesBetween(mid[mid.length - 1], ends.to, [], "WALK");
+    if (!r) later = true;
+    else if (r[0]) mid = joinEnd(mid, r[0]);
+  }
+  return { path: mid, guessed: [], later };
 }

@@ -7,11 +7,11 @@ import { closestOnOutline, contains, entrancesOf, mapIn, nothingBetween, streets
 import { driftOn, driftRuns, indoorRuns } from "@/mbm/drift";
 import { offStreetEnds, ontoStreetsMarked, roadsOn } from "@/mbm/roads";
 import { alongTheMap, noRetraceSpots, seenFrom, type Seen } from "@/mbm/match";
-import { googleOn, legRoute, piecesRoutes, routesBetween, type Place } from "@/mbm/groutes";
+import { googleOn, legRoute, newOn, piecesNew, piecesRoutes, routesBetween, type Place } from "@/mbm/groutes";
 import { alongside } from "@/mbm/alongside";
 import { fitsTrusted } from "@/mbm/routefit";
 import { buildTrips, decodePolyline, fitToEntries, metres, type Piece, type Spot, type Trip, yourDoor } from "@/mbm/trips";
-import { matchOnMap, snapLeg } from "@/mbm/snap";
+import { matchOnMap, matchPlain, snapLeg } from "@/mbm/snap";
 import { splitLegs, waitSpot, type Dot } from "@/mbm/legs";
 import { despike, makeTrails, smooth } from "@/mbm/trails";
 import type { RoutePoint, Visit } from "@/mbm/data";
@@ -1013,7 +1013,9 @@ async function drawWithRoutes(t: Trip, i: number): Promise<{ path: Spot[] | null
       if (last && !ride && !last.ride) last.dots.push(...l.dots);
       else legs.push({ ride, dots: [...l.dots] });
     }
-    const r = await piecesRoutes(legs, { from: fromStop, to: toStop }, (d) => curve(d), extra, (d, ride) => (ride ? snapLeg(d, "ride") : matchOnMap(d, "walk")));
+    const r = newOn()
+      ? await piecesNew(legs, { from: fromStop, to: toStop }, matchPlain, byCar(t))
+      : await piecesRoutes(legs, { from: fromStop, to: toStop }, (d) => curve(d), extra, (d, ride) => (ride ? snapLeg(d, "ride") : matchOnMap(d, "walk")));
     if (r.later) return { path: null, guess: false, later: true };
     return { path: r.path.length >= 2 ? await ends(r.path) : null, guess: false, later, guessed: r.guessed };
   }
@@ -1022,7 +1024,7 @@ async function drawWithRoutes(t: Trip, i: number): Promise<{ path: Spot[] | null
   if (metres(s, e) < 5) return { path: null, guess: false, later: false };
   // (Missed by the phone: Google's way, picked by your dots walking out of and into the stops when
   // there are some, Mochi Mochi to Home, Dec 5.)
-  if (extra.from.length + extra.to.length >= 3) {
+  if (!newOn() && extra.from.length + extra.to.length >= 3) {
     const r = await legRoute([...extra.from, ...extra.to], s, e, byCar(t) ? "DRIVE" : "WALK", (d) => curve(d));
     if (r.later) return { path: null, guess: false, later: true };
     if (r.path.length >= 2) return { path: await ends(r.path), guess: true, later };
