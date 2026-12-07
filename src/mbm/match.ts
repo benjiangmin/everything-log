@@ -397,6 +397,16 @@ function between(g: Graph, a: Cand, b: Cand, r: ReturnType<typeof reach>): { len
 }
 
 // The walk, along the map. Null when the map isn't known here (or has nothing near).
+// The spot on a street (or named walk like East Campus Mall; not a footpath or driveway) nearest a
+// stop's pin, within 80 m: where routes to and from the stop end. Null: none that near, or the map
+// isn't known there.
+export async function streetSpotNear(pin: Spot): Promise<Spot | null> {
+  const { g } = await graphAround([pin], false, true);
+  if (!g) return null;
+  const c = candidates(g, g.xy(pin), 80)[0];
+  return c ? g.back(c.q) : null;
+}
+
 export async function alongTheMap(seen: Seen[], opts: { roadsOnly?: boolean; noPaths?: boolean } = {}): Promise<{ path: Spot[]; unknown: boolean } | null> {
   if (seen.length < 2) return null;
   const { g, unknown } = await graphAround(seen.map((s) => s.p), !!opts.roadsOnly, !!opts.noPaths);

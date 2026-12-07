@@ -1006,6 +1006,9 @@ async function drawWithRoutes(t: Trip, i: number): Promise<{ path: Spot[] | null
     const m = await alongTheMap([{ p: end, sd: 4, r: 25 }, { p: stop, sd: 30, r: 80 }], { noPaths: true }).catch(() => null);
     if (!m || m.unknown) later = later || !m;
     if (!m || m.path.length < 2) return null;
+    // (Only along the streets: a straight jump across where the map has no way (out of a lot by
+    // Chapter, back to the corner) made a triangle, Dec 5. Then the route ends where it ends.)
+    if (m.path.length === 2 && metres(m.path[0], m.path[1]) > 5) return null;
     const len = m.path.reduce((x, q, k) => x + (k ? metres(m.path[k - 1], q) : 0), 0);
     // (Not a way round the block to get there.)
     return len <= metres(end, stop) * 2 + 40 ? m.path : null;
