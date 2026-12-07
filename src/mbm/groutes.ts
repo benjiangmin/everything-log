@@ -177,7 +177,9 @@ export async function legRoute(
   const first = await routesBetween(from, to, [], mode);
   if (!first) return { path: [], guess: false, later: true };
   if (!first.length) return dotsLine();
-  if (good.length < 3) return { path: first[0], guess: false, later: false };
+  // (Too few clear dots away from the two stops to judge by (a short walk next door, every dot by
+  // one building or the other: Russell Labs to Steenbock, Dec 4): Google's own route.)
+  if (good.length < 3 || clear(away).length < 5) return { path: first[0], guess: false, later: false };
   // The best: the most of your dots near it; near enough the same, the one they're closest to.
   const scored = first.map((r) => ({ r, ...fit(r, judge) }));
   const top = Math.max(...scored.map((x) => x.share));
