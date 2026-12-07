@@ -1372,9 +1372,8 @@ function Route({ path, dashed, dotted = false, lit, faded }: { path: Spot[]; das
     // Faded: the route's color paled toward the map's land instead.)
     const color = lit ? paint.lit : faded ? mixHex(paint.route, "#e8e6e1", 0.7) : paint.route;
     const opacity = 1;
-    // (Wide, like a map app's directions, with a white edge so it reads over the streets: a few
-    // metres either way don't show.)
-    const weight = lit ? 10 : 8;
+    // (Wide, like a map app's directions, with no edge: a few metres either way don't show.)
+    const weight = lit ? 9 : 7;
     // Dotted: round dots along it (from a route's end to its stop's pin).
     if (dotted) {
       const dots = new maps.Polyline({
@@ -1387,10 +1386,6 @@ function Route({ path, dashed, dotted = false, lit, faded }: { path: Spot[]; das
       });
       return () => dots.setMap(null);
     }
-    const edge = dashed
-      ? null
-      : // (Every white edge under every line, so where two lines meet the edge never cuts across one.)
-        new maps.Polyline({ path, map, clickable: false, strokeColor: "#ffffff", strokeOpacity: 1, strokeWeight: weight + 3, zIndex: lit ? 3 : 1 });
     const line = new maps.Polyline({
       path,
       map,
@@ -1406,7 +1401,6 @@ function Route({ path, dashed, dotted = false, lit, faded }: { path: Spot[]; das
     });
     return () => {
       line.setMap(null);
-      edge?.setMap(null);
     };
   }, [map, maps, path, dashed, dotted, lit, faded, paint]);
   return null;
