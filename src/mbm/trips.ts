@@ -251,8 +251,9 @@ export function buildTrips(visits: Visit[], points: RoutePoint[]): Trip[] {
 
     const kept = pieces.filter((p) => p.path.length >= 2);
     if (!kept.length) continue;
-    if (byFrom.length && !kept[0].missing) kept[0].by = { ...kept[0].by, from: byFrom };
-    if (byTo.length && !kept[kept.length - 1].missing) kept[kept.length - 1].by = { ...kept[kept.length - 1].by, to: byTo };
+    // (On a stretch the phone missed too: the new routes use them to pick the way, groutes.ts.)
+    if (byFrom.length) kept[0].by = { ...kept[0].by, from: byFrom };
+    if (byTo.length) kept[kept.length - 1].by = { ...kept[kept.length - 1].by, to: byTo };
     // A loose bit that never really goes anywhere (a few dots of GPS drift, or wandering around
     // the stop it's attached to) isn't a trip.
     if (!from || !to) {

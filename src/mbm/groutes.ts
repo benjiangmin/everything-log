@@ -29,7 +29,7 @@ type Mode = "WALK" | "DRIVE" | "BICYCLE";
 // other suggestions. Kept in this browser. Null: couldn't ask just now.
 export async function routesBetween(a: Spot, b: Spot, via: Spot[], mode: Mode): Promise<Spot[][] | null> {
   const f = (s: Spot) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`;
-  const id = `mbm-groutes:v1:${mode}:${[a, ...via, b].map(f).join(">")}`;
+  const id = `mbm-groutes:v2:${mode}:${[a, ...via, b].map(f).join(">")}`;
   try {
     const kept = localStorage.getItem(id);
     if (kept) return JSON.parse(kept) as Spot[][];
@@ -42,7 +42,8 @@ export async function routesBetween(a: Spot, b: Spot, via: Spot[], mode: Mode): 
       body: JSON.stringify({
         origin: at(a),
         destination: at(b),
-        ...(via.length ? { intermediates: via.map(at) } : { computeAlternativeRoutes: true }),
+        // (Stop points only passed by: no stopping there, so no turning round at one, Dec 6.)
+        ...(via.length ? { intermediates: via.map((s) => ({ ...at(s), via: true })) } : { computeAlternativeRoutes: true }),
         travelMode: mode,
       }),
     });
@@ -76,23 +77,34 @@ function fromLine(p: Spot, line: Spot[]): number {
 const clear = (dots: Dot[]) => dots.filter((d) => (d.acc ?? 99) <= 30);
 const room = (d: Dot) => Math.max(25, (d.acc ?? 20) * 1.5);
 
-// How well a route fits: the share of your clear dots near it, and the stretches that aren't (three
-// clear dots or more in a row, well off it: where you went another way).
-function fit(route: Spot[], dots: Dot[]): { share: number; off: Dot[][] } {
+// How well a route fits: the share of your clear dots near it, how far they are from it on average,
+// the stretches that are off it (three clear dots or more in a row, well off: you went another way)
+// and the ones that lean off it (four or more in a row, 20 m+ off: the street beside it, the other
+// half of a split street like N Park St, Dec 5; not just the other sidewalk of a wide street: 20 m).
+function fit(route: Spot[], dots: Dot[]): { share: number; mean: number; off: Dot[][]; lean: Dot[][] } {
   const good = clear(dots);
-  if (!good.length) return { share: 1, off: [] };
-  const near = good.map((d) => fromLine(d, route) <= room(d));
-  const off: Dot[][] = [];
-  let run: Dot[] = [];
-  good.forEach((d, i) => {
-    if (!near[i]) run.push(d);
-    else {
-      if (run.length >= 3) off.push(run);
-      run = [];
-    }
-  });
-  if (run.length >= 3) off.push(run);
-  return { share: near.filter(Boolean).length / good.length, off };
+  if (!good.length) return { share: 1, mean: 0, off: [], lean: [] };
+  const d = good.map((p) => fromLine(p, route));
+  const runs = (bad: (i: number) => boolean, n: number) => {
+    const out: Dot[][] = [];
+    let run: Dot[] = [];
+    good.forEach((p, i) => {
+      if (bad(i)) run.push(p);
+      else {
+        if (run.length >= n) out.push(run);
+        run = [];
+      }
+    });
+    if (run.length >= n) out.push(run);
+    return out;
+  };
+  const near = d.map((x, i) => x <= room(good[i]));
+  return {
+    share: near.filter(Boolean).length / good.length,
+    mean: d.reduce((a, b) => a + b, 0) / d.length,
+    off: runs((i) => !near[i], 3),
+    lean: runs((i) => d[i] > 20, 4),
+  };
 }
 
 // Points along a walk that goes nowhere in particular (out and back to the same place): one every
@@ -124,32 +136,42 @@ export async function legRoute(
   to: Spot,
   mode: Mode,
   smooth: (d: Dot[]) => Spot[],
+  extra: Dot[] = [],
 ): Promise<{ path: Spot[]; guess: boolean; later: boolean }> {
-  const good = clear(dots);
-  const dotsLine = () => ({ path: smooth(dots), guess: true, later: false });
+  // (Judged by your dots on the way and the ones walking out of / into the stops at its ends.)
+  const judge = [...extra.filter((d) => d.t <= (dots[0]?.t ?? Infinity)), ...dots, ...extra.filter((d) => d.t > (dots[0]?.t ?? Infinity))];
+  const good = clear(judge);
+  const dotsLine = () => ({ path: smooth(dots.length >= 2 ? dots : judge), guess: true, later: false });
   let spread = 0;
   for (const d of good) spread = Math.max(spread, metres(d, from));
   if (metres(from, to) < 120 && spread > 200) {
     const routes = await routesBetween(from, to, along(dots), mode);
     if (!routes) return { path: [], guess: false, later: true };
-    return routes[0] && fit(routes[0], dots).share >= FITS ? { path: routes[0], guess: false, later: false } : dotsLine();
+    return routes[0] && fit(routes[0], judge).share >= FITS ? { path: routes[0], guess: false, later: false } : dotsLine();
   }
   const first = await routesBetween(from, to, [], mode);
   if (!first) return { path: [], guess: false, later: true };
   if (!first.length) return dotsLine();
-  if (good.length < 5) return { path: first[0], guess: false, later: false };
-  let best = first.map((r) => ({ r, ...fit(r, dots) })).sort((x, y) => y.share - x.share)[0];
+  if (good.length < 3) return { path: first[0], guess: false, later: false };
+  // The best: the most of your dots near it; near enough the same, the one they're closest to.
+  const scored = first.map((r) => ({ r, ...fit(r, judge) }));
+  const top = Math.max(...scored.map((x) => x.share));
+  let best = scored.filter((x) => x.share >= top - 0.05).sort((x, y) => x.mean - y.mean)[0];
+  // Off it (or leaning off it, the street beside): a point to pass by, the middle dot of the longest
+  // such stretch (mid-block, not where streets cross), and ask again. Up to three.
   const via: Dot[] = [];
-  for (let k = 0; k < 3 && best.share < FITS && best.off.length; k++) {
-    const run = [...best.off].sort((x, y) => y.length - x.length)[0];
-    const far = run.reduce((m, d) => (fromLine(d, best.r) > fromLine(m, best.r) ? d : m), run[0]);
-    via.push(far);
+  for (let k = 0; k < 3; k++) {
+    const runs = best.share < FITS ? best.off : best.lean;
+    if (!runs.length) break;
+    const run = [...runs].sort((x, y) => y.length - x.length)[0];
+    via.push(run[Math.floor(run.length / 2)]);
     via.sort((x, y) => x.t - y.t);
     const again = await routesBetween(from, to, via, mode);
     if (!again) return { path: [], guess: false, later: true };
     if (!again[0]) break;
-    const f = fit(again[0], dots);
-    if (f.share > best.share) best = { r: again[0], ...f };
+    const f = fit(again[0], judge);
+    if (f.share > best.share + 0.02 || (f.share >= best.share - 0.02 && f.mean < best.mean - 3)) best = { r: again[0], ...f };
+    else break; // (no better for it: as good as it gets)
   }
   return best.share >= FITS ? { path: best.r, guess: false, later: false } : dotsLine();
 }
@@ -163,6 +185,7 @@ export async function piecesRoutes(
   legs: { ride: boolean; dots: Dot[] }[],
   ends: { from: Spot | null; to: Spot | null },
   smooth: (d: Dot[]) => Spot[],
+  extra: { from: Dot[]; to: Dot[] } = { from: [], to: [] },
 ): Promise<{ path: Spot[]; guessed: Spot[][]; later: boolean }> {
   const out: Spot[] = [];
   const guessed: Spot[][] = [];
@@ -191,10 +214,33 @@ export async function piecesRoutes(
       out.push(from);
       continue;
     }
-    const r = await legRoute(l.dots, from, to, l.ride ? "DRIVE" : "WALK", smooth);
+    const r = await legRoute(l.dots, from, to, l.ride ? "DRIVE" : "WALK", smooth, [...(k === 0 ? extra.from : []), ...(k === legs.length - 1 ? extra.to : [])]);
     if (r.later) later = true;
     if (r.guess) guessed.push(r.path);
     out.push(...r.path);
   }
   return { path: out, guessed, later };
+}
+
+// The route cut where it passes closest to the stop (at its start, or its end): it doesn't run on
+// past the stop and back (University Theatre, Dec 5: your last clear dot was south of its door).
+export function trimAt(path: Spot[], stop: Spot, atStart: boolean): Spot[] {
+  if (path.length < 2) return path;
+  const k = Math.cos((stop.lat * Math.PI) / 180);
+  const half = Math.ceil(path.length / 2);
+  let best = { i: atStart ? 0 : path.length - 2, u: atStart ? 0 : 1, d: Infinity };
+  const from = atStart ? 0 : Math.max(0, path.length - 1 - half);
+  const to = atStart ? Math.min(path.length - 1, half) : path.length - 1;
+  for (let i = from; i < to; i++) {
+    const a = path[i], b = path[i + 1];
+    const ax = (a.lng - stop.lng) * 111320 * k, ay = (a.lat - stop.lat) * 110540;
+    const bx = (b.lng - stop.lng) * 111320 * k, by = (b.lat - stop.lat) * 110540;
+    const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
+    const u = l ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l)) : 0;
+    const d = Math.hypot(ax + u * dx, ay + u * dy);
+    if (d < best.d) best = { i, u, d };
+  }
+  const a = path[best.i], b = path[best.i + 1];
+  const q = { lat: a.lat + (b.lat - a.lat) * best.u, lng: a.lng + (b.lng - a.lng) * best.u };
+  return atStart ? [q, ...path.slice(best.i + 1)] : [...path.slice(0, best.i + 1), q];
 }

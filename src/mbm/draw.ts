@@ -7,7 +7,7 @@ import { closestOnOutline, contains, entrancesOf, mapIn, nothingBetween, streets
 import { driftOn, driftRuns, indoorRuns } from "@/mbm/drift";
 import { offStreetEnds, ontoStreetsMarked, roadsOn } from "@/mbm/roads";
 import { alongTheMap, noRetraceSpots, seenFrom, type Seen } from "@/mbm/match";
-import { googleOn, piecesRoutes, routesBetween } from "@/mbm/groutes";
+import { googleOn, legRoute, piecesRoutes, routesBetween, trimAt } from "@/mbm/groutes";
 import { alongside } from "@/mbm/alongside";
 import { fitsTrusted } from "@/mbm/routefit";
 import { buildTrips, decodePolyline, fitToEntries, metres, type Piece, type Spot, type Trip, yourDoor } from "@/mbm/trips";
@@ -979,6 +979,16 @@ async function drawWithRoutes(t: Trip, i: number): Promise<{ path: Spot[] | null
   const b = p.path[p.path.length - 1];
   const fromStop = i === 0 && t.fromId ? (t.pins?.from ?? a) : null;
   const toStop = i === t.pieces.length - 1 && t.toId ? (t.pins?.to ?? b) : null;
+  // (Your dots walking out of / into the stops: they help pick the way.)
+  const asDots = (s: Spot[] | undefined, at: number): Dot[] => (s ?? []).map((q) => ({ lat: q.lat, lng: q.lng, t: at, speed: null, acc: 15 }));
+  const extra = { from: fromStop ? asDots(p.by?.from, t.start - 1) : [], to: toStop ? asDots(p.by?.to, t.end + 1) : [] };
+  // (Cut where it passes closest to each stop.)
+  const ends = (path: Spot[]) => {
+    let out = path;
+    if (fromStop) out = trimAt(out, fromStop, true);
+    if (toStop) out = trimAt(out, toStop, false);
+    return out.length >= 2 ? out : path;
+  };
   if (!p.missing && (p.dots?.length ?? 0) >= 3) {
     const legs: { ride: boolean; dots: Dot[] }[] = [];
     for (const l of splitLegs(p.dots!)) {
@@ -987,16 +997,23 @@ async function drawWithRoutes(t: Trip, i: number): Promise<{ path: Spot[] | null
       if (last && !ride && !last.ride) last.dots.push(...l.dots);
       else legs.push({ ride, dots: [...l.dots] });
     }
-    const r = await piecesRoutes(legs, { from: fromStop, to: toStop }, (d) => curve(d));
+    const r = await piecesRoutes(legs, { from: fromStop, to: toStop }, (d) => curve(d), extra);
     if (r.later) return { path: null, guess: false, later: true };
-    return { path: r.path.length >= 2 ? r.path : null, guess: false, later: false, guessed: r.guessed };
+    return { path: r.path.length >= 2 ? ends(r.path) : null, guess: false, later: false, guessed: r.guessed };
   }
   const s = fromStop ?? a;
   const e = toStop ?? b;
   if (metres(s, e) < 5) return { path: null, guess: false, later: false };
+  // (Missed by the phone: Google's way, picked by your dots walking out of and into the stops when
+  // there are some, Mochi Mochi to Home, Dec 5.)
+  if (extra.from.length + extra.to.length >= 3) {
+    const r = await legRoute([...extra.from, ...extra.to], s, e, byCar(t) ? "DRIVE" : "WALK", (d) => curve(d));
+    if (r.later) return { path: null, guess: false, later: true };
+    if (r.path.length >= 2) return { path: ends(r.path), guess: true, later: false };
+  }
   const routes = await routesBetween(s, e, [], byCar(t) ? "DRIVE" : "WALK");
   if (!routes) return { path: null, guess: false, later: true };
-  return { path: routes[0] ?? [a, b], guess: true, later: false };
+  return { path: routes[0] ? ends(routes[0]) : [a, b], guess: true, later: false };
 }
 
 // Simpler routes: each trip joined to its stops' pins with a short dotted line (joins), from where
