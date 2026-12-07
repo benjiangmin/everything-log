@@ -30,7 +30,7 @@ type Mode = "WALK" | "DRIVE" | "BICYCLE";
 // A stop as Google knows it: its Google place (or its address) when it's linked to one, so every
 // route to it ends at the same entrance on the street, the way a map app's do (every trip into
 // Theory along the same bit of Lake St, Dec 6); else its spot.
-export type Place = Spot & { googleId?: string | null; address?: string | null; pin?: Spot };
+export type Place = Spot & { googleId?: string | null; address?: string | null };
 
 export async function routesBetween(a: Place, b: Place, via: Spot[], mode: Mode): Promise<Spot[][] | null> {
   const f = (s: Place) => s.googleId ?? s.address ?? `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`;
@@ -70,48 +70,6 @@ export async function routesBetween(a: Place, b: Place, via: Spot[], mode: Mode)
   } catch {
     return null;
   }
-}
-
-// A stop's doors: where Google's walking routes meet its place, asked from four ways round it
-// (400 m north, east, south and west, in and out). Google picks the meeting point per route, by
-// which way you come or go, so trips in and out of Steenbock met it at different spots (Dec 6).
-// Nearest your pin first. Null: couldn't ask just now.
-const doorsKept = new Map<string, Promise<Spot[] | null>>();
-function doorsOf(p: Place): Promise<Spot[] | null> {
-  const key = p.googleId ?? p.address;
-  if (!key) return Promise.resolve(null);
-  const kept = doorsKept.get(key);
-  if (kept) return kept;
-  const k = Math.cos((p.lat * Math.PI) / 180);
-  const far = [[400, 0], [0, 400], [-400, 0], [0, -400]].map(([n, e]) => ({ lat: p.lat + n / 110540, lng: p.lng + e / (111320 * k) }));
-  const ask = (async () => {
-    const got = await Promise.all(far.flatMap((f) => [routesBetween(f, p, [], "WALK"), routesBetween(p, f, [], "WALK")]));
-    if (got.some((g) => !g)) return null;
-    const ends: Spot[] = [];
-    got.forEach((g, i) => {
-      const r = g![0];
-      if (!r) return;
-      const q = i % 2 ? r[0] : r[r.length - 1];
-      if (!ends.some((e) => metres(e, q) < 8)) ends.push(q);
-    });
-    return ends.sort((a, b) => metres(a, p) - metres(b, p));
-  })();
-  doorsKept.set(key, ask);
-  ask.then((d) => d || doorsKept.delete(key));
-  return ask;
-}
-
-// The spot every route in and out of a stop meets it at: its door nearest your pin, the same for
-// every trip, so routes in and out run together (Steenbock, Ag Hall, Dec 6). (Not another door
-// your dots seem to have used: dots by a building bounce about too much to tell doors 30 m apart,
-// and it split McDonald's in two, Dec 4.) Not linked to a place: its pin, as before.
-export async function atDoor(p: Place | null): Promise<Place | null> {
-  if (!p) return p;
-  const ds = await doorsOf(p);
-  if (!ds?.length) return p;
-  const door = ds[0];
-  // (The pin kept: which of your dots are by the stop goes by it, not by the door.)
-  return { lat: door.lat, lng: door.lng, pin: { lat: p.lat, lng: p.lng } };
 }
 
 // Old things kept in this browser that nothing reads now: map squares from before (mbm-map v1-v6)
@@ -205,7 +163,7 @@ export async function legRoute(
   // (Not the dots by either end: walking into or out of the building there, which no route follows
   // (Home to University Theatre fit nothing for your dots round the theatre, Dec 5). Unless that's
   // most of them.)
-  const away = all.filter((d) => metres(d, from.pin ?? from) > 80 && metres(d, to.pin ?? to) > 80);
+  const away = all.filter((d) => metres(d, from) > 80 && metres(d, to) > 80);
   const judge = clear(away).length >= 5 ? away : all;
   const good = clear(judge);
   const dotsLine = () => ({ path: smooth(dots.length >= 2 ? dots : judge), guess: true, later: false });
