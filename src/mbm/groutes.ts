@@ -550,12 +550,73 @@ function reachOf(dots: Dot[]): number {
   return a.length ? a[Math.floor(a.length / 2)] : 15;
 }
 
+// The shape check (Dec 7, tried on five days: one switch in ten chances, the shortcut by SAC on
+// Dec 6, and none wrong). Where several trustworthy dots in a row (moving, the phone sure to 30 m)
+// sit off the matched line by more than their own accuracy, the map is asked for the other walking
+// routes through that stretch (widened each way by twice its biggest gap, so they start before any
+// fork), and one is taken instead only when it follows the dots in order clearly better: by more
+// than their typical accuracy there (the Fréchet distance, so one stray dot can't pull it).
+function frechet(P: Spot[], Q: Spot[]): number {
+  let prev = new Array(Q.length).fill(Infinity);
+  for (let i = 0; i < P.length; i++) {
+    const cur = new Array(Q.length).fill(Infinity);
+    for (let j = 0; j < Q.length; j++) {
+      const d = metres(P[i], Q[j]);
+      const best = i === 0 && j === 0 ? 0 : Math.min(prev[j], j ? cur[j - 1] : Infinity, j ? prev[j - 1] : Infinity);
+      cur[j] = Math.max(best, d);
+    }
+    prev = cur;
+  }
+  return prev[Q.length - 1];
+}
+async function shapeCheck(dots: Dot[], line: Spot[], alts: (a: Spot, b: Spot) => Promise<Spot[][] | "later">): Promise<Spot[]> {
+  const P: Dot[] = [];
+  for (const d of dots) if (!P.length || metres(P[P.length - 1], d) >= 8) P.push(d);
+  const acc = (d: Dot) => d.acc ?? 30;
+  const trusted = (d: Dot) => d.speed != null && d.speed >= 0.6 && acc(d) <= 30;
+  const gap = P.map((d) => fromLine(d, line));
+  const off = P.map((d, i) => gap[i] > acc(d));
+  let out = line;
+  for (let i = 1; i < P.length - 1; ) {
+    if (!off[i]) { i++; continue; }
+    let j = i;
+    while (j + 1 < P.length - 1 && off[j + 1]) j++;
+    const run = P.slice(i, j + 1);
+    if (run.filter(trusted).length >= 2 && off[j + 1] === false) {
+      const reach = 2 * Math.max(...gap.slice(i, j + 1));
+      let a = i - 1, b = j + 1, run2 = 0;
+      while (a > 0 && run2 < reach) { run2 += metres(P[a - 1], P[a]); a--; }
+      run2 = 0;
+      while (b < P.length - 1 && run2 < reach) { run2 += metres(P[b], P[b + 1]); b++; }
+      const L = dense(out, 2);
+      const near = (p: Spot, from = 0) => { let k = from; for (let q = from; q < L.length; q++) if (metres(p, L[q]) < metres(p, L[k])) k = q; return k; };
+      const ia = near(P[a]);
+      const ib = near(P[b], ia);
+      const stretch = P.slice(a, b + 1);
+      const base = frechet(stretch, L.slice(ia, ib + 1));
+      const others = await alts(L[ia], L[ib]);
+      if (others !== "later") {
+        const margin = [...stretch.map(acc)].sort((x, y) => x - y)[Math.floor(stretch.length / 2)];
+        let best: Spot[] | null = null, score = base - margin;
+        for (const r of others) {
+          const f = frechet(stretch, dense(r, 4));
+          if (f < score) [best, score] = [r, f];
+        }
+        if (best) out = [...L.slice(0, ia), ...best, ...L.slice(ib + 1)];
+      }
+    }
+    i = j + 1;
+  }
+  return out;
+}
+
 export async function piecesNew(
   legs: { ride: boolean; dots: Dot[] }[],
   ends: { from: Place | null; to: Place | null },
   match: (dots: Dot[], ride: boolean) => Promise<Spot[] | null | "later">,
   car: boolean,
   onto: (line: Spot[]) => Promise<Spot[]> = async (l) => l,
+  alts?: (a: Spot, b: Spot) => Promise<Spot[][] | "later">,
 ): Promise<{ path: Spot[]; guessed: Spot[][]; later: boolean }> {
   let later = false;
   const L = legs.map((l, k) => ({
@@ -566,7 +627,7 @@ export async function piecesNew(
   for (const l of L) {
     const m = await match(l.dots, l.ride);
     if (m === "later") later = true;
-    else if (m && m.length >= 2) mid = [...mid, ...m];
+    else if (m && m.length >= 2) mid = [...mid, ...(alts && !l.ride ? await shapeCheck(l.dots, m, alts) : m)];
   }
   if (mid.length < 2) {
     if (!ends.from || !ends.to) return { path: [], guessed: [], later };

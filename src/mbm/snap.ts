@@ -590,3 +590,28 @@ export async function matchPlain(dots: Dot[], ride: boolean): Promise<Spot[] | n
   } catch {}
   return line.length >= 2 ? line : null;
 }
+
+// The map's walking routes between two points: its best and up to three others (?routes=new's shape
+// check, groutes.ts). "later": the server couldn't be asked just now.
+export async function walkAlternates(a: Spot, b: Spot): Promise<Spot[][] | "later"> {
+  const id = `mbm-alts:v1:${hash(`${a.lat.toFixed(5)},${a.lng.toFixed(5)};${b.lat.toFixed(5)},${b.lng.toFixed(5)}`)}`;
+  try {
+    const kept = localStorage.getItem(id);
+    if (kept) return JSON.parse(kept) as Spot[][];
+  } catch {}
+  const body = JSON.stringify({ locations: [{ lat: a.lat, lon: a.lng }, { lat: b.lat, lon: b.lng }], costing: "pedestrian", alternates: 3, directions_type: "none" });
+  let res: Response;
+  try {
+    res = await queued(() => fetch(SERVER.replace("trace_route", "route"), { method: "POST", headers: { "Content-Type": "application/json" }, body }));
+  } catch {
+    return "later";
+  }
+  if (res.status === 429 || res.status >= 500) return "later";
+  const answer = (await res.json().catch(() => ({}))) as { trip?: { legs?: { shape?: string }[] }; alternates?: { trip?: { legs?: { shape?: string }[] } }[] };
+  const trips = [answer.trip, ...(answer.alternates ?? []).map((x) => x.trip)].filter(Boolean);
+  const out = trips.map((t) => (t!.legs ?? []).flatMap((l) => (l.shape ? decodePolyline(l.shape, 6) : []))).filter((l) => l.length >= 2);
+  try {
+    localStorage.setItem(id, JSON.stringify(out.map((l) => l.map((q) => ({ lat: +q.lat.toFixed(6), lng: +q.lng.toFixed(6) })))));
+  } catch {}
+  return out;
+}
