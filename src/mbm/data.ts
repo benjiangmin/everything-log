@@ -34,7 +34,7 @@ export type Visit = {
   stopNeedsOutline?: boolean; // an unnamed stop whose building hasn't been looked up yet
   arriving?: boolean; // (not saved yet: you're standing still in a named place's building, arrival.ts)
   placeOwn?: string | null; // (047) your name for its place
-  placeReal?: { name: string; address: string | null } | null; // (047) the actual place it's linked to
+  placeReal?: { name: string; address: string | null; googleId?: string | null } | null; // (047) the actual place it's linked to
   placeDoor?: { lat: number; lng: number }; // (134) the door you use at its place: routes go in and out by it
   doors?: { lat: number; lng: number; n: number }[]; // (141) the doors you use there, learned from your dots: doors.ts
 };
@@ -140,7 +140,7 @@ export async function getDay(dayKey: string, opts: { points?: boolean } = {}): P
   }
   let realNames = true; // (047 run: places have your name and the actual place)
   const [firstVisits, pointRows, phoneRows, busRows] = await Promise.all([
-    visitsOn("id, arrived_at, departed_at, lat, lng, auto_name, outline, outline_checked, places(id, name, lat, lng, outline, outline_checked, own_name, real_name, real_address)")
+    visitsOn("id, arrived_at, departed_at, lat, lng, auto_name, outline, outline_checked, places(id, name, lat, lng, outline, outline_checked, own_name, real_name, real_address, google_id)")
       .then((r) => {
         realNames = !r.error;
         return r;
@@ -161,7 +161,7 @@ export async function getDay(dayKey: string, opts: { points?: boolean } = {}): P
       .limit(500), // (103 not run yet: none; or without its name)
   ]);
   const visitRows = firstVisits.error ? await visitsOn("id, arrived_at, departed_at, lat, lng, places(name)") : firstVisits; // 006 not run yet
-  type PlaceRow = { id?: string; name: string; lat?: number; lng?: number; outline?: Outline | null; outline_checked?: boolean; own_name?: string | null; real_name?: string | null; real_address?: string | null };
+  type PlaceRow = { id?: string; name: string; lat?: number; lng?: number; outline?: Outline | null; outline_checked?: boolean; own_name?: string | null; real_name?: string | null; real_address?: string | null; google_id?: string | null };
   type VisitRow = Omit<Visit, "place" | "auto_name"> & { auto_name?: string | null; places: PlaceRow | PlaceRow[] | null };
   const visits: Visit[] = visitRows.error
     ? []
@@ -180,7 +180,7 @@ export async function getDay(dayKey: string, opts: { points?: boolean } = {}): P
         // search, not just a name. Before, it only had the name box.)
         const names =
           place && "real_name" in place
-            ? { placeOwn: place.own_name ?? null, placeReal: place.real_name ? { name: place.real_name, address: place.real_address ?? null } : null }
+            ? { placeOwn: place.own_name ?? null, placeReal: place.real_name ? { name: place.real_name, address: place.real_address ?? null, googleId: place.google_id ?? null } : null }
             : !place && realNames
               ? { placeOwn: null, placeReal: null }
               : {};

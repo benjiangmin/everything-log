@@ -7,7 +7,7 @@ import { closestOnOutline, contains, entrancesOf, mapIn, nothingBetween, streets
 import { driftOn, driftRuns, indoorRuns } from "@/mbm/drift";
 import { offStreetEnds, ontoStreetsMarked, roadsOn } from "@/mbm/roads";
 import { alongTheMap, noRetraceSpots, seenFrom, type Seen } from "@/mbm/match";
-import { googleOn, legRoute, piecesRoutes, routesBetween, trimAt } from "@/mbm/groutes";
+import { googleOn, legRoute, piecesRoutes, routesBetween, type Place } from "@/mbm/groutes";
 import { alongside } from "@/mbm/alongside";
 import { fitsTrusted } from "@/mbm/routefit";
 import { buildTrips, decodePolyline, fitToEntries, metres, type Piece, type Spot, type Trip, yourDoor } from "@/mbm/trips";
@@ -988,46 +988,21 @@ async function drawWithRoutes(t: Trip, i: number): Promise<{ path: Spot[] | null
   if ((edgeFrom && i === 0) || (edgeTo && i === n - 1)) return { path: [], guess: false, later: false, skip: true };
   const first = edgeFrom ? 1 : 0;
   const last = edgeTo ? n - 2 : n - 1;
-  const fromStop = i === first && t.fromId ? (t.pins?.from ?? t.pieces[0].path[0]) : null;
-  const toStop = i === last && t.toId ? (t.pins?.to ?? t.pieces[n - 1].path[t.pieces[n - 1].path.length - 1]) : null;
+  // The stops as places (their Google place, or address, when they're linked to one): every route
+  // to a place ends at the same entrance, like a map app's (Dec 6).
+  const pinFrom = t.pins?.from ?? t.pieces[0].path[0];
+  const pinTo = t.pins?.to ?? t.pieces[n - 1].path[t.pieces[n - 1].path.length - 1];
+  const fromStop: Place | null = i === first && t.fromId ? { ...pinFrom, ...(t.places?.from ?? {}) } : null;
+  const toStop: Place | null = i === last && t.toId ? { ...pinTo, ...(t.places?.to ?? {}) } : null;
   // (Your dots walking out of / into the stops: they help pick the way.)
   const asDots = (s: Spot[] | undefined, at: number): Dot[] => (s ?? []).map((q) => ({ lat: q.lat, lng: q.lng, t: at, speed: null, acc: 15 }));
   const extra = {
     from: fromStop ? asDots(t.pieces[0].by?.from ?? p.by?.from, t.start - 1) : [],
     to: toStop ? asDots(t.pieces[n - 1].by?.to ?? p.by?.to, t.end + 1) : [],
   };
-  // Each end: cut where it passes closest to the stop, then on along the streets to the spot on
-  // them nearest the stop's pin, so every trip to and from a stop meets the same spot (one dotted
-  // line in, not one from wherever each trip's dots stopped: Home, Dec 5).
-  let later = false;
-  const toStreet = async (end: Spot, stop: Spot): Promise<Spot[] | null> => {
-    // (Streets and named walks like East Campus Mall, not footpaths: a footpath round the back of the
-    // building took the line on past it and round, University Theatre and Chapter, Dec 5.)
-    const m = await alongTheMap([{ p: end, sd: 4, r: 25 }, { p: stop, sd: 30, r: 80 }], { noPaths: true }).catch(() => null);
-    if (!m || m.unknown) later = later || !m;
-    if (!m || m.path.length < 2) return null;
-    // (Only along the streets: a straight jump across where the map has no way (out of a lot by
-    // Chapter, back to the corner) made a triangle, Dec 5. Then the route ends where it ends.)
-    if (m.path.length === 2 && metres(m.path[0], m.path[1]) > 5) return null;
-    const len = m.path.reduce((x, q, k) => x + (k ? metres(m.path[k - 1], q) : 0), 0);
-    // (Not a way round the block to get there.)
-    return len <= metres(end, stop) * 2 + 40 ? m.path : null;
-  };
-  const ends = async (path: Spot[]) => {
-    let out = path;
-    if (fromStop) out = trimAt(out, fromStop, true);
-    if (toStop) out = trimAt(out, toStop, false);
-    if (out.length < 2) out = path;
-    if (fromStop) {
-      const m = await toStreet(out[0], fromStop);
-      if (m) out = [...[...m].reverse().slice(0, -1), ...out];
-    }
-    if (toStop) {
-      const m = await toStreet(out[out.length - 1], toStop);
-      if (m) out = [...out, ...m.slice(1)];
-    }
-    return noRetraceSpots(out);
-  };
+  // (Google's line as it is: nothing trimmed or added at the ends, the pins joined on dotted.)
+  const later = false;
+  const ends = async (path: Spot[]) => noRetraceSpots(path);
   if (!p.missing && (p.dots?.length ?? 0) >= 3) {
     const legs: { ride: boolean; dots: Dot[] }[] = [];
     for (const l of splitLegs(p.dots!)) {

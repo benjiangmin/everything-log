@@ -27,14 +27,20 @@ type Mode = "WALK" | "DRIVE" | "BICYCLE";
 
 // Google's routes from a to b (through via, in order): its best and, with no stops on the way, its
 // other suggestions. Kept in this browser. Null: couldn't ask just now.
-export async function routesBetween(a: Spot, b: Spot, via: Spot[], mode: Mode): Promise<Spot[][] | null> {
-  const f = (s: Spot) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`;
+// A stop as Google knows it: its Google place (or its address) when it's linked to one, so every
+// route to it ends at the same entrance on the street, the way a map app's do (every trip into
+// Theory along the same bit of Lake St, Dec 6); else its spot.
+export type Place = Spot & { googleId?: string | null; address?: string | null };
+
+export async function routesBetween(a: Place, b: Place, via: Spot[], mode: Mode): Promise<Spot[][] | null> {
+  const f = (s: Place) => s.googleId ?? s.address ?? `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`;
   const id = `mbm-groutes:v2:${mode}:${[a, ...via, b].map(f).join(">")}`;
   try {
     const kept = localStorage.getItem(id);
     if (kept) return JSON.parse(kept) as Spot[][];
   } catch {}
-  const at = (s: Spot) => ({ location: { latLng: { latitude: +s.lat.toFixed(6), longitude: +s.lng.toFixed(6) } } });
+  const at = (s: Place) =>
+    s.googleId ? { placeId: s.googleId } : s.address ? { address: s.address } : { location: { latLng: { latitude: +s.lat.toFixed(6), longitude: +s.lng.toFixed(6) } } };
   try {
     const res = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
       method: "POST",
@@ -43,7 +49,7 @@ export async function routesBetween(a: Spot, b: Spot, via: Spot[], mode: Mode): 
         origin: at(a),
         destination: at(b),
         // (Stop points only passed by: no stopping there, so no turning round at one, Dec 6.)
-        ...(via.length ? { intermediates: via.map((s) => ({ ...at(s), via: true })) } : { computeAlternativeRoutes: true }),
+        ...(via.length ? { intermediates: via.map((s) => ({ ...at({ lat: s.lat, lng: s.lng }), via: true })) } : { computeAlternativeRoutes: true }),
         travelMode: mode,
       }),
     });
@@ -146,14 +152,19 @@ const FITS = 0.8; // (this share of your clear dots near it: it's the way you we
 // later: Google couldn't be asked just now (try again).
 export async function legRoute(
   dots: Dot[],
-  from: Spot,
-  to: Spot,
+  from: Place,
+  to: Place,
   mode: Mode,
   smooth: (d: Dot[]) => Spot[],
   extra: Dot[] = [],
 ): Promise<{ path: Spot[]; guess: boolean; later: boolean }> {
   // (Judged by your dots on the way and the ones walking out of / into the stops at its ends.)
-  const judge = [...extra.filter((d) => d.t <= (dots[0]?.t ?? Infinity)), ...dots, ...extra.filter((d) => d.t > (dots[0]?.t ?? Infinity))];
+  const all = [...extra.filter((d) => d.t <= (dots[0]?.t ?? Infinity)), ...dots, ...extra.filter((d) => d.t > (dots[0]?.t ?? Infinity))];
+  // (Not the dots by either end: walking into or out of the building there, which no route follows
+  // (Home to University Theatre fit nothing for your dots round the theatre, Dec 5). Unless that's
+  // most of them.)
+  const away = all.filter((d) => metres(d, from) > 80 && metres(d, to) > 80);
+  const judge = clear(away).length >= 5 ? away : all;
   const good = clear(judge);
   const dotsLine = () => ({ path: smooth(dots.length >= 2 ? dots : judge), guess: true, later: false });
   let spread = 0;
@@ -175,7 +186,12 @@ export async function legRoute(
   // such stretch (mid-block, not where streets cross), and ask again. Up to three.
   const via: Dot[] = [];
   for (let k = 0; k < 3; k++) {
-    const runs = best.share < FITS ? best.off : best.lean;
+    // (Not by either end: how you came up to a building is the place's entrance's business, and a
+    // point past it took the line on past University Theatre and back, Dec 5.)
+    const runs = (best.share < FITS ? best.off : best.lean).filter((r) => {
+      const mid = r[Math.floor(r.length / 2)];
+      return metres(mid, from) > 80 && metres(mid, to) > 80;
+    });
     if (!runs.length) break;
     const run = [...runs].sort((x, y) => y.length - x.length)[0];
     via.push(run[Math.floor(run.length / 2)]);
@@ -197,7 +213,7 @@ export async function legRoute(
 // guessed: the bits drawn from your dots (nothing fit), shown as guesses.
 export async function piecesRoutes(
   legs: { ride: boolean; dots: Dot[] }[],
-  ends: { from: Spot | null; to: Spot | null },
+  ends: { from: Place | null; to: Place | null },
   smooth: (d: Dot[]) => Spot[],
   extra: { from: Dot[]; to: Dot[] } = { from: [], to: [] },
 ): Promise<{ path: Spot[]; guessed: Spot[][]; later: boolean }> {
@@ -215,20 +231,17 @@ export async function piecesRoutes(
     let to = spot(lastOf(l.dots));
     if (k > 0 && legs[k - 1].ride) from = spot(legs[k - 1].dots[legs[k - 1].dots.length - 1]);
     if (k < legs.length - 1 && legs[k + 1].ride) to = spot(legs[k + 1].dots[0]);
-    if (k === 0 && ends.from) {
-      const near = clear(l.dots).find((d) => metres(d, ends.from!) <= 60);
-      if (near && clear(l.dots).indexOf(near) <= clear(l.dots).length / 3) from = spot(near);
-    }
-    if (k === legs.length - 1 && ends.to) {
-      const near = [...clear(l.dots)].reverse().find((d) => metres(d, ends.to!) <= 60);
-      if (near && clear(l.dots).indexOf(near) >= (2 * clear(l.dots).length) / 3) to = spot(near);
-    }
+    // (The first leg from the stop it left, the last to the stop it got to: as places.)
+    let fromP: Place = from;
+    let toP: Place = to;
+    if (k === 0 && ends.from) fromP = ends.from;
+    if (k === legs.length - 1 && ends.to) toP = ends.to;
     // (Hardly went anywhere: no route, a point.)
-    if (metres(from, to) < 15 && !(l.dots.some((d) => metres(d, from) > 60))) {
-      out.push(from);
+    if (metres(fromP, toP) < 15 && !(l.dots.some((d) => metres(d, fromP) > 60))) {
+      out.push({ lat: fromP.lat, lng: fromP.lng });
       continue;
     }
-    const r = await legRoute(l.dots, from, to, l.ride ? "DRIVE" : "WALK", smooth, [...(k === 0 ? extra.from : []), ...(k === legs.length - 1 ? extra.to : [])]);
+    const r = await legRoute(l.dots, fromP, toP, l.ride ? "DRIVE" : "WALK", smooth, [...(k === 0 ? extra.from : []), ...(k === legs.length - 1 ? extra.to : [])]);
     if (r.later) later = true;
     if (r.guess) guessed.push(r.path);
     out.push(...r.path);

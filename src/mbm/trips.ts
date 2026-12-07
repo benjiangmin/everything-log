@@ -26,6 +26,7 @@ export type Trip = {
   pace: number | null; // metres a second over the recorded dots (walking ~1.4, driving 5+)
   waits: { at: Spot; start: number; end: number }[]; // standing at a stop for a ride (a bus stop)
   pins?: { from: Spot | null; to: Spot | null }; // (the stops' own spots, for simpler routes' ends)
+  places?: { from: { googleId?: string | null; address?: string | null } | null; to: { googleId?: string | null; address?: string | null } | null }; // (as Google knows them: groutes.ts)
   joins?: Spot[][]; // (simpler routes: from a stop's pin to where the line starts, dotted; draw.ts toPins)
 };
 
@@ -101,6 +102,9 @@ function pace(dots: (Spot & { t: number })[]) {
   const s = (dots[dots.length - 1].t - dots[0].t) / 1000;
   return s > 0 ? m / s : null;
 }
+
+// A stop's Google place (or address), when it's linked to one.
+const placeOf = (v: Visit) => ({ googleId: v.placeReal?.googleId ?? null, address: v.placeReal?.address ?? null });
 
 export function buildTrips(visits: Visit[], points: RoutePoint[]): Trip[] {
   const vs = [...visits].sort((a, b) => ms(a.arrived_at) - ms(b.arrived_at));
@@ -277,6 +281,7 @@ export function buildTrips(visits: Visit[], points: RoutePoint[]): Trip[] {
       looseStart: from ? null : spot(dots[0]),
       looseEnd: to ? null : spot(dots[dots.length - 1]),
       pins: { from: from ? spot(from) : null, to: to ? spot(to) : null },
+      places: { from: from ? placeOf(from) : null, to: to ? placeOf(to) : null },
     });
   }
   return trips;
