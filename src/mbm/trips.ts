@@ -13,7 +13,7 @@ export type Spot = { lat: number; lng: number };
 // ends: its first / last spot is a stop, not a dot.
 // (by: your dots walking right by a stop's building as you left it or came to it, left out of the
 // line as you at the stop, but where you came out or went in: roads.ts takes the line in there.)
-export type Piece = { path: Spot[]; missing: boolean; ends?: { from: boolean; to: boolean }; dots?: Dot[]; by?: { from?: Spot[]; to?: Spot[] } };
+export type Piece = { path: Spot[]; missing: boolean; guessed?: Spot[][]; ends?: { from: boolean; to: boolean }; dots?: Dot[]; by?: { from?: Spot[]; to?: Spot[] } };
 export type Trip = {
   key: string;
   fromId: string | null; // the stop it left

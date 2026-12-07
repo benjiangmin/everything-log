@@ -7,7 +7,7 @@ import { closestOnOutline, contains, entrancesOf, mapIn, nothingBetween, streets
 import { driftOn, driftRuns, indoorRuns } from "@/mbm/drift";
 import { offStreetEnds, ontoStreetsMarked, roadsOn } from "@/mbm/roads";
 import { alongTheMap, noRetraceSpots, seenFrom, type Seen } from "@/mbm/match";
-import { googleOn, googleTrip } from "@/mbm/groutes";
+import { googleOn, piecesRoutes, routesBetween } from "@/mbm/groutes";
 import { alongside } from "@/mbm/alongside";
 import { fitsTrusted } from "@/mbm/routefit";
 import { buildTrips, decodePolyline, fitToEntries, metres, type Piece, type Spot, type Trip, yourDoor } from "@/mbm/trips";
@@ -707,7 +707,7 @@ export type PieceDeps = {
   trusted: () => Promise<TrustedRoute[]>; // routes you rated well, then earlier drawings, between this trip's places
   remembered: () => Promise<Spot[] | null>; // the line you last saw between them (a guess for a gap)
 };
-export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ path: Spot[] | null; guess: boolean; later: boolean }> {
+export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ path: Spot[] | null; guess: boolean; later: boolean; guessed?: Spot[][] }> {
   if (roadsOn()) return drawPieceSimply(t, i);
   const p = t.pieces[i];
   const center = deps.center;
@@ -901,7 +901,7 @@ export async function drawPiece(t: Trip, i: number, deps: PieceDeps): Promise<{ 
 // shape the line. Each end stops on the way where your first / last dot was (the stop's pin as a
 // sighting pulled lines onto paths round the far side of its building: Ag Hall, Dec 4); toPins
 // joins it to the pin with a dotted line. A bit the phone missed: the shortest way along the map between.
-async function drawPieceSimply(t: Trip, i: number): Promise<{ path: Spot[] | null; guess: boolean; later: boolean }> {
+async function drawPieceSimply(t: Trip, i: number): Promise<{ path: Spot[] | null; guess: boolean; later: boolean; guessed?: Spot[][] }> {
   const p = t.pieces[i];
   const a = p.path[0];
   const b = p.path[p.path.length - 1];
@@ -909,15 +909,7 @@ async function drawPieceSimply(t: Trip, i: number): Promise<{ path: Spot[] | nul
   const pin = (s: Spot): Seen => ({ p: s, sd: 30, r: 80 });
   const fromStop = i === 0 && !!t.fromId;
   const toStop = i === t.pieces.length - 1 && !!t.toId;
-  // (Being tried, ?routes=google: a whole trip between two stops as Google's route your dots fit
-  // best, google.ts. Nothing fits: the map matcher, below.)
-  // (All on foot or all by car: a walk to a bus and the ride isn't one of Google's routes.)
-  const kinds = p.dots ? new Set(splitLegs(p.dots).filter((l) => l.mode !== "wait").map((l) => (l.mode === "ride" ? "ride" : "walk"))) : new Set();
-  if (googleOn() && t.pieces.length === 1 && !p.missing && p.dots?.length && kinds.size === 1 && t.pins?.from && t.pins?.to) {
-    const g = await googleTrip(p.dots, t.pins.from, t.pins.to, kinds.has("ride") ? "DRIVE" : "WALK").catch(() => null);
-    if (g?.later) later = true;
-    else if (g && g.path.length >= 2) return { path: g.path, guess: false, later };
-  }
+  if (googleOn()) return drawWithRoutes(t, i);
   if (!p.missing && p.dots?.length) {
     // (On foot, standing still between (waiting to cross) included, as one walk: matched leg by leg,
     // each leg's ends hooked round the corner they met at, a clump; Nov 20 by Theory.)
@@ -978,6 +970,35 @@ async function drawPieceSimply(t: Trip, i: number): Promise<{ path: Spot[] | nul
   return { path: found ? [a, ...found, b] : null, guess: !!found, later };
 }
 
+// The new way (Dec 6, being tried on ?routes=google): every leg a real route (groutes.ts). Your
+// dots in legs (on foot, waits included; rides) drawn leg by leg as Google's route your clear dots
+// fit best; a bit the phone missed entirely: Google's route across it, a guess.
+async function drawWithRoutes(t: Trip, i: number): Promise<{ path: Spot[] | null; guess: boolean; later: boolean; guessed?: Spot[][] }> {
+  const p = t.pieces[i];
+  const a = p.path[0];
+  const b = p.path[p.path.length - 1];
+  const fromStop = i === 0 && t.fromId ? (t.pins?.from ?? a) : null;
+  const toStop = i === t.pieces.length - 1 && t.toId ? (t.pins?.to ?? b) : null;
+  if (!p.missing && (p.dots?.length ?? 0) >= 3) {
+    const legs: { ride: boolean; dots: Dot[] }[] = [];
+    for (const l of splitLegs(p.dots!)) {
+      const ride = l.mode === "ride";
+      const last = legs[legs.length - 1];
+      if (last && !ride && !last.ride) last.dots.push(...l.dots);
+      else legs.push({ ride, dots: [...l.dots] });
+    }
+    const r = await piecesRoutes(legs, { from: fromStop, to: toStop }, (d) => curve(d));
+    if (r.later) return { path: null, guess: false, later: true };
+    return { path: r.path.length >= 2 ? r.path : null, guess: false, later: false, guessed: r.guessed };
+  }
+  const s = fromStop ?? a;
+  const e = toStop ?? b;
+  if (metres(s, e) < 5) return { path: null, guess: false, later: false };
+  const routes = await routesBetween(s, e, [], byCar(t) ? "DRIVE" : "WALK");
+  if (!routes) return { path: null, guess: false, later: true };
+  return { path: routes[0] ?? [a, b], guess: true, later: false };
+}
+
 // Simpler routes: each trip joined to its stops' pins with a short dotted line (joins), from where
 // its line starts and ends on the map's ways.
 export function toPins<T extends { pieces: { path: Spot[] }[]; fromId?: string | null; toId?: string | null; joins?: Spot[][] }>(trips: T[], visits: { id: string; lat: number; lng: number }[]): T[] {
@@ -999,11 +1020,11 @@ export function toPins<T extends { pieces: { path: Spot[] }[]; fromId?: string |
 // it's shown as one). A missed bit then runs from where the piece before it is drawn to end, to
 // where the next one is drawn to start (those were snapped or pulled onto your path, so they're
 // not quite at the raw dots any more): no little gaps where they meet.
-export function assemble(trips: Trip[], drawn: (t: Trip, i: number) => { path: Spot[]; guess: boolean } | undefined): Trip[] {
+export function assemble(trips: Trip[], drawn: (t: Trip, i: number) => { path: Spot[]; guess: boolean; guessed?: Spot[][] } | undefined): Trip[] {
   return trips.map((t) => {
     const pieces = t.pieces.map((p, i) => {
       const d = drawn(t, i);
-      if (d) return { ...p, path: d.path, ...(d.guess ? { missing: true } : {}) };
+      if (d) return { ...p, path: d.path, ...(d.guess ? { missing: true } : {}), ...(d.guessed?.length ? { guessed: d.guessed } : {}) };
       return (p.dots?.length ?? 0) < 3 && !p.missing && p.path.length >= 2 && metres(p.path[0], p.path[p.path.length - 1]) >= 120 ? { ...p, missing: true } : p;
     });
     return {
@@ -1035,11 +1056,11 @@ export type DayInput = {
 export async function drawDayFresh(d: DayInput): Promise<Trip[]> {
   const trips = fitToEntries(buildTrips(d.visits, d.points), d.blocks, d.now);
   const center = d.points.length ? makeTrails(d.cells ?? []) : null;
-  const got = new Map<string, { path: Spot[]; guess: boolean }>();
+  const got = new Map<string, { path: Spot[]; guess: boolean; guessed?: Spot[][] }>();
   for (const t of trips)
     for (let i = 0; i < t.pieces.length; i++) {
       const r = await drawPiece(t, i, { center, trusted: async () => [], remembered: async () => null });
-      if (r.path && r.path.length >= 2) got.set(`${t.key}#${i}`, { path: noOvershoot(r.path, t.pieces[i]), guess: r.guess });
+      if (r.path && r.path.length >= 2) got.set(`${t.key}#${i}`, { path: noOvershoot(r.path, t.pieces[i]), guess: r.guess, guessed: r.guessed });
     }
   const filled = assemble(trips, (t, i) => got.get(`${t.key}#${i}`));
   if (roadsOn()) return toPins(filled, d.visits);

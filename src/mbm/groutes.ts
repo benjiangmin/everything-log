@@ -111,35 +111,34 @@ function along(dots: Dot[]): Spot[] {
   return out.slice(0, 20);
 }
 
-const FITS = 0.85; // (this share of your clear dots near it: it's the way you went)
+const FITS = 0.8; // (this share of your clear dots near it: it's the way you went)
 
-export async function googleTrip(dots: Dot[], fromStop: Spot, toStop: Spot, mode: Mode): Promise<{ path: Spot[]; later: boolean } | null> {
+// One leg (on foot, or a ride) as a real route: Google's routes from where it starts to where it
+// ends, the one your clear dots fit best. Where clear dots went somewhere none goes: stop points
+// added there and Google asked again (up to three). A walk out and back to the same place: through
+// points along it. No clear dots: Google's best. Nothing fits: your dots, smoothed, as a guess.
+// later: Google couldn't be asked just now (try again).
+export async function legRoute(
+  dots: Dot[],
+  from: Spot,
+  to: Spot,
+  mode: Mode,
+  smooth: (d: Dot[]) => Spot[],
+): Promise<{ path: Spot[]; guess: boolean; later: boolean }> {
   const good = clear(dots);
-  // From where your dots start to where they end (the stops' pins joined on dotted): Google sends a
-  // route to a building's pin to whichever street it calls the front, often not the side you used
-  // (Home, Dec 5: round to the street east of it, when you'd come up Lake St).
-  // (The first clear dot near the stop it left, the last near the one it got to: within 60 m. None
-  // that close (the phone was unsure leaving): the stop itself.)
-  const firstNear = good.find((d) => metres(d, fromStop) <= 60);
-  const lastNear = [...good].reverse().find((d) => metres(d, toStop) <= 60);
-  const from = firstNear && good.indexOf(firstNear) <= good.length / 3 ? { lat: firstNear.lat, lng: firstNear.lng } : fromStop;
-  const to = lastNear && good.indexOf(lastNear) >= (2 * good.length) / 3 ? { lat: lastNear.lat, lng: lastNear.lng } : toStop;
+  const dotsLine = () => ({ path: smooth(dots), guess: true, later: false });
   let spread = 0;
-  for (const d of good) spread = Math.max(spread, metres(d, fromStop));
-  // Out and back to the same place: through points along where you went.
-  if (metres(fromStop, toStop) < 120 && spread > 200) {
+  for (const d of good) spread = Math.max(spread, metres(d, from));
+  if (metres(from, to) < 120 && spread > 200) {
     const routes = await routesBetween(from, to, along(dots), mode);
-    if (!routes) return { path: [], later: true };
-    return routes[0] && fit(routes[0], dots).share >= 0.7 ? { path: routes[0], later: false } : null;
+    if (!routes) return { path: [], guess: false, later: true };
+    return routes[0] && fit(routes[0], dots).share >= FITS ? { path: routes[0], guess: false, later: false } : dotsLine();
   }
   const first = await routesBetween(from, to, [], mode);
-  if (!first) return { path: [], later: true };
-  if (!first.length) return null;
-  // Hardly any clear dots: nothing to choose by. Google's best.
-  if (good.length < 5) return { path: first[0], later: false };
+  if (!first) return { path: [], guess: false, later: true };
+  if (!first.length) return dotsLine();
+  if (good.length < 5) return { path: first[0], guess: false, later: false };
   let best = first.map((r) => ({ r, ...fit(r, dots) })).sort((x, y) => y.share - x.share)[0];
-  // None fits: a stop where you clearly went off it (the furthest dot of the longest stretch), and
-  // ask again; up to three times.
   const via: Dot[] = [];
   for (let k = 0; k < 3 && best.share < FITS && best.off.length; k++) {
     const run = [...best.off].sort((x, y) => y.length - x.length)[0];
@@ -147,10 +146,55 @@ export async function googleTrip(dots: Dot[], fromStop: Spot, toStop: Spot, mode
     via.push(far);
     via.sort((x, y) => x.t - y.t);
     const again = await routesBetween(from, to, via, mode);
-    if (!again) return { path: [], later: true };
+    if (!again) return { path: [], guess: false, later: true };
     if (!again[0]) break;
     const f = fit(again[0], dots);
     if (f.share > best.share) best = { r: again[0], ...f };
   }
-  return best.share >= 0.8 ? { path: best.r, later: false } : null;
+  return best.share >= FITS ? { path: best.r, guess: false, later: false } : dotsLine();
+}
+
+// A whole stretch of a trip (one piece: dots the phone kept, in legs) as routes, leg by leg, joined
+// where one ends and the next begins (where you got on and off). Its first leg starts at your
+// first clear dot near the stop it left (60 m), the last ends at the last near the stop it got to;
+// the pins are joined on dotted (draw.ts toPins).
+// guessed: the bits drawn from your dots (nothing fit), shown as guesses.
+export async function piecesRoutes(
+  legs: { ride: boolean; dots: Dot[] }[],
+  ends: { from: Spot | null; to: Spot | null },
+  smooth: (d: Dot[]) => Spot[],
+): Promise<{ path: Spot[]; guessed: Spot[][]; later: boolean }> {
+  const out: Spot[] = [];
+  const guessed: Spot[][] = [];
+  let later = false;
+  const firstOf = (d: Dot[]) => clear(d)[0] ?? d[0];
+  const lastOf = (d: Dot[]) => clear(d)[clear(d).length - 1] ?? d[d.length - 1];
+  const spot = (d: Dot): Spot => ({ lat: d.lat, lng: d.lng });
+  for (let k = 0; k < legs.length; k++) {
+    const l = legs[k];
+    // (Where it starts: where the ride before it ended; else your first clear dot, near the stop if
+    // one was near it.)
+    let from = spot(firstOf(l.dots));
+    let to = spot(lastOf(l.dots));
+    if (k > 0 && legs[k - 1].ride) from = spot(legs[k - 1].dots[legs[k - 1].dots.length - 1]);
+    if (k < legs.length - 1 && legs[k + 1].ride) to = spot(legs[k + 1].dots[0]);
+    if (k === 0 && ends.from) {
+      const near = clear(l.dots).find((d) => metres(d, ends.from!) <= 60);
+      if (near && clear(l.dots).indexOf(near) <= clear(l.dots).length / 3) from = spot(near);
+    }
+    if (k === legs.length - 1 && ends.to) {
+      const near = [...clear(l.dots)].reverse().find((d) => metres(d, ends.to!) <= 60);
+      if (near && clear(l.dots).indexOf(near) >= (2 * clear(l.dots).length) / 3) to = spot(near);
+    }
+    // (Hardly went anywhere: no route, a point.)
+    if (metres(from, to) < 15 && !(l.dots.some((d) => metres(d, from) > 60))) {
+      out.push(from);
+      continue;
+    }
+    const r = await legRoute(l.dots, from, to, l.ride ? "DRIVE" : "WALK", smooth);
+    if (r.later) later = true;
+    if (r.guess) guessed.push(r.path);
+    out.push(...r.path);
+  }
+  return { path: out, guessed, later };
 }

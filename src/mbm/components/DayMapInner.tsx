@@ -1015,7 +1015,10 @@ function PointerTrack({ trips, onHit }: { trips: Trip[]; onHit: (keys: string[],
         };
         const hitTrips = trips.filter((t) => t.pieces.some(under));
         const hit = hitTrips.map((t) => t.key);
-        const guesses = hitTrips.filter((t) => t.pieces.some((p) => p.missing && !plainly(p.path) && under(p))).map((t) => t.key);
+        // (Or on a bit of it drawn from your dots because no route fit them: a guess too.)
+        const guesses = hitTrips
+          .filter((t) => t.pieces.some((p) => (p.missing && !plainly(p.path) && under(p)) || (p.guessed ?? []).some((g) => g.length >= 2 && under({ path: g, missing: true }))))
+          .map((t) => t.key);
         const sig = hit.join("|") + "/" + guesses.join("|");
         if (sig === last && !hit.length) return;
         last = sig;
@@ -1058,6 +1061,7 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
   const [better, setBetter] = useState<Record<string, Spot[]>>({});
   const [doneKeys, setDoneKeys] = useState<Set<string>>(() => new Set()); // (pieces worked out, drawn better or not)
   const [guessed, setGuessed] = useState<Set<string>>(() => new Set()); // (recorded pieces with too few dots: filled in, so a guess)
+  const [guessParts, setGuessParts] = useState<Record<string, Spot[][]>>({}); // (bits drawn from your dots, no route fit: guesses)
   const asked = useRef(new Set<string>());
   const tries = useRef(new globalThis.Map<string, number>()); // (pieces the matching server couldn't be asked about)
   // Trips you rated way off this visit: drawn again from scratch, not from an earlier line between
@@ -1147,6 +1151,7 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
         const guessedNow = res.guess;
         if (guessedNow) setGuessed((g) => new Set(g).add(key));
         if (path && path.length >= 2) setBetter((m) => ({ ...m, [key]: noOvershoot(path!, p) }));
+        if (res.guessed?.length) setGuessParts((m) => ({ ...m, [key]: res.guessed! }));
         // The matching server was busy or unreachable: your raw dots are shown for now, but not
         // kept as this trip's line (on Nov 30 a busy moment saved the wobbly dots for good, right
         // after a redraw). Asked again in a minute.
@@ -1165,7 +1170,7 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
           return;
         }
         keepPiece(key, path && path.length >= 2 ? path : null, guessedNow);
-        if (path && path.length >= 2)
+        if (path && path.length >= 2 && !googleOn())
           void io.saveDrawing({ key: dk, path, guess: guessedNow, fromId: t.fromId, toId: t.toId, dots: p.dots?.length ?? 0, spread: spreadOf(p.dots) }).catch(() => {});
         } finally {
           if (!retrying) setDoneKeys((d) => new Set(d).add(key));
@@ -1197,11 +1202,11 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
     () =>
       assemble(trips, (t, i) => {
         const k = pieceKey(t, i);
-        if (better[k]) return { path: better[k], guess: guessed.has(k) };
+        if (better[k]) return { path: better[k], guess: guessed.has(k), guessed: guessParts[k] };
         const kept = keptPiece(k);
         return kept?.path ? { path: kept.path, guess: kept.guess } : undefined;
       }),
-    [trips, better, guessed],
+    [trips, better, guessed, guessParts],
   );
   // Every piece worked out (for saving a finished day's routes).
   const settled = trips.every((t) => t.pieces.every((_, i) => doneKeys.has(pieceKey(t, i)) || !!keptPiece(pieceKey(t, i)))) && (ready || trips.every((t) => t.pieces.every((_, i) => !!keptPiece(pieceKey(t, i)))));
@@ -1222,6 +1227,7 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
 type KeptPiece = { path: Spot[] | null; guess: boolean };
 const keptId = (k: string) => `mbm-piece:${PATH_ENGINE}:${k}`;
 function keptPiece(k: string): KeptPiece | undefined {
+  if (googleOn()) return undefined; // (trying the new way: drawn fresh every time)
   try {
     const v = localStorage.getItem(keptId(k));
     if (!v) return undefined;
