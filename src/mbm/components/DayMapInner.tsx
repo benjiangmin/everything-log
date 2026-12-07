@@ -1428,7 +1428,9 @@ function Building({ outline, bare = false }: { outline: [number, number][]; bare
       fillColor: paint.fill,
       fillOpacity: bare ? 0 : 0.45,
       clickable: false,
-      zIndex: 0,
+      // (Shown when you point at its stop: on top of every route, not under one you're not even
+      // pointing at, Dec 6.)
+      zIndex: 10,
     });
     return () => shape.setMap(null);
   }, [map, maps, outline, paint, bare]);
