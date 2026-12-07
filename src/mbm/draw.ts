@@ -1011,7 +1011,7 @@ async function drawWithRoutes(t: Trip, i: number): Promise<{ path: Spot[] | null
       if (last && !ride && !last.ride) last.dots.push(...l.dots);
       else legs.push({ ride, dots: [...l.dots] });
     }
-    const r = await piecesRoutes(legs, { from: fromStop, to: toStop }, (d) => curve(d), extra);
+    const r = await piecesRoutes(legs, { from: fromStop, to: toStop }, (d) => curve(d), extra, (d) => snapLeg(d, "ride"));
     if (r.later) return { path: null, guess: false, later: true };
     return { path: r.path.length >= 2 ? await ends(r.path) : null, guess: false, later, guessed: r.guessed };
   }

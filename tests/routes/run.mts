@@ -148,7 +148,7 @@ async function drawDay(f: Fixture): Promise<Drawn> {
     out[t.key] = {
       start: new Date(t.start).toISOString(),
       end: new Date(t.end).toISOString(),
-      pieces: t.pieces.map((p) => ({ missing: !!p.missing, path: p.path.map((s) => [+s.lat.toFixed(6), +s.lng.toFixed(6)] as [number, number]) })),
+      pieces: t.pieces.map((p) => ({ missing: !!p.missing, guessed: (p.guessed ?? []).length, path: p.path.map((s) => [+s.lat.toFixed(6), +s.lng.toFixed(6)] as [number, number]) })),
     };
   return out;
 }

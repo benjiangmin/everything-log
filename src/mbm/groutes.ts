@@ -218,6 +218,7 @@ export async function piecesRoutes(
   ends: { from: Place | null; to: Place | null },
   smooth: (d: Dot[]) => Spot[],
   extra: { from: Dot[]; to: Dot[] } = { from: [], to: [] },
+  busRoads?: (dots: Dot[]) => Promise<Spot[] | null>,
 ): Promise<{ path: Spot[]; guessed: Spot[][]; later: boolean }> {
   const out: Spot[] = [];
   const guessed: Spot[][] = [];
@@ -243,7 +244,13 @@ export async function piecesRoutes(
       out.push({ lat: fromP.lat, lng: fromP.lng });
       continue;
     }
-    const r = await legRoute(l.dots, fromP, toP, l.ride ? "DRIVE" : "WALK", smooth, [...(k === 0 ? extra.from : []), ...(k === legs.length - 1 ? extra.to : [])]);
+    let r = await legRoute(l.dots, fromP, toP, l.ride ? "DRIVE" : "WALK", smooth, [...(k === 0 ? extra.from : []), ...(k === legs.length - 1 ? extra.to : [])]);
+    // (A bus on roads no car may use (campus bus 80 on Observatory and Linden Dr, Dec 4): no driving
+    // route fits, so the route server's match of the ride on roads buses use, not your dots.)
+    if (l.ride && r.guess && busRoads) {
+      const m = await busRoads(l.dots).catch(() => null);
+      if (m && m.length >= 2) r = { path: m, guess: false, later: false };
+    }
     if (r.later) later = true;
     if (r.guess) guessed.push(r.path);
     out.push(...r.path);
@@ -288,13 +295,50 @@ export function noCrossings(path: Spot[]): Spot[] {
   const cos = (u: { x: number; y: number }, v: { x: number; y: number }) => (u.x * v.x + u.y * v.y) / (len(u) * len(v) || 1);
   for (let changed = true, n = 0; changed && n < 50; n++) {
     changed = false;
+    // (A stub: out a little way (under 40 m) and back to within 5 m of where it left, where two
+    // legs meet, a walk to the bus and the ride, Dec 4.)
+    for (let i = 1; i + 1 < out.length; i++) {
+      const a = vec(out[i - 1], out[i]);
+      const b = vec(out[i], out[i + 1]);
+      const out1 = len(a);
+      const back = len(vec(out[i - 1], out[i + 1]));
+      // (Or a sharp turn straight back with a short arm, under 15 m: a tick where they meet.)
+      if ((out1 < 40 && out1 > 2 * back && back < 5) || (cos(a, b) < -0.5 && Math.min(out1, len(b)) < 15)) {
+        out.splice(i, 1);
+        changed = true;
+      }
+    }
+    // (A jog of two or three short bits (under 35 m in all) with the line going on the same way
+    // after it as before: the same as a step, Boulders, Dec 4.)
+    for (let i = 1; i + 3 < out.length; i++)
+      for (let j = i + 2; j <= Math.min(i + 3, out.length - 2); j++) {
+        const before = vec(out[i - 1], out[i]);
+        const after = vec(out[j], out[j + 1]);
+        const jog = vec(out[i], out[j]);
+        let run = 0;
+        for (let k = i; k < j; k++) run += len(vec(out[k], out[k + 1]));
+        if (run > 35 || len(jog) < 0.5 || len(before) < 1 || len(after) < 1) continue;
+        if (cos(before, after) < 0.95 || Math.abs(cos(before, jog)) > 0.9) continue;
+        const dLat = out[j].lat - out[i].lat, dLng = out[j].lng - out[i].lng;
+        if (len(before) <= len(after)) {
+          out[i - 1] = { lat: out[i - 1].lat + dLat, lng: out[i - 1].lng + dLng };
+          out.splice(i, j - i);
+        } else {
+          out[j + 1] = { lat: out[j + 1].lat - dLat, lng: out[j + 1].lng - dLng };
+          out.splice(i + 1, j - i);
+        }
+        changed = true;
+        break;
+      }
     for (let i = 1; i + 2 < out.length; i++) {
       const before = vec(out[i - 1], out[i]);
       const step = vec(out[i], out[i + 1]);
       const after = vec(out[i + 1], out[i + 2]);
       if (len(step) > 20 || len(step) < 0.5 || len(before) < 1 || len(after) < 1) continue;
       // (On the same way before and after, and the step across it.)
-      if (cos(before, after) < 0.95 || Math.abs(cos(before, step)) > 0.5) continue;
+      // (Any step across, square or slanting where streets meet at an angle (W Johnson and Gorham,
+      // Dec 4); not one along the way.)
+      if (cos(before, after) < 0.95 || Math.abs(cos(before, step)) > 0.9) continue;
       // (The shorter side moved across onto the longer one's line, so a corner next to it stays
       // square: the street before it just runs a few metres further, not on a slant.)
       const dLat = out[i + 1].lat - out[i].lat, dLng = out[i + 1].lng - out[i].lng;
