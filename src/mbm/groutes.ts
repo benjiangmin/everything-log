@@ -110,9 +110,15 @@ const room = (d: Dot) => Math.max(25, (d.acc ?? 20) * 1.5);
 // the stretches that are off it (three clear dots or more in a row, well off: you went another way)
 // and the ones that lean off it (four or more in a row, 20 m+ off: the street beside it, the other
 // half of a split street like N Park St, Dec 5; not just the other sidewalk of a wide street: 20 m).
-function fit(route: Spot[], dots: Dot[]): { share: number; mean: number; off: Dot[][]; lean: Dot[][] } {
+// And the other way round: how much of the route stays near the way your dots went (cover). A
+// route that loops round a block your dots never went near (a stop point Google could only reach
+// by going round: Ag Hall, Hamel, Dec 3) can have most of your dots near it and still not be the
+// way you went. (Not the route's first and last 80 m: how it comes up to a stop.)
+// score: the lower of the two; it's the way you went when both are high.
+function fit(route: Spot[], dots: Dot[]): { share: number; mean: number; off: Dot[][]; lean: Dot[][]; cover: number; score: number } {
   const good = clear(dots);
-  if (!good.length) return { share: 1, mean: 0, off: [], lean: [] };
+  if (!good.length) return { share: 1, mean: 0, off: [], lean: [], cover: 1, score: 1 };
+  const cover = covered(route, good);
   const d = good.map((p) => fromLine(p, route));
   const runs = (bad: (i: number) => boolean, n: number) => {
     const out: Dot[][] = [];
@@ -128,12 +134,61 @@ function fit(route: Spot[], dots: Dot[]): { share: number; mean: number; off: Do
     return out;
   };
   const near = d.map((x, i) => x <= room(good[i]));
+  const share = near.filter(Boolean).length / good.length;
   return {
-    share: near.filter(Boolean).length / good.length,
+    share,
     mean: d.reduce((a, b) => a + b, 0) / d.length,
     off: runs((i) => !near[i], 3),
     lean: runs((i) => d[i] > 20, 4),
+    cover,
+    score: Math.min(share, cover),
   };
+}
+
+// The share of a route within reach of the line through your clear dots, every 10 m along it
+// between where your first and last clear dots are (not how it comes out of / into the stops,
+// where the phone often hadn't started or had stopped). Within reach: 30 m, or half the gap
+// between the two dots there when they're far apart (sparse dots cut corners the route goes
+// round: a dot each side of a corner, Dec 2).
+function covered(route: Spot[], good: Dot[]): number {
+  if (route.length < 2 || good.length < 2) return 1;
+  const way: Spot[] = good.map((d) => ({ lat: d.lat, lng: d.lng }));
+  // (How far along the route a spot is: where it passes closest.)
+  const alongOf = (p: Spot) => {
+    let best = Infinity, at = 0, run = 0;
+    for (let i = 1; i < route.length; i++) {
+      const len = metres(route[i - 1], route[i]);
+      const d = fromLine(p, [route[i - 1], route[i]]);
+      if (d < best) {
+        best = d;
+        const u = len ? Math.max(0, Math.min(1, (metres(route[i - 1], p) ** 2 - d * d) ** 0.5 / len)) : 0;
+        at = run + u * len;
+      }
+      run += len;
+    }
+    return at;
+  };
+  const from = alongOf(way[0]);
+  const to = alongOf(way[way.length - 1]);
+  const lo = Math.min(from, to), hi = Math.max(from, to);
+  const reach = (q: Spot) => {
+    for (let i = 1; i < way.length; i++) if (fromLine(q, [way[i - 1], way[i]]) <= Math.max(30, metres(way[i - 1], way[i]) / 2)) return true;
+    return false;
+  };
+  let along = 0, near = 0, all = 0;
+  for (let i = 1; i < route.length; i++) {
+    const a = route[i - 1], b = route[i];
+    const len = metres(a, b);
+    for (let x = 0; x < len; x += 10) {
+      const at = along + x;
+      if (at < lo || at > hi) continue;
+      const u = len ? x / len : 0;
+      all++;
+      if (reach({ lat: a.lat + (b.lat - a.lat) * u, lng: a.lng + (b.lng - a.lng) * u })) near++;
+    }
+    along += len;
+  }
+  return all >= 5 ? near / all : 1;
 }
 
 // Points along a walk that goes nowhere in particular (out and back to the same place): one every
@@ -181,7 +236,7 @@ export async function legRoute(
   if (metres(from, to) < 120 && spread > 200) {
     const routes = await routesBetween(from, to, along(dots), mode);
     if (!routes) return { path: [], guess: false, later: true };
-    return routes[0] && fit(routes[0], judge).share >= FITS ? { path: routes[0], guess: false, later: false } : dotsLine();
+    return routes[0] && fit(routes[0], judge).score >= FITS ? { path: routes[0], guess: false, later: false } : dotsLine();
   }
   const first = await routesBetween(from, to, [], mode);
   if (!first) return { path: [], guess: false, later: true };
@@ -191,8 +246,8 @@ export async function legRoute(
   if (good.length < 3 || clear(away).length < 5) return { path: first[0], guess: false, later: false };
   // The best: the most of your dots near it; near enough the same, the one they're closest to.
   const scored = first.map((r) => ({ r, ...fit(r, judge) }));
-  const top = Math.max(...scored.map((x) => x.share));
-  let best = scored.filter((x) => x.share >= top - 0.05).sort((x, y) => x.mean - y.mean)[0];
+  const top = Math.max(...scored.map((x) => x.score));
+  let best = scored.filter((x) => x.score >= top - 0.05).sort((x, y) => x.mean - y.mean)[0];
   // Off it (or leaning off it, the street beside): a point to pass by, the middle dot of the longest
   // such stretch (mid-block, not where streets cross), and ask again. Up to three.
   const via: Dot[] = [];
@@ -211,10 +266,10 @@ export async function legRoute(
     if (!again) return { path: [], guess: false, later: true };
     if (!again[0]) break;
     const f = fit(again[0], judge);
-    if (f.share > best.share + 0.02 || (f.share >= best.share - 0.02 && f.mean < best.mean - 3)) best = { r: again[0], ...f };
+    if (f.score > best.score + 0.02 || (f.score >= best.score - 0.02 && f.mean < best.mean - 3)) best = { r: again[0], ...f };
     else break; // (no better for it: as good as it gets)
   }
-  return best.share >= FITS ? { path: best.r, guess: false, later: false } : dotsLine();
+  return best.score >= FITS ? { path: best.r, guess: false, later: false } : dotsLine();
 }
 
 // A whole stretch of a trip (one piece: dots the phone kept, in legs) as routes, leg by leg, joined
@@ -227,7 +282,7 @@ export async function piecesRoutes(
   ends: { from: Place | null; to: Place | null },
   smooth: (d: Dot[]) => Spot[],
   extra: { from: Dot[]; to: Dot[] } = { from: [], to: [] },
-  busRoads?: (dots: Dot[]) => Promise<Spot[] | null>,
+  onTheMap?: (dots: Dot[], ride: boolean) => Promise<Spot[] | null>,
 ): Promise<{ path: Spot[]; guessed: Spot[][]; later: boolean }> {
   const out: Spot[] = [];
   const guessed: Spot[][] = [];
@@ -254,14 +309,18 @@ export async function piecesRoutes(
       continue;
     }
     let r = await legRoute(l.dots, fromP, toP, l.ride ? "DRIVE" : "WALK", smooth, [...(k === 0 ? extra.from : []), ...(k === legs.length - 1 ? extra.to : [])]);
-    // (A bus on roads no car may use (campus bus 80 on Observatory and Linden Dr, Dec 4): no driving
-    // route fits, so the route server's match of the ride on roads buses use, not your dots.)
-    if (l.ride && r.guess && busRoads) {
-      const m = await busRoads(l.dots).catch(() => null);
-      if (m && m.length >= 2) r = { path: m, guess: false, later: false };
+    // (Nothing of Google's fits: your dots matched onto the map's streets and paths by the route
+    // server, the way that kind of travel goes, not your dots as they are. A bus on roads no car may
+    // use (campus bus 80 on Observatory and Linden Dr, Dec 4); a walk on a path Google wouldn't
+    // suggest (the Lakeshore Path, Dec 3); dots drifted off State St onto the buildings (Nov 30).
+    // Your dots, as a guess, only when that can't be had either.)
+    if (r.guess && onTheMap) {
+      const m = await onTheMap(l.dots, l.ride).catch(() => null);
+      // (As long as it goes where your dots went, give or take the drift: most of them within 50 m.)
+      const good = clear(l.dots);
+      const near = good.filter((d) => m && fromLine(d, m) <= 50).length;
+      if (m && m.length >= 2 && (!good.length || near / good.length >= 0.7)) r = { path: m, guess: false, later: false };
     }
-    // (A ride straight out of a stop or into one: the car's route starts or ends on the road, so
-    // the walk between it and the stop's door added, Steenbock to the bus on Babcock Dr, Dec 4.)
     if (l.ride && !r.later && r.path.length >= 2) {
       if (k === 0 && ends.from && metres(r.path[0], fromP) > 10) {
         const w = await routesBetween(fromP, r.path[0], [], "WALK");

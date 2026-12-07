@@ -39,6 +39,18 @@ export async function snapLeg(dots: Dot[], mode: "walk" | "bike" | "ride", unrea
   // (Simpler routes: the whole line is put on the streets' middles afterwards, draw.ts / roads.ts.)
   return snapLegOnce(dots, mode, unreached, ends);
 }
+// One leg's dots matched onto the map's streets and paths, plainly: the line the route server
+// says you most likely took, nothing of your dots blended in (the new routes' fallback when none
+// of Google's routes fits, groutes.ts). null: it couldn't be matched, or asked just now.
+export async function matchOnMap(dots: Dot[], mode: "walk" | "bike" | "ride"): Promise<Spot[] | null> {
+  const raw = stillAsOne(dots.filter((s, i) => i === 0 || s.lat !== dots[i - 1].lat || s.lng !== dots[i - 1].lng));
+  if (raw.length < 3) return null;
+  const step = Math.ceil(raw.length / MAX_POINTS);
+  const shape = raw.filter((_, i) => i % step === 0 || i === raw.length - 1);
+  const m = await matchOnce(shape, mode, false, true);
+  return m && m !== "later" ? m : null;
+}
+
 async function snapLegOnce(dots: Dot[], mode: "walk" | "bike" | "ride", unreached?: () => void, ends?: Ends): Promise<Spot[] | null> {
   const raw = stillAsOne(dots.filter((s, i) => i === 0 || s.lat !== dots[i - 1].lat || s.lng !== dots[i - 1].lng));
   if (raw.length < 3) return null; // (two dots: a straight line is as good as anything)

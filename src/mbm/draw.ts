@@ -11,7 +11,7 @@ import { googleOn, legRoute, noCrossings, piecesRoutes, routesBetween, type Plac
 import { alongside } from "@/mbm/alongside";
 import { fitsTrusted } from "@/mbm/routefit";
 import { buildTrips, decodePolyline, fitToEntries, metres, type Piece, type Spot, type Trip, yourDoor } from "@/mbm/trips";
-import { snapLeg } from "@/mbm/snap";
+import { matchOnMap, snapLeg } from "@/mbm/snap";
 import { splitLegs, waitSpot, type Dot } from "@/mbm/legs";
 import { despike, makeTrails, smooth } from "@/mbm/trails";
 import type { RoutePoint, Visit } from "@/mbm/data";
@@ -1011,7 +1011,7 @@ async function drawWithRoutes(t: Trip, i: number): Promise<{ path: Spot[] | null
       if (last && !ride && !last.ride) last.dots.push(...l.dots);
       else legs.push({ ride, dots: [...l.dots] });
     }
-    const r = await piecesRoutes(legs, { from: fromStop, to: toStop }, (d) => curve(d), extra, (d) => snapLeg(d, "ride"));
+    const r = await piecesRoutes(legs, { from: fromStop, to: toStop }, (d) => curve(d), extra, (d, ride) => (ride ? snapLeg(d, "ride") : matchOnMap(d, "walk")));
     if (r.later) return { path: null, guess: false, later: true };
     return { path: r.path.length >= 2 ? await ends(r.path) : null, guess: false, later, guessed: r.guessed };
   }
