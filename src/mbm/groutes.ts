@@ -12,15 +12,24 @@ import type { Dot } from "./legs";
 const KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_KEY;
 
 // (On with ?routes=google on the day page, or MBM_GOOGLE=1 for the route tests.)
+// (In the browser it's decided once, when the page loads, and kept until a reload: moving to
+// another day by its arrows drops ?routes=google from the address, and the page drew that day
+// the old way but saved the lines under the new way's name, which then came back as the new
+// way's (Dec 6).)
+let onInPage: boolean | null = null;
 export function googleOn(): boolean {
   try {
     if (typeof process !== "undefined" && process.env?.MBM_GOOGLE === "1") return true;
   } catch {}
-  try {
-    return typeof window !== "undefined" && new URLSearchParams(window.location.search).get("routes") === "google";
-  } catch {
-    return false;
+  if (typeof window === "undefined") return false;
+  if (onInPage === null) {
+    try {
+      onInPage = new URLSearchParams(window.location.search).get("routes") === "google";
+    } catch {
+      onInPage = false;
+    }
   }
+  return onInPage;
 }
 
 type Mode = "WALK" | "DRIVE" | "BICYCLE";

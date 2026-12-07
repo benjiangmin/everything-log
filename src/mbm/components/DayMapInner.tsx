@@ -1094,7 +1094,8 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
     // Lines already saved for these pieces (061): drawn exactly that way, on every reload and
     // device. Asked once for the lot.
     const fresh = trips.flatMap((t) => t.pieces.map((_, i) => ({ t, i }))).filter(({ t, i }) => !asked.current.has(pieceKey(t, i)));
-    const savedP = fresh.length ? io.savedDrawings(fresh.map(({ t, i }) => drawKey(t, i))).catch(() => ({}) as Awaited<ReturnType<typeof savedDrawings>>) : null;
+    // (Not in the new way's trial: drawn fresh every time, nothing saved read back.)
+    const savedP = fresh.length && !googleOn() ? io.savedDrawings(fresh.map(({ t, i }) => drawKey(t, i))).catch(() => ({}) as Awaited<ReturnType<typeof savedDrawings>>) : null;
     for (const t of trips) {
       t.pieces.forEach(async (p, i) => {
         const key = pieceKey(t, i);
@@ -1104,7 +1105,7 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
         // Drawn in this browser before the 2026-11-22 change, for a piece whose ends haven't
         // changed: that's the line you saw (the Spring St one with its divot). It wins, and
         // replaces whatever was saved for it since.
-        const before = keptPieceBefore(key);
+        const before = googleOn() ? undefined : keptPieceBefore(key);
         if (before?.path) {
           setBetter((m) => ({ ...m, [key]: noOvershoot(before.path!, p) }));
           if (before.guess) setGuessed((g) => new Set(g).add(key));
