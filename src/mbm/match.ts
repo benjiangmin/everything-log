@@ -45,7 +45,7 @@ type Graph = {
 const CELL = 40;
 const cellOf = (p: XY) => `${Math.floor(p.x / CELL)},${Math.floor(p.y / CELL)}`;
 
-async function graphAround(spots: Spot[], roadsOnly: boolean): Promise<{ g: Graph | null; unknown: boolean }> {
+async function graphAround(spots: Spot[], roadsOnly: boolean, noPaths = false): Promise<{ g: Graph | null; unknown: boolean }> {
   const lat0 = spots[0].lat, lng0 = spots[0].lng, kx = kLng(lat0);
   const xy = (s: Spot): XY => ({ x: (s.lng - lng0) * kx, y: (s.lat - lat0) * K_LAT });
   const back = (p: XY): Spot => ({ lat: lat0 + p.y / K_LAT, lng: lng0 + p.x / kx });
@@ -87,7 +87,7 @@ async function graphAround(spots: Spot[], roadsOnly: boolean): Promise<{ g: Grap
     map.roads.forEach((r, k) => take(r, roads, map.roadNames[k]));
     if (!roadsOnly) {
       map.walks.forEach((r, k) => take(r, roads, map.walkNames[k]));
-      for (const r of map.paths) take(r, paths);
+      if (!noPaths) for (const r of map.paths) take(r, paths);
       for (const r of map.sides ?? []) {
         const key = "s" + r.map(([a, b]) => `${a},${b}`).join(";");
         if (seen.has(key)) continue;
@@ -397,9 +397,9 @@ function between(g: Graph, a: Cand, b: Cand, r: ReturnType<typeof reach>): { len
 }
 
 // The walk, along the map. Null when the map isn't known here (or has nothing near).
-export async function alongTheMap(seen: Seen[], opts: { roadsOnly?: boolean } = {}): Promise<{ path: Spot[]; unknown: boolean } | null> {
+export async function alongTheMap(seen: Seen[], opts: { roadsOnly?: boolean; noPaths?: boolean } = {}): Promise<{ path: Spot[]; unknown: boolean } | null> {
   if (seen.length < 2) return null;
-  const { g, unknown } = await graphAround(seen.map((s) => s.p), !!opts.roadsOnly);
+  const { g, unknown } = await graphAround(seen.map((s) => s.p), !!opts.roadsOnly, !!opts.noPaths);
   if (!g) return null;
   const P = seen.map((s) => g.xy(s.p));
   const C = seen.map((s, i) => candidates(g, P[i], s.r));

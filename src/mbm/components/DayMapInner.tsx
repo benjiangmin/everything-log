@@ -1005,6 +1005,7 @@ function PointerTrack({ trips, onHit }: { trips: Trip[]; onHit: (keys: string[],
           return Math.hypot(a.x + u * dx - c.x, a.y + u * dy - c.y);
         };
         const under = (p: Piece) => {
+          if (p.path.length < 2) return false;
           let prev = px(p.path[0]);
           for (let i = 1; i < p.path.length; i++) {
             const cur = px(p.path[i]);
@@ -1150,7 +1151,8 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
         const { path, later } = res;
         const guessedNow = res.guess;
         if (guessedNow) setGuessed((g) => new Set(g).add(key));
-        if (path && path.length >= 2) setBetter((m) => ({ ...m, [key]: noOvershoot(path!, p) }));
+        if (res.skip) setBetter((m) => ({ ...m, [key]: [] }));
+        else if (path && path.length >= 2) setBetter((m) => ({ ...m, [key]: noOvershoot(path!, p) }));
         if (res.guessed?.length) setGuessParts((m) => ({ ...m, [key]: res.guessed! }));
         // The matching server was busy or unreachable: your raw dots are shown for now, but not
         // kept as this trip's line (on Nov 30 a busy moment saved the wobbly dots for good, right

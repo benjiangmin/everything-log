@@ -52,11 +52,25 @@ export async function routesBetween(a: Spot, b: Spot, via: Spot[], mode: Mode): 
     const out = (body.routes ?? []).map((r) => (r.polyline?.encodedPolyline ? decodePolyline(r.polyline.encodedPolyline) : [])).filter((l) => l.length >= 2);
     try {
       localStorage.setItem(id, JSON.stringify(out));
-    } catch {}
+    } catch {
+      // (This browser's storage full: of old map squares and old engines' lines, which nothing
+      // reads any more. Cleared, and kept again; Google was asked on every load, Dec 6.)
+      try {
+        clearOld();
+        localStorage.setItem(id, JSON.stringify(out));
+      } catch {}
+    }
     return out;
   } catch {
     return null;
   }
+}
+
+// Old things kept in this browser that nothing reads now: map squares from before (mbm-map v1-v6)
+// and pieces drawn by earlier engines (anything but the current roads-v17 lines).
+function clearOld() {
+  for (const k of Object.keys(localStorage))
+    if ((/^mbm-map:v[1-6]:/.test(k)) || (k.startsWith("mbm-piece:") && !k.startsWith("mbm-piece:roads-v17"))) localStorage.removeItem(k);
 }
 
 // How far a spot is from a line, in metres.
