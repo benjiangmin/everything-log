@@ -33,8 +33,9 @@ export function googleOn(): boolean {
   return onInPage;
 }
 
-// (?routes=new, Dec 7: the middle of a trip is your dots matched onto the map; Google only joins it
-// to the stops. Decided once per page load, like googleOn.)
+// (The middle of a trip is your dots matched onto the map; Google only joins it to the stops. The
+// default since Dec 7; ?routes=google for Google's routes bent to your dots, ?routes=old for the
+// way before. Decided once per page load, like googleOn.)
 let newInPage: boolean | null = null;
 export function newOn(): boolean {
   try {
@@ -43,7 +44,8 @@ export function newOn(): boolean {
   if (typeof window === "undefined") return false;
   if (newInPage === null) {
     try {
-      newInPage = new URLSearchParams(window.location.search).get("routes") === "new";
+      const r = new URLSearchParams(window.location.search).get("routes");
+      newInPage = r !== "google" && r !== "old";
     } catch {
       newInPage = false;
     }
