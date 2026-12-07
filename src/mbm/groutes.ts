@@ -271,3 +271,40 @@ export function trimAt(path: Spot[], stop: Spot, atStart: boolean): Spot[] {
   const q = { lat: a.lat + (b.lat - a.lat) * best.u, lng: a.lng + (b.lng - a.lng) * best.u };
   return atStart ? [q, ...path.slice(best.i + 1)] : [...path.slice(0, best.i + 1), q];
 }
+
+// Crossing the street: Google's walking line keeps to the sidewalks, so crossing at a crosswalk is
+// a short step sideways (under 20 m) with the line carrying on the same way after it. True, but
+// noise at this width: the step taken out, so the line runs straight on (Dec 6).
+// A real turn changes direction after it, so it stays.
+export function noCrossings(path: Spot[]): Spot[] {
+  const out = [...path];
+  const vec = (a: Spot, b: Spot) => {
+    const k = Math.cos((a.lat * Math.PI) / 180);
+    return { x: (b.lng - a.lng) * 111320 * k, y: (b.lat - a.lat) * 110540 };
+  };
+  const len = (v: { x: number; y: number }) => Math.hypot(v.x, v.y);
+  const cos = (u: { x: number; y: number }, v: { x: number; y: number }) => (u.x * v.x + u.y * v.y) / (len(u) * len(v) || 1);
+  for (let changed = true, n = 0; changed && n < 50; n++) {
+    changed = false;
+    for (let i = 1; i + 2 < out.length; i++) {
+      const before = vec(out[i - 1], out[i]);
+      const step = vec(out[i], out[i + 1]);
+      const after = vec(out[i + 1], out[i + 2]);
+      if (len(step) > 20 || len(step) < 0.5 || len(before) < 1 || len(after) < 1) continue;
+      // (On the same way before and after, and the step across it.)
+      if (cos(before, after) < 0.95 || Math.abs(cos(before, step)) > 0.5) continue;
+      // (The shorter side moved across onto the longer one's line, so a corner next to it stays
+      // square: the street before it just runs a few metres further, not on a slant.)
+      const dLat = out[i + 1].lat - out[i].lat, dLng = out[i + 1].lng - out[i].lng;
+      if (len(before) <= len(after)) {
+        out[i - 1] = { lat: out[i - 1].lat + dLat, lng: out[i - 1].lng + dLng };
+        out.splice(i, 1);
+      } else {
+        out[i + 2] = { lat: out[i + 2].lat - dLat, lng: out[i + 2].lng - dLng };
+        out.splice(i + 1, 1);
+      }
+      changed = true;
+    }
+  }
+  return out;
+}

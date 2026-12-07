@@ -7,7 +7,7 @@ import { closestOnOutline, contains, entrancesOf, mapIn, nothingBetween, streets
 import { driftOn, driftRuns, indoorRuns } from "@/mbm/drift";
 import { offStreetEnds, ontoStreetsMarked, roadsOn } from "@/mbm/roads";
 import { alongTheMap, noRetraceSpots, seenFrom, type Seen } from "@/mbm/match";
-import { googleOn, legRoute, piecesRoutes, routesBetween, type Place } from "@/mbm/groutes";
+import { googleOn, legRoute, noCrossings, piecesRoutes, routesBetween, type Place } from "@/mbm/groutes";
 import { alongside } from "@/mbm/alongside";
 import { fitsTrusted } from "@/mbm/routefit";
 import { buildTrips, decodePolyline, fitToEntries, metres, type Piece, type Spot, type Trip, yourDoor } from "@/mbm/trips";
@@ -1002,7 +1002,7 @@ async function drawWithRoutes(t: Trip, i: number): Promise<{ path: Spot[] | null
   };
   // (Google's line as it is: nothing trimmed or added at the ends, the pins joined on dotted.)
   const later = false;
-  const ends = async (path: Spot[]) => noRetraceSpots(path);
+  const ends = async (path: Spot[]) => noCrossings(noRetraceSpots(path));
   if (!p.missing && (p.dots?.length ?? 0) >= 3) {
     const legs: { ride: boolean; dots: Dot[] }[] = [];
     for (const l of splitLegs(p.dots!)) {
