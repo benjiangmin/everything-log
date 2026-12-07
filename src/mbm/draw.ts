@@ -5,7 +5,7 @@
 import { dotWorth, worthOf } from "@/mbm/dotworth";
 import { closestOnOutline, contains, entrancesOf, mapIn, nothingBetween, streetsAround, type Streets } from "@/mbm/buildings";
 import { driftOn, driftRuns, indoorRuns } from "@/mbm/drift";
-import { offStreetEnds, ontoStreetsMarked, roadsOn } from "@/mbm/roads";
+import { offStreetEnds, ontoStreets, ontoStreetsMarked, roadsOn } from "@/mbm/roads";
 import { alongTheMap, noRetraceSpots, seenFrom, type Seen } from "@/mbm/match";
 import { googleOn, legRoute, newOn, piecesNew, piecesRoutes, routesBetween, type Place } from "@/mbm/groutes";
 import { alongside } from "@/mbm/alongside";
@@ -1014,7 +1014,7 @@ async function drawWithRoutes(t: Trip, i: number): Promise<{ path: Spot[] | null
       else legs.push({ ride, dots: [...l.dots] });
     }
     const r = newOn()
-      ? await piecesNew(legs, { from: fromStop, to: toStop }, matchPlain, byCar(t))
+      ? await piecesNew(legs, { from: fromStop, to: toStop }, matchPlain, byCar(t), ontoStreets)
       : await piecesRoutes(legs, { from: fromStop, to: toStop }, (d) => curve(d), extra, (d, ride) => (ride ? snapLeg(d, "ride") : matchOnMap(d, "walk")));
     if (r.later) return { path: null, guess: false, later: true };
     return { path: r.path.length >= 2 ? await ends(r.path) : null, guess: false, later, guessed: r.guessed };

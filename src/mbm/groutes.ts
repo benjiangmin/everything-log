@@ -509,19 +509,43 @@ export function dropDrift(dots: Dot[], from: Spot | null, to: Spot | null): Dot[
   return dots.slice(s, e + 1);
 }
 
-// Join a route onto the start (or end) of a line where the two come closest.
-function joinStart(route: Spot[], line: Spot[]): Spot[] {
-  let bi = route.length - 1, bj = 0, best = Infinity;
-  const half = Math.max(1, Math.ceil(line.length / 2));
-  for (let i = 0; i < route.length; i++) for (let j = 0; j < half; j++) {
-    const m = metres(route[i], line[j]);
-    if (m < best) [best, bi, bj] = [m, i, j];
+// Join Google's route from a stop onto the start of a line: walking along the route from the stop,
+// at the first place it reaches the line (within reach: your dots' typical accuracy there), and
+// everything of the line before that place dropped. So the line neither runs on past where the
+// route comes in (past the corner by Humes and back, Dec 7) nor keeps dots that drifted past the
+// stop (down to Fitch Ct by Home, Dec 7). Never reaches it: where the two come closest.
+function dense(line: Spot[], step = 3): Spot[] {
+  const out: Spot[] = line.length ? [line[0]] : [];
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1], b = line[i];
+    const n = Math.max(1, Math.floor(metres(a, b) / step));
+    for (let k = 1; k <= n; k++) out.push({ lat: a.lat + ((b.lat - a.lat) * k) / n, lng: a.lng + ((b.lng - a.lng) * k) / n });
   }
-  return [...route.slice(0, bi + 1), ...line.slice(bj)];
+  return out;
 }
-function joinEnd(line: Spot[], route: Spot[]): Spot[] {
-  const r = joinStart([...route].reverse(), [...line].reverse());
-  return r.reverse();
+function joinStart(route: Spot[], line: Spot[], reach: number): Spot[] {
+  const R = dense(route);
+  const L = dense(line);
+  const half = L.slice(0, Math.max(2, Math.ceil(L.length / 2)));
+  const nearest = (p: Spot) => {
+    let j = 0;
+    for (let k = 1; k < half.length; k++) if (metres(p, half[k]) < metres(p, half[j])) j = k;
+    return j;
+  };
+  let i = R.findIndex((p) => metres(p, half[nearest(p)]) <= reach);
+  if (i < 0) {
+    i = 0;
+    for (let k = 1; k < R.length; k++) if (metres(R[k], half[nearest(R[k])]) < metres(R[i], half[nearest(R[i])])) i = k;
+  }
+  return [...R.slice(0, i + 1), ...L.slice(nearest(R[i]))];
+}
+function joinEnd(line: Spot[], route: Spot[], reach: number): Spot[] {
+  return joinStart([...route].reverse(), [...line].reverse(), reach).reverse();
+}
+// (Your dots' typical accuracy, the few at one end of the trip.)
+function reachOf(dots: Dot[]): number {
+  const a = dots.map((d) => d.acc ?? 15).sort((x, y) => x - y);
+  return a.length ? a[Math.floor(a.length / 2)] : 15;
 }
 
 export async function piecesNew(
@@ -529,6 +553,7 @@ export async function piecesNew(
   ends: { from: Place | null; to: Place | null },
   match: (dots: Dot[], ride: boolean) => Promise<Spot[] | null | "later">,
   car: boolean,
+  onto: (line: Spot[]) => Promise<Spot[]> = async (l) => l,
 ): Promise<{ path: Spot[]; guessed: Spot[][]; later: boolean }> {
   let later = false;
   const L = legs.map((l, k) => ({
@@ -539,7 +564,7 @@ export async function piecesNew(
   for (const l of L) {
     const m = await match(l.dots, l.ride);
     if (m === "later") later = true;
-    else if (m && m.length >= 2) mid = mid.length ? joinEnd(mid, m) : m;
+    else if (m && m.length >= 2) mid = [...mid, ...m];
   }
   if (mid.length < 2) {
     if (!ends.from || !ends.to) return { path: [], guessed: [], later };
@@ -547,15 +572,19 @@ export async function piecesNew(
     if (!r) return { path: [], guessed: [], later: true };
     return { path: r[0] ?? [], guessed: r[0] ? [r[0]] : [], later };
   }
+  // (Walks down the middle of the street, the way Google draws them, not on the sidewalk the map
+  // has as its own line: one line per street, not two side by side on N Lake St, Dec 7.)
+  mid = await onto(mid);
+  const all = L.flatMap((l) => l.dots);
   if (ends.from && metres(ends.from, mid[0]) > 10) {
     const r = await routesBetween(ends.from, mid[0], [], "WALK");
     if (!r) later = true;
-    else if (r[0]) mid = joinStart(r[0], mid);
+    else if (r[0]) mid = joinStart(r[0], mid, reachOf(all.slice(0, 8)));
   }
   if (ends.to && metres(mid[mid.length - 1], ends.to) > 10) {
     const r = await routesBetween(mid[mid.length - 1], ends.to, [], "WALK");
     if (!r) later = true;
-    else if (r[0]) mid = joinEnd(mid, r[0]);
+    else if (r[0]) mid = joinEnd(mid, r[0], reachOf(all.slice(-8)));
   }
   return { path: mid, guessed: [], later };
 }
