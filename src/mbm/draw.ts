@@ -7,7 +7,7 @@ import { closestOnOutline, contains, entrancesOf, mapIn, nothingBetween, streets
 import { driftOn, driftRuns, indoorRuns } from "@/mbm/drift";
 import { offStreetEnds, ontoStreetsMarked, roadsOn } from "@/mbm/roads";
 import { alongTheMap, noRetraceSpots, seenFrom, type Seen } from "@/mbm/match";
-import { googleOn, legRoute, noCrossings, piecesRoutes, routesBetween, type Place } from "@/mbm/groutes";
+import { atDoor, googleOn, legRoute, noCrossings, piecesRoutes, routesBetween, type Place } from "@/mbm/groutes";
 import { alongside } from "@/mbm/alongside";
 import { fitsTrusted } from "@/mbm/routefit";
 import { buildTrips, decodePolyline, fitToEntries, metres, type Piece, type Spot, type Trip, yourDoor } from "@/mbm/trips";
@@ -992,14 +992,17 @@ async function drawWithRoutes(t: Trip, i: number): Promise<{ path: Spot[] | null
   // to a place ends at the same entrance, like a map app's (Dec 6).
   const pinFrom = t.pins?.from ?? t.pieces[0].path[0];
   const pinTo = t.pins?.to ?? t.pieces[n - 1].path[t.pieces[n - 1].path.length - 1];
-  const fromStop: Place | null = i === first && t.fromId ? { ...pinFrom, ...(t.places?.from ?? {}) } : null;
-  const toStop: Place | null = i === last && t.toId ? { ...pinTo, ...(t.places?.to ?? {}) } : null;
+  const placeFrom: Place | null = i === first && t.fromId ? { ...pinFrom, ...(t.places?.from ?? {}) } : null;
+  const placeTo: Place | null = i === last && t.toId ? { ...pinTo, ...(t.places?.to ?? {}) } : null;
   // (Your dots walking out of / into the stops: they help pick the way.)
   const asDots = (s: Spot[] | undefined, at: number): Dot[] => (s ?? []).map((q) => ({ lat: q.lat, lng: q.lng, t: at, speed: null, acc: 15 }));
   const extra = {
-    from: fromStop ? asDots(t.pieces[0].by?.from ?? p.by?.from, t.start - 1) : [],
-    to: toStop ? asDots(t.pieces[n - 1].by?.to ?? p.by?.to, t.end + 1) : [],
+    from: placeFrom ? asDots(t.pieces[0].by?.from ?? p.by?.from, t.start - 1) : [],
+    to: placeTo ? asDots(t.pieces[n - 1].by?.to ?? p.by?.to, t.end + 1) : [],
   };
+  // (Each stop met at its one door, the same for every trip in and out of it.)
+  const fromStop = await atDoor(placeFrom);
+  const toStop = await atDoor(placeTo);
   // (Google's line as it is: nothing trimmed or added at the ends, the pins joined on dotted.)
   const later = false;
   const ends = async (path: Spot[]) => noCrossings(noRetraceSpots(path));

@@ -30,7 +30,7 @@ type Mode = "WALK" | "DRIVE" | "BICYCLE";
 // A stop as Google knows it: its Google place (or its address) when it's linked to one, so every
 // route to it ends at the same entrance on the street, the way a map app's do (every trip into
 // Theory along the same bit of Lake St, Dec 6); else its spot.
-export type Place = Spot & { googleId?: string | null; address?: string | null };
+export type Place = Spot & { googleId?: string | null; address?: string | null; pin?: Spot };
 
 export async function routesBetween(a: Place, b: Place, via: Spot[], mode: Mode): Promise<Spot[][] | null> {
   const f = (s: Place) => s.googleId ?? s.address ?? `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`;
@@ -70,6 +70,48 @@ export async function routesBetween(a: Place, b: Place, via: Spot[], mode: Mode)
   } catch {
     return null;
   }
+}
+
+// A stop's doors: where Google's walking routes meet its place, asked from four ways round it
+// (400 m north, east, south and west, in and out). Google picks the meeting point per route, by
+// which way you come or go, so trips in and out of Steenbock met it at different spots (Dec 6).
+// Nearest your pin first. Null: couldn't ask just now.
+const doorsKept = new Map<string, Promise<Spot[] | null>>();
+function doorsOf(p: Place): Promise<Spot[] | null> {
+  const key = p.googleId ?? p.address;
+  if (!key) return Promise.resolve(null);
+  const kept = doorsKept.get(key);
+  if (kept) return kept;
+  const k = Math.cos((p.lat * Math.PI) / 180);
+  const far = [[400, 0], [0, 400], [-400, 0], [0, -400]].map(([n, e]) => ({ lat: p.lat + n / 110540, lng: p.lng + e / (111320 * k) }));
+  const ask = (async () => {
+    const got = await Promise.all(far.flatMap((f) => [routesBetween(f, p, [], "WALK"), routesBetween(p, f, [], "WALK")]));
+    if (got.some((g) => !g)) return null;
+    const ends: Spot[] = [];
+    got.forEach((g, i) => {
+      const r = g![0];
+      if (!r) return;
+      const q = i % 2 ? r[0] : r[r.length - 1];
+      if (!ends.some((e) => metres(e, q) < 8)) ends.push(q);
+    });
+    return ends.sort((a, b) => metres(a, p) - metres(b, p));
+  })();
+  doorsKept.set(key, ask);
+  ask.then((d) => d || doorsKept.delete(key));
+  return ask;
+}
+
+// The spot every route in and out of a stop meets it at: its door nearest your pin, the same for
+// every trip, so routes in and out run together (Steenbock, Ag Hall, Dec 6). (Not another door
+// your dots seem to have used: dots by a building bounce about too much to tell doors 30 m apart,
+// and it split McDonald's in two, Dec 4.) Not linked to a place: its pin, as before.
+export async function atDoor(p: Place | null): Promise<Place | null> {
+  if (!p) return p;
+  const ds = await doorsOf(p);
+  if (!ds?.length) return p;
+  const door = ds[0];
+  // (The pin kept: which of your dots are by the stop goes by it, not by the door.)
+  return { lat: door.lat, lng: door.lng, pin: { lat: p.lat, lng: p.lng } };
 }
 
 // Old things kept in this browser that nothing reads now: map squares from before (mbm-map v1-v6)
@@ -163,7 +205,7 @@ export async function legRoute(
   // (Not the dots by either end: walking into or out of the building there, which no route follows
   // (Home to University Theatre fit nothing for your dots round the theatre, Dec 5). Unless that's
   // most of them.)
-  const away = all.filter((d) => metres(d, from) > 80 && metres(d, to) > 80);
+  const away = all.filter((d) => metres(d, from.pin ?? from) > 80 && metres(d, to.pin ?? to) > 80);
   const judge = clear(away).length >= 5 ? away : all;
   const good = clear(judge);
   const dotsLine = () => ({ path: smooth(dots.length >= 2 ? dots : judge), guess: true, later: false });
@@ -251,6 +293,20 @@ export async function piecesRoutes(
       const m = await busRoads(l.dots).catch(() => null);
       if (m && m.length >= 2) r = { path: m, guess: false, later: false };
     }
+    // (A ride straight out of a stop or into one: the car's route starts or ends on the road, so
+    // the walk between it and the stop's door added, Steenbock to the bus on Babcock Dr, Dec 4.)
+    if (l.ride && !r.later && r.path.length >= 2) {
+      if (k === 0 && ends.from && metres(r.path[0], fromP) > 10) {
+        const w = await routesBetween(fromP, r.path[0], [], "WALK");
+        if (!w) later = true;
+        else if (w[0]) r = { ...r, path: [...w[0], ...r.path] };
+      }
+      if (k === legs.length - 1 && ends.to && metres(r.path[r.path.length - 1], toP) > 10) {
+        const w = await routesBetween(r.path[r.path.length - 1], toP, [], "WALK");
+        if (!w) later = true;
+        else if (w[0]) r = { ...r, path: [...r.path, ...w[0]] };
+      }
+    }
     if (r.later) later = true;
     if (r.guess) guessed.push(r.path);
     out.push(...r.path);
@@ -286,7 +342,9 @@ export function trimAt(path: Spot[], stop: Spot, atStart: boolean): Spot[] {
 // noise at this width: the step taken out, so the line runs straight on (Dec 6).
 // A real turn changes direction after it, so it stays.
 export function noCrossings(path: Spot[]): Spot[] {
-  const out = [...path];
+  // (Points on top of each other taken out first, where two legs join: a zero-length bit hid the
+  // tick where the walk out of Steenbock met the bus, Dec 4.)
+  const out = path.filter((q, i) => i === 0 || i === path.length - 1 || metres(q, path[i - 1]) >= 1);
   const vec = (a: Spot, b: Spot) => {
     const k = Math.cos((a.lat * Math.PI) / 180);
     return { x: (b.lng - a.lng) * 111320 * k, y: (b.lat - a.lat) * 110540 };
@@ -303,7 +361,9 @@ export function noCrossings(path: Spot[]): Spot[] {
       const out1 = len(a);
       const back = len(vec(out[i - 1], out[i + 1]));
       // (Or a sharp turn straight back with a short arm, under 15 m: a tick where they meet.)
-      if ((out1 < 40 && out1 > 2 * back && back < 5) || (cos(a, b) < -0.5 && Math.min(out1, len(b)) < 15)) {
+      // (Or straight back the way it came, under 40 m: the walk up Babcock Dr to the bus that then
+      // went back down it, Dec 4. On top of itself, so it only shows as a stub.)
+      if ((out1 < 40 && out1 > 2 * back && back < 5) || (cos(a, b) < -0.5 && Math.min(out1, len(b)) < 15) || (cos(a, b) < -0.95 && Math.min(out1, len(b)) < 40)) {
         out.splice(i, 1);
         changed = true;
       }
@@ -320,7 +380,12 @@ export function noCrossings(path: Spot[]): Spot[] {
         if (run > 35 || len(jog) < 0.5 || len(before) < 1 || len(after) < 1) continue;
         if (cos(before, after) < 0.95 || Math.abs(cos(before, jog)) > 0.9) continue;
         const dLat = out[j].lat - out[i].lat, dLng = out[j].lng - out[i].lng;
-        if (len(before) <= len(after)) {
+        // (Never the line's own ends: they're where it meets the stops, Ag Hall, Dec 6.)
+        // (A step right by one: left as it is, so the line still meets the stop's door; moving the
+        // long side instead shifted a whole street over.)
+        const moveBefore = len(before) <= len(after);
+        if (moveBefore ? i - 1 === 0 : j + 1 === out.length - 1) continue;
+        if (moveBefore) {
           out[i - 1] = { lat: out[i - 1].lat + dLat, lng: out[i - 1].lng + dLng };
           out.splice(i, j - i);
         } else {
@@ -342,7 +407,9 @@ export function noCrossings(path: Spot[]): Spot[] {
       // (The shorter side moved across onto the longer one's line, so a corner next to it stays
       // square: the street before it just runs a few metres further, not on a slant.)
       const dLat = out[i + 1].lat - out[i].lat, dLng = out[i + 1].lng - out[i].lng;
-      if (len(before) <= len(after)) {
+      const moveBefore = len(before) <= len(after);
+      if (moveBefore ? i - 1 === 0 : i + 2 === out.length - 1) continue;
+      if (moveBefore) {
         out[i - 1] = { lat: out[i - 1].lat + dLat, lng: out[i - 1].lng + dLng };
         out.splice(i, 1);
       } else {
