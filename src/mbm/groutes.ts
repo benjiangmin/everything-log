@@ -24,7 +24,8 @@ export function googleOn(): boolean {
   if (typeof window === "undefined") return false;
   if (onInPage === null) {
     try {
-      onInPage = new URLSearchParams(window.location.search).get("routes") === "google";
+      // (The Google routes are the default now, Dec 7; ?routes=old shows the old way.)
+      onInPage = new URLSearchParams(window.location.search).get("routes") !== "old";
     } catch {
       onInPage = false;
     }
