@@ -1921,14 +1921,21 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
             </div>
           ) : (
             <>
-              {!linked && visit.auto_name && <p className="-mt-1 text-xs text-[#86705f]">Your phone guessed this. Not right? Search for where you were.</p>}
+              {/* (Not linked: said plainly, with the box empty, so your phone's guess in it didn't read as
+                  the place it's linked to, Dec 6. The guess is offered as the search.) */}
+              {!linked && (
+                <p className="-mt-1 flex items-center gap-1.5 text-xs text-[#86705f]">
+                  <span className="rounded-full border border-dashed border-[#b8a48f] px-2 py-0.5 font-semibold text-[#6b5444]">Not linked</span>
+                  <span>Link it to the real place so routes end at its entrance.</span>
+                </p>
+              )}
               <PlaceSearch
                 places={places}
-                initial={linked ? "" : (visit.auto_name ?? "")}
+                initial=""
                 near={{ lat: visit.lat, lng: visit.lng }}
                 autoFocus
                 quiet
-                placeholder="Search: Pres House, Target…"
+                placeholder={!linked && visit.auto_name ? `Search, e.g. “${visit.auto_name}”` : "Search: Pres House, Target…"}
                 inputClassName="w-full rounded-[10px] border border-[#e2d5c4] bg-[#faf6f0] px-2.5 py-2 text-sm text-[#2b1c14] focus:border-[#2b1c14]"
                 onPick={(p) => {
                   setReal(p);
