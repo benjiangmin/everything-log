@@ -7,7 +7,7 @@ import { closestOnOutline, contains, entrancesOf, mapIn, nothingBetween, streets
 import { driftOn, driftRuns, indoorRuns } from "@/mbm/drift";
 import { offStreetEnds, ontoStreetsMarked, roadsOn } from "@/mbm/roads";
 import { alongTheMap, noRetraceSpots, seenFrom, type Seen } from "@/mbm/match";
-import { googleOn, legRoute, noCrossings, piecesRoutes, routesBetween, type Place } from "@/mbm/groutes";
+import { googleOn, legRoute, piecesRoutes, routesBetween, type Place } from "@/mbm/groutes";
 import { alongside } from "@/mbm/alongside";
 import { fitsTrusted } from "@/mbm/routefit";
 import { buildTrips, decodePolyline, fitToEntries, metres, type Piece, type Spot, type Trip, yourDoor } from "@/mbm/trips";
@@ -1002,7 +1002,9 @@ async function drawWithRoutes(t: Trip, i: number): Promise<{ path: Spot[] | null
   };
   // (Google's line as it is: nothing trimmed or added at the ends, the pins joined on dotted.)
   const later = false;
-  const ends = async (path: Spot[]) => noCrossings(noRetraceSpots(path));
+  // (Google's lines exactly as Google gives them: no clean-up of steps, jogs or doubling back. Taking
+  // out a "crosswalk step" moved Fitch Ct 18 m into the Extension Building, PH to Home, Nov 30.)
+  const ends = async (path: Spot[]) => path.filter((q, k) => k === 0 || q.lat !== path[k - 1].lat || q.lng !== path[k - 1].lng);
   if (!p.missing && (p.dots?.length ?? 0) >= 3) {
     const legs: { ride: boolean; dots: Dot[] }[] = [];
     for (const l of splitLegs(p.dots!)) {
