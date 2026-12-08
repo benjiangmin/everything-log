@@ -1645,14 +1645,20 @@ function FitTo({ spots, top = 0, bottom = 0, again = 0 }: { spots: Spot[]; top?:
   const key = spots.length ? `${spots[0].lat},${spots[0].lng}` : "";
   useEffect(() => {
     if (!map || !core || spots.length === 0) return;
+    // (What floats over the top of the map, measured now: the day's bubble is as tall as its bar
+    // makes it, more than a fixed guess. Never more than leaves the map room to show something.)
+    const h = map.getDiv().getBoundingClientRect().height;
+    const over = Math.min(Math.max(top, coveredIn(map.getDiv())), Math.max(0, h - bottom - 160));
     if (spots.length === 1) {
       map.setCenter(spots[0]);
       map.setZoom(17);
+      if (over) map.panBy(0, -over / 2); // (in the middle of what's left in view)
       return;
     }
     const bounds = new core.LatLngBounds();
     for (const s of spots) bounds.extend(s);
-    map.fitBounds(bounds, top || bottom ? { top: top + 32, right: 48, bottom: bottom + 48, left: 48 } : 48);
+    // (+40 at the top: a stop's name sits over its pin.)
+    map.fitBounds(bounds, over || bottom ? { top: over + 40, right: 48, bottom: bottom + 48, left: 48 } : 48);
     // Stops all in one place (the same building all day): don't zoom in past the building and
     // its neighbours.
     const once = core.event.addListenerOnce(map, "idle", () => {
