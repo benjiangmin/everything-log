@@ -6,11 +6,12 @@ import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { getDay, mbmTz } from "@/mbm/data";
 import { mbm, mbmReady, mbmUser } from "@/mbm/supabase";
-import { dayKeyOf, isDayKey } from "@/mbm/time";
+import { dayKeyOf, dayTitle, isDayKey } from "@/mbm/time";
 import MbmHome from "@/mbm/components/MbmHome";
 import { pinnedJobs } from "@/mbm/smart";
 import GoogleCard from "@/mbm/components/GoogleCard";
 import PhoneNote from "@/mbm/components/PhoneNote";
+import HomeSky from "@/mbm/components/HomeSky";
 import { googleStatus } from "@/mbm/google";
 import { isEverythingLogOwner } from "@/mbm/owner";
 
@@ -19,12 +20,7 @@ export const metadata = { title: "Minute by Minute" };
 // Home: what you're doing right now. (Old links to /mbm?day=… go to that day's page.)
 export default function MbmHomePage(props: PageProps<"/mbm">) {
   return (
-    // (Down to the bottom of the screen: the box at the bottom goes all the way, under the top bar.)
-    <main className="mx-auto flex min-h-[calc(100dvh-4rem)] w-full max-w-3xl flex-col px-4 pt-10 sm:pt-12">
-      {/* Back to your everything-log: only you see it (src/mbm/owner.ts). Under the logo. */}
-      <Suspense fallback={null}>
-        <OwnerLink />
-      </Suspense>
+    <main className="mx-auto w-full max-w-3xl px-4 pb-24 pt-10 sm:pt-14">
       <Suspense fallback={<Loading />}>
         {props.searchParams.then((sp) => (
           <Home day={typeof sp.day === "string" ? sp.day : undefined} google={typeof sp.google === "string" ? sp.google : undefined} />
@@ -51,33 +47,33 @@ async function Home({ day: asked, google }: { day?: string; google?: string }) {
   const day = await getDay(today, { points: false }).catch((e: Error) => e);
   if (day instanceof Error) return <p className="rounded-card bg-surface px-5 py-4 text-sm text-danger">{day.message}</p>;
 
-  // (The greeting with the sky, HomeSky, is off for now.)
   return (
-    <MbmHome day={day} renderedAt={day.loadedAt} pins={await pinnedJobs(await mbm()).catch(() => [])}>
-      {/* In the box at the bottom, for now: the phone, connecting Google Calendar (until it's done,
-          then: Your account; just connected: once more, so you see it worked), your birthday. */}
+    <>
+      {/* Back to your everything-log: only you see it (src/mbm/owner.ts). */}
+      {(await isEverythingLogOwner()) && (
+        <Link href="https://www.benbadobee.com/" className="-mt-6 mb-3 inline-block text-sm text-muted transition-colors hover:text-ink sm:-mt-8">
+          <span aria-hidden="true">←</span> everything-log
+        </Link>
+      )}
+      {/* The light outside, where you are (your latest stop; Madison until there is one). */}
+      <HomeSky
+        name={await firstName()}
+        tz={tz}
+        lat={day.visits.at(-1)?.lat ?? 43.073}
+        lng={day.visits.at(-1)?.lng ?? -89.401}
+        renderedAt={+new Date(day.loadedAt)}
+        dateLabel={dayTitle(today)}
+      />
       <PhoneNote phone={await linkedPhone()} now={+new Date(day.loadedAt)} />
+      <MbmHome day={day} renderedAt={day.loadedAt} pins={await pinnedJobs(await mbm()).catch(() => [])} />
+      {/* Connecting things lives on the home page until it's done (then: Your account). Just
+          connected: shown once more, so you see it worked. */}
       {await (async () => {
         const status = await googleStatus(await mbm()).catch(() => null);
         return !status?.connected || google === "connected" ? <GoogleCard status={status} note={google} /> : null;
       })()}
       <FutureNote client={await mbm()} />
-    </MbmHome>
-  );
-}
-
-// The link back to your everything-log, just under the logo at the top left (from the top of the
-// page, not the column in the middle: it scrolls away with the page). Only you see it.
-async function OwnerLink() {
-  if (!(await isEverythingLogOwner()) || !(await mbmUser())) return null;
-  return (
-    <div className="pointer-events-none absolute inset-x-0 top-16 z-40">
-      <div className="mx-auto w-full px-4 sm:w-[96%] sm:px-0">
-        <Link href="https://www.benbadobee.com/" className="pointer-events-auto mt-2 inline-block text-sm text-muted transition-colors hover:text-ink">
-          <span aria-hidden="true">←</span> everything-log
-        </Link>
-      </div>
-    </div>
+    </>
   );
 }
 
@@ -102,6 +98,12 @@ async function FutureNote({ client }: { client: SupabaseClient }) {
       <span aria-hidden="true" className="text-muted">→</span>
     </Link>
   );
+}
+
+// Your name, from About you (038), for the greeting.
+async function firstName() {
+  const { data } = await (await mbm()).from("profiles").select("name").maybeSingle();
+  return (data?.name as string | null | undefined)?.split(" ")[0] ?? null;
 }
 
 // The public front page (signed out): what Minute by Minute does, how it uses Google Calendar,
