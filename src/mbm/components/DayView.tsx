@@ -2,7 +2,7 @@
 
 import { withArrival } from "@/mbm/arrival";
 import { useDayPoints } from "@/mbm/useDayPoints";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Day } from "@/mbm/data";
 import { useRouter } from "next/navigation";
 import { liftOut, tuckBetween } from "@/app/mbm/actions";
@@ -21,9 +21,9 @@ import { useNow } from "./useNow";
 // One day: the 24-hour bar and the map (and, today, what's running, in the corner). Hover an entry
 // on the bar for what it was; click it to change it; click an untracked stretch to fill it in.
 //
-// The map fills the window, with the title and the bar floating in a bubble on it (the full bar:
-// the names over and under the entries too). (Before: a ▾ / ▴ button switched between that, with a
-// slimmer bar, and the day box above a smaller map.)
+// The map fills the window, with the title and the bar floating in a bubble on it: the full bar
+// (the names over and under the entries too), or, folded up with the ▴ / ▾ button, a slimmer one
+// (remembered in this browser).
 // title / subtitle / nav (the day before / after) come from the page.
 export default function DayView({
   day: loaded,
@@ -59,6 +59,10 @@ export default function DayView({
   const [pin, setPin] = useState<DayPlan | null>(null);
   const [inBox, setInBox] = useState(false); // (the pointer's in the day box: the names on the bar fade out)
   const [rangeSlot, setRangeSlot] = useState<HTMLDivElement | null>(null); // (the bubble's header: the bar's zoom icons and the times shown)
+  const [zoomSlot, setZoomSlot] = useState<HTMLDivElement | null>(null); // (folded up: where the bar's zoom icons go)
+  const [noteSlot, setNoteSlot] = useState<HTMLSpanElement | null>(null); // (folded up: the merge note, after the date)
+  // Folded up (the slimmer bar), or not. Remembered (per browser), so it stays on another day.
+  const folded = useSyncExternalStore(subscribe, readFolded, () => false);
   const router = useRouter();
   const [marks, setMarks] = useState<{ start: number; end: number }[] | null>(null); // hovering the map → outlined on the bar
   const [marksFromMap, setMarksFromMap] = useState(false); // (the "v" over them only then: the bar's own hover has its bubble)
@@ -125,9 +129,12 @@ export default function DayView({
       onHoverPlan={setPin}
       onSelectPlan={(p) => router.push(`/plan?event=${encodeURIComponent(p.id)}`)}
       phone={day.phone}
-      resting
+      slim={folded}
+      resting={!folded}
       quiet={inBox}
-      rangeSlot={rangeSlot}
+      zoomSlot={folded ? zoomSlot : null}
+      noteSlot={folded ? noteSlot : null}
+      rangeSlot={folded ? null : rangeSlot}
       onHover={(h) => {
         if (!h) {
           setFocus(null);
@@ -187,14 +194,27 @@ export default function DayView({
             onMouseLeave={() => setInBox(false)}
             className="pointer-events-auto rounded-card bg-paper/85 px-4 pb-3 pt-3 shadow-xl shadow-ink/15 ring-1 ring-ink/10 backdrop-blur-md sm:px-5"
           >
-            <div className="mb-1 flex items-center gap-3">
-              <h1 className="shrink-0 truncate font-display text-lg font-semibold tracking-tight">
+            <div className={`${folded ? "mb-2.5" : "mb-1"} flex items-center gap-3`}>
+              <h1 className={`${folded ? "min-w-0 flex-1" : "shrink-0"} truncate font-display text-lg font-semibold tracking-tight`}>
                 {title}
                 {subtitle && <span className="ml-2 text-sm font-normal text-muted">{subtitle}</span>}
+                {folded && <span ref={setNoteSlot} className="ml-3 inline-flex align-middle font-sans" />}
               </h1>
-              <div ref={setRangeSlot} className="min-w-0 flex-1 text-xs text-muted" />
+              {!folded && <div ref={setRangeSlot} className="min-w-0 flex-1 text-xs text-muted" />}
               <UndoButtons />
+              {folded && <div ref={setZoomSlot} className="flex items-center gap-1" />}
               {nav}
+              <button
+                type="button"
+                onClick={() => writeFolded(!folded)}
+                aria-label={folded ? "Show the full bar" : "Fold the bar up"}
+                title={folded ? "Full bar" : "Smaller bar"}
+                className="grid size-8 shrink-0 place-items-center rounded-full bg-paper text-muted ring-1 ring-line transition-colors hover:bg-surface hover:text-ink"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true" className={folded ? "rotate-180" : ""}>
+                  <path d="M5 15l7-7 7 7" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
             </div>
             {bar}
           </section>
@@ -202,6 +222,31 @@ export default function DayView({
       </div>
     </div>
   );
+}
+
+// Folded up or not, kept in this browser (if storage is blocked it just isn't remembered).
+const FOLD_KEY = "mbm-bar-folded";
+const listeners = new Set<() => void>();
+let fallback = false;
+function readFolded() {
+  try {
+    return localStorage.getItem(FOLD_KEY) === "1";
+  } catch {
+    return fallback;
+  }
+}
+function writeFolded(on: boolean) {
+  fallback = on;
+  try {
+    localStorage.setItem(FOLD_KEY, on ? "1" : "0");
+  } catch {
+    // not remembered
+  }
+  listeners.forEach((l) => l());
+}
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
 }
 
 // Pinching on a trackpad (Ctrl+scroll) zooms the bar or the map, never the whole page.
