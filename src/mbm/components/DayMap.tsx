@@ -47,7 +47,7 @@ export default function DayMap({
       className={`overflow-hidden ${chrome ? "rounded-card border-[1.5px] border-ink" : ""} ${empty ? "" : "flex min-h-0 flex-1 flex-col"}`}
     >
       <div
-        className={`flex items-baseline justify-between gap-3 bg-surface/70 px-4 pb-3 pt-4 sm:px-6 ${bare && !empty ? "hidden" : ""}`}
+        className={`flex items-baseline justify-between gap-3 px-4 pb-3 pt-4 sm:px-6 ${bare && !empty ? "hidden" : ""}`}
       >
         <div className="min-w-0">
           {!empty && (

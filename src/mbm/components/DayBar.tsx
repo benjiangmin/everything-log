@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
 import type { Activity, Block, PhoneUse } from "@/mbm/data";
 import { clock, span, zonedTime } from "@/mbm/time";
@@ -614,7 +614,7 @@ export default function DayBar({
     for (const { p, a } of seen) {
       const x = 3 + (inner * mid(p)) / 100;
       const w = Math.ceil(ctx.measureText(a!.name).width) + 12 * 2 + 8 + 6; // (padding, the dot, the gap after it)
-      const left = Math.max(0, Math.min(barWidth - w, x - w / 2, x - TAIL_IN), Math.min(x + TAIL_IN - w, barWidth - w));
+      const left = Math.max(0, Math.min(barWidth - w, x - w / 2));
       const free = (side: "up" | "down") => taken[side].every(([l, r]) => left + w + REST_GAP <= l || left >= r + REST_GAP);
       const side = free("up") ? "up" : free("down") ? "down" : null;
       if (!side) continue;
@@ -624,6 +624,22 @@ export default function DayBar({
     return out;
   })();
   const restHidden = quiet || !!hover || !!edge;
+  // (Where the bar's edges are in the box, for those names' lines: the rows under the bar vary.)
+  const [restGeo, setRestGeo] = useState<{ barTop: number; barBottom: number; wrapH: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!resting) return;
+    const b = barRef.current, w = wrapRef.current;
+    if (!b || !w) return;
+    const measure = () => {
+      const g = { barTop: b.offsetTop, barBottom: b.offsetTop + b.offsetHeight, wrapH: w.offsetHeight };
+      setRestGeo((o) => (o && o.barTop === g.barTop && o.barBottom === g.barBottom && o.wrapH === g.wrapH ? o : g));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(w);
+    ro.observe(b);
+    return () => ro.disconnect();
+  }, [resting]);
   // The bubble sits over the tail, sliding sideways near the ends so it stays on screen
   // (the tail is always inside it).
   const slide = Math.min(90, Math.max(10, hoverMid));
@@ -720,27 +736,28 @@ export default function DayBar({
       }}
     >
       {/* The names that stay up (see restLabels): over the bar, or under everything under it. */}
-      {restLabels.map((l) => (
-        <div
-          key={`rest-${l.id}`}
-          aria-hidden="true"
-          className={`pointer-events-none absolute z-20 flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full bg-accent px-3 text-[13px] font-semibold text-accent-ink shadow-md shadow-ink/20 transition-opacity duration-300 motion-reduce:transition-none ${
-            restHidden ? "opacity-0" : "opacity-100"
-          }`}
-          style={{ left: l.left, width: l.w, ...(l.side === "up" ? { top: REST_BAND - 28 - 8 } : { bottom: REST_BAND_DOWN - 28 - 8 }) }}
-        >
-          <span className="size-2 shrink-0 rounded-full ring-1 ring-accent-ink/40" style={{ background: l.color }} />
-          {l.name}
-          {/* (Its tail, pointing at the entry: thin, and kept off the round ends.) */}
-          <svg
-            viewBox="0 0 8 6"
-            className={`absolute h-1.5 w-2 -translate-x-1/2 fill-accent ${l.side === "up" ? "top-full -mt-px" : "bottom-full -mb-px rotate-180"}`}
-            style={{ left: Math.max(TAIL_IN, Math.min(l.w - TAIL_IN, l.x - l.left)) }}
-          >
-            <path d="M0 0 L4 6 L8 0 Z" />
-          </svg>
-        </div>
-      ))}
+      {/* The names that stay up (see restLabels): over the bar, or under everything under it, each
+          on a thin line to a small dot on the entry's edge, like the bubble's. */}
+      {restGeo &&
+        restLabels.map((l) => {
+          const fade = `transition-opacity duration-300 motion-reduce:transition-none ${restHidden ? "opacity-0" : "opacity-100"}`;
+          const pillTop = l.side === "up" ? REST_PILL_AT : restGeo.wrapH - REST_PILL_AT - REST_PILL;
+          const edgeY = l.side === "up" ? restGeo.barTop : restGeo.barBottom;
+          const [y0, y1] = l.side === "up" ? [pillTop + REST_PILL, edgeY] : [edgeY, pillTop];
+          return (
+            <div key={`rest-${l.id}`} aria-hidden="true" className={`pointer-events-none ${fade}`}>
+              <span className="absolute z-10 w-px -translate-x-1/2 bg-muted/60" style={{ left: l.x, top: y0, height: Math.max(0, y1 - y0) }} />
+              <span className="absolute z-20 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-muted ring-[1.5px] ring-paper" style={{ left: l.x, top: edgeY }} />
+              <div
+                className="absolute z-20 flex items-center gap-1.5 whitespace-nowrap rounded-full bg-surface/70 px-3 text-[13px] font-semibold text-ink ring-1 ring-line"
+                style={{ left: l.left, width: l.w, top: pillTop, height: REST_PILL }}
+              >
+                <span className="size-2 shrink-0 rounded-full ring-1 ring-ink/25" style={{ background: l.color }} />
+                {l.name}
+              </div>
+            </div>
+          );
+        })}
       {/* Dragging an edge: the time it'll be. */}
       {edge && (
         <div
@@ -1252,7 +1269,8 @@ const MIN_VIEW = 10 * 60000; // zoom in as far as 10 minutes across
 const REST_BAND = 44; // the room over and under the bar for the names that stay up (see restLabels)
 const REST_BAND_DOWN = 38; // (under: a little less)
 const REST_GAP = 14;
-const TAIL_IN = 18; // (a name bubble's tail: at least this far in from its ends, past the round) // between two of them, at least
+const REST_PILL = 28; // (a name bubble's height)
+const REST_PILL_AT = 2; // (how far it sits from the top of the box's room over the bar, or the bottom of the room under) // between two of them, at least
 const TINY_PX = 7; // narrower than this on screen: drawn as a chip this wide
 
 
