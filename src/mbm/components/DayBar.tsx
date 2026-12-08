@@ -612,7 +612,7 @@ export default function DayBar({
     for (const { p, a } of seen) {
       const x = 3 + (inner * mid(p)) / 100;
       const w = Math.ceil(ctx.measureText(a!.name).width) + 12 * 2 + 8 + 6; // (padding, the dot, the gap after it)
-      const left = Math.max(0, Math.min(barWidth - w, x - w / 2));
+      const left = Math.max(0, Math.min(barWidth - w, x - w / 2, x - TAIL_IN), Math.min(x + TAIL_IN - w, barWidth - w));
       const free = (side: "up" | "down") => taken[side].every(([l, r]) => left + w + REST_GAP <= l || left >= r + REST_GAP);
       const side = free("up") ? "up" : free("down") ? "down" : null;
       if (!side) continue;
@@ -729,11 +729,14 @@ export default function DayBar({
         >
           <span className="size-2 shrink-0 rounded-full ring-1 ring-accent-ink/40" style={{ background: l.color }} />
           {l.name}
-          {/* (Its tail, pointing at the entry.) */}
-          <span
-            className={`absolute size-2 -translate-x-1/2 rotate-45 bg-accent ${l.side === "up" ? "-bottom-1" : "-top-1"}`}
-            style={{ left: Math.max(12, Math.min(l.w - 12, l.x - l.left)) }}
-          />
+          {/* (Its tail, pointing at the entry: thin, and kept off the round ends.) */}
+          <svg
+            viewBox="0 0 8 6"
+            className={`absolute h-1.5 w-2 -translate-x-1/2 fill-accent ${l.side === "up" ? "top-full -mt-px" : "bottom-full -mb-px rotate-180"}`}
+            style={{ left: Math.max(TAIL_IN, Math.min(l.w - TAIL_IN, l.x - l.left)) }}
+          >
+            <path d="M0 0 L4 6 L8 0 Z" />
+          </svg>
         </div>
       ))}
       {/* Dragging an edge: the time it'll be. */}
@@ -1246,7 +1249,8 @@ export default function DayBar({
 const MIN_VIEW = 10 * 60000; // zoom in as far as 10 minutes across
 const REST_BAND = 44; // the room over and under the bar for the names that stay up (see restLabels)
 const REST_BAND_DOWN = 38; // (under: a little less)
-const REST_GAP = 14; // between two of them, at least
+const REST_GAP = 14;
+const TAIL_IN = 18; // (a name bubble's tail: at least this far in from its ends, past the round) // between two of them, at least
 const TINY_PX = 7; // narrower than this on screen: drawn as a chip this wide
 
 
