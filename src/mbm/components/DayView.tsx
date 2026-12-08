@@ -2,7 +2,7 @@
 
 import { withArrival } from "@/mbm/arrival";
 import { useDayPoints } from "@/mbm/useDayPoints";
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Day } from "@/mbm/data";
 import { useRouter } from "next/navigation";
 import { liftOut, tuckBetween } from "@/app/mbm/actions";
@@ -21,9 +21,9 @@ import { useNow } from "./useNow";
 // One day: the 24-hour bar and the map (and, today, what's running, in the corner). Hover an entry
 // on the bar for what it was; click it to change it; click an untracked stretch to fill it in.
 //
-// Two layouts, switched with the ▾ / ▴ button:
-//   - normal: the day's title, the day box, then the map under it
-//   - map: the map fills the window, with the title and a slimmer bar floating in a bubble on it
+// The map fills the window, with the title and the bar floating in a bubble on it (the full bar:
+// the names over and under the entries too). (Before: a ▾ / ▴ button switched between that, with a
+// slimmer bar, and the day box above a smaller map.)
 // title / subtitle / nav (the day before / after) come from the page.
 export default function DayView({
   day: loaded,
@@ -58,15 +58,10 @@ export default function DayView({
   const [focus, setFocus] = useState<Focus | null>(null); // hovering the bar → lit up on the map
   const [pin, setPin] = useState<DayPlan | null>(null);
   const [inBox, setInBox] = useState(false); // (the pointer's in the day box: the names on the bar fade out)
-  const [zoomSlot, setZoomSlot] = useState<HTMLDivElement | null>(null); // (over the map: where the bar's zoom icons go) // hovering a plan on the bar → where it is, on the map
-  const [rangeSlot, setRangeSlot] = useState<HTMLDivElement | null>(null);
-  const [noteSlot, setNoteSlot] = useState<HTMLSpanElement | null>(null); // (small bar: the merge note, after the date) // (the day box: where the times shown on the bar go)
+  const [rangeSlot, setRangeSlot] = useState<HTMLDivElement | null>(null); // (the bubble's header: the bar's zoom icons and the times shown)
   const router = useRouter();
   const [marks, setMarks] = useState<{ start: number; end: number }[] | null>(null); // hovering the map → outlined on the bar
   const [marksFromMap, setMarksFromMap] = useState(false); // (the "v" over them only then: the bar's own hover has its bubble)
-  // Remembered (per browser), so it stays when going to another day.
-  const mapMode = useSyncExternalStore(subscribe, readMapMode, () => false);
-  const setMapMode = (f: (v: boolean) => boolean) => writeMapMode(f(mapMode));
   useNoPageZoom();
 
   // Arriving from a stats tile: what it's about, flashed on the bar and lit on the map, then gone
@@ -130,12 +125,9 @@ export default function DayView({
       onHoverPlan={setPin}
       onSelectPlan={(p) => router.push(`/plan?event=${encodeURIComponent(p.id)}`)}
       phone={day.phone}
-      slim={mapMode}
-      resting={!mapMode}
+      resting
       quiet={inBox}
-      zoomSlot={zoomSlot}
-      noteSlot={noteSlot}
-      rangeSlot={mapMode ? null : rangeSlot}
+      rangeSlot={rangeSlot}
       onHover={(h) => {
         if (!h) {
           setFocus(null);
@@ -165,56 +157,14 @@ export default function DayView({
       onSelectGap={(g) => (g.end >= now - 60_000 ? openMbm({ kind: "now" }) : openMbm({ kind: "add", dayKey: day.dayKey, from: g.start, to: g.end }))}
     />
   );
-  const toggle = (onBorder: boolean) => (
-    <button
-      type="button"
-      onClick={() => setMapMode((v) => !v)}
-      aria-label={mapMode ? "Back to the day box" : "Make the map bigger"}
-      title={mapMode ? "Smaller map" : "Bigger map"}
-      className={`grid size-8 shrink-0 place-items-center rounded-full bg-paper text-muted transition-colors hover:bg-surface hover:text-ink ${
-        onBorder ? "absolute -top-4 right-6 z-10 ring-[1.5px] ring-ink" : "ring-1 ring-line"
-      }`}
-    >
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true" className={mapMode ? "rotate-180" : ""}>
-        <path d="M5 15l7-7 7 7" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </button>
-  );
-
   return (
     // (The three parts keep their places in both layouts, so the map isn't reloaded on switching.)
     <div className="flex min-h-0 flex-1 flex-col">
       {today && <NowChip activities={day.activities} running={day.running} tz={day.tz} renderedAt={renderedAt} />}
 
-      {mapMode ? null : (
-        <header className="mb-3 flex items-center gap-3">
-          <h1 className="min-w-0 flex-1 truncate font-display text-2xl font-semibold tracking-tight">
-            {title}
-            {subtitle && <span className="ml-2 text-base font-normal text-muted">{subtitle}</span>}
-          </h1>
-          {nav}
-        </header>
-      )}
-
       {today && <PlanPrompt plans={plans} now={now} tz={day.tz} />}
 
-      {mapMode ? null : (
-        <section
-          aria-label="The day"
-          onMouseEnter={() => setInBox(true)}
-          onMouseLeave={() => setInBox(false)}
-          className="relative mb-4 shrink-0 rounded-card border-[1.5px] border-ink px-4 pb-4 pt-4 sm:px-6 sm:pb-5"
-        >
-          {toggle(true)}
-          <div className="mb-3 flex items-center gap-3">
-            <div ref={setRangeSlot} className="min-w-0 flex-1 text-xs text-muted" />
-            <UndoButtons />
-          </div>
-          {bar}
-        </section>
-      )}
-
-      <div className={`relative flex flex-1 flex-col ${mapMode ? "min-h-[calc(100dvh-6rem)]" : "min-h-[26rem]"}`}>
+      <div className="relative flex min-h-[calc(100dvh-6rem)] flex-1 flex-col">
         <DayMap
           day={day}
           focus={focus ?? spotFocus}
@@ -224,61 +174,34 @@ export default function DayView({
             setMarks(m);
           }}
           gestures="greedy"
-          bare={mapMode}
+          bare
           // Today: where you are now pulses, in the color of what you're doing.
           liveColor={today ? ((day.running[0]?.activity_id && byId.get(day.running[0].activity_id)?.color) || "#7f5539") : null}
         />
-        {/* The map layout: the title, the day before / after and the bar, floating on the map. */}
-        {mapMode && (
-          <div className="pointer-events-none absolute inset-x-3 top-3 z-20 sm:inset-x-5 sm:top-5">
-            <section
-              aria-label="The day"
-              data-covers-map
-              className="pointer-events-auto rounded-card bg-paper/85 px-4 pb-3 pt-3 shadow-xl shadow-ink/15 ring-1 ring-ink/10 backdrop-blur-md sm:px-5"
-            >
-              <div className="mb-2.5 flex items-center gap-3">
-                <h1 className="min-w-0 flex-1 truncate font-display text-lg font-semibold tracking-tight">
-                  {title}
-                  {subtitle && <span className="ml-2 text-sm font-normal text-muted">{subtitle}</span>}
-                  <span ref={setNoteSlot} className="ml-3 inline-flex align-middle font-sans" />
-                </h1>
-                <UndoButtons />
-                <div ref={setZoomSlot} className="flex items-center gap-1" />
-                {nav}
-                {toggle(false)}
-              </div>
-              {bar}
-            </section>
-          </div>
-        )}
+        {/* The title, the day before / after and the bar, floating on the map. */}
+        <div className="pointer-events-none absolute inset-x-3 top-3 z-20 sm:inset-x-5 sm:top-5">
+          <section
+            aria-label="The day"
+            data-covers-map
+            onMouseEnter={() => setInBox(true)}
+            onMouseLeave={() => setInBox(false)}
+            className="pointer-events-auto rounded-card bg-paper/85 px-4 pb-3 pt-3 shadow-xl shadow-ink/15 ring-1 ring-ink/10 backdrop-blur-md sm:px-5"
+          >
+            <div className="mb-1 flex items-center gap-3">
+              <h1 className="shrink-0 truncate font-display text-lg font-semibold tracking-tight">
+                {title}
+                {subtitle && <span className="ml-2 text-sm font-normal text-muted">{subtitle}</span>}
+              </h1>
+              <div ref={setRangeSlot} className="min-w-0 flex-1 text-xs text-muted" />
+              <UndoButtons />
+              {nav}
+            </div>
+            {bar}
+          </section>
+        </div>
       </div>
     </div>
   );
-}
-
-// The map layout on/off, kept in this browser (if storage is blocked it just isn't remembered).
-const MAP_KEY = "mbm-map-mode";
-const listeners = new Set<() => void>();
-let fallback = false;
-function readMapMode() {
-  try {
-    return localStorage.getItem(MAP_KEY) === "1";
-  } catch {
-    return fallback;
-  }
-}
-function writeMapMode(on: boolean) {
-  fallback = on;
-  try {
-    localStorage.setItem(MAP_KEY, on ? "1" : "0");
-  } catch {
-    // not remembered
-  }
-  listeners.forEach((l) => l());
-}
-function subscribe(l: () => void) {
-  listeners.add(l);
-  return () => listeners.delete(l);
 }
 
 // Pinching on a trackpad (Ctrl+scroll) zooms the bar or the map, never the whole page.
