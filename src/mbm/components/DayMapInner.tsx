@@ -1971,8 +1971,19 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
               {/* (Not linked: said plainly, with the box empty, so your phone's guess in it didn't read as
                   the place it's linked to, Dec 6. The guess is offered as the search.) */}
               {!linked && (
-                <p className="-mt-1 flex items-center gap-1.5 text-xs text-[#86705f]">
-                  <span className="rounded-full border border-dashed border-[#b8a48f] px-2 py-0.5 font-semibold text-[#6b5444]">Not linked</span>
+                <p className="-mt-1 flex items-center gap-2 text-xs text-[#86705f]">
+                  {/* (Not linked yet: a +, which takes you to the search under it.) */}
+                  <button
+                    type="button"
+                    aria-label="Not linked yet: search for the real place"
+                    title="Not linked yet"
+                    onClick={(e) => (e.currentTarget.parentElement?.nextElementSibling?.querySelector("input") as HTMLInputElement | null)?.focus()}
+                    className="grid size-6 shrink-0 place-items-center rounded-full border border-dashed border-[#b8a48f] text-[#6b5444] hover:border-[#2b1c14] hover:text-[#2b1c14]"
+                  >
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
+                    </svg>
+                  </button>
                   <span>Link it to the real place so routes end at its entrance.</span>
                 </p>
               )}
