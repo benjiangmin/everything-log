@@ -7,6 +7,7 @@ import { clock, span, zonedTime } from "@/mbm/time";
 import type { Placed } from "./segments";
 import { retimeBlocks } from "@/app/mbm/actions";
 import { undoable } from "@/mbm/undo";
+import { isMoving } from "@/mbm/moving";
 
 // Something still planned for later today (Google Calendar, or the Plan tab): shown dashed in the
 // part of the day that hasn't happened yet. at: where it is, when known (lit up on the map).
@@ -45,7 +46,11 @@ export default function DayBar({
   onLift,
   onSelectPlan,
   onHoverPlan,
+  resting = false,
+  quiet = false,
 }: {
+  resting?: boolean; // (the day box, big: names over and under the entries while you're not in it)
+  quiet?: boolean; // (the pointer's in the day box: those names fade out)
   plans?: DayPlan[];
   onTuck?: (b: Block) => Promise<string | null>; // (a problem, or null) a sandwiched entry (Work, Coffee, Work): under one joined Work
   onLift?: (b: Block) => Promise<string | null>; // …and back up again (the job cut around it)
@@ -579,6 +584,44 @@ export default function DayBar({
   // (The same for any entry: where its bubble's line, and its ↓ or ↑, go.)
   const mid = (p: { start: number; end: number }) => at((Math.max(p.start, from) + Math.min(p.end, to)) / 2);
   const hoverMid = hover ? mid(hover) : 0;
+
+  // Names that stay up while you're not in the day box: a small bubble (the entry's dot and its
+  // name) over or under each entry there's room for, the longest entries first, never touching
+  // each other. Not for commutes. Only on the main row.
+  const [measureFont, setMeasureFont] = useState<string | null>(null);
+  useEffect(() => {
+    if (!resting || !wrapRef.current) return;
+    const f = getComputedStyle(wrapRef.current).fontFamily;
+    setMeasureFont(`600 13px ${f}`);
+    // (Once the page's fonts are in, measured again with them.)
+    document.fonts?.ready.then(() => setMeasureFont(`600 13px ${f} `));
+  }, [resting]);
+  const restLabels = (() => {
+    if (!resting || !measureFont || barWidth < 50) return [];
+    const ctx = typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
+    if (!ctx) return [];
+    ctx.font = measureFont.trim();
+    const inner = barWidth - 6;
+    const taken: Record<"up" | "down", [number, number][]> = { up: [], down: [] };
+    const out: { id: string; name: string; color: string; x: number; left: number; w: number; side: "up" | "down" }[] = [];
+    const seen = main
+      .filter((p) => p.end > from && p.start < to)
+      .map((p) => ({ p, a: nameOf(p.block) }))
+      .filter(({ a }) => a && !isMoving(a.name))
+      .sort((x, y) => Math.min(y.p.end, to) - Math.max(y.p.start, from) - (Math.min(x.p.end, to) - Math.max(x.p.start, from)));
+    for (const { p, a } of seen) {
+      const x = 3 + (inner * mid(p)) / 100;
+      const w = Math.ceil(ctx.measureText(a!.name).width) + 12 * 2 + 8 + 6; // (padding, the dot, the gap after it)
+      const left = Math.max(0, Math.min(barWidth - w, x - w / 2));
+      const free = (side: "up" | "down") => taken[side].every(([l, r]) => left + w + REST_GAP <= l || left >= r + REST_GAP);
+      const side = free("up") ? "up" : free("down") ? "down" : null;
+      if (!side) continue;
+      taken[side].push([left, left + w]);
+      out.push({ id: p.block.id, name: a!.name, color: a!.color ?? "#a98467", x, left, w, side });
+    }
+    return out;
+  })();
+  const restHidden = quiet || !!hover || !!edge;
   // The bubble sits over the tail, sliding sideways near the ends so it stays on screen
   // (the tail is always inside it).
   const slide = Math.min(90, Math.max(10, hoverMid));
@@ -660,6 +703,7 @@ export default function DayBar({
     <div
       ref={wrapRef}
       className="relative"
+      style={resting ? { paddingTop: REST_BAND, paddingBottom: REST_BAND_DOWN } : undefined}
       onMouseOver={(e) => {
         const w = wrapRef.current;
         if (!w) return;
@@ -673,12 +717,31 @@ export default function DayBar({
         measure();
       }}
     >
+      {/* The names that stay up (see restLabels): over the bar, or under everything under it. */}
+      {restLabels.map((l) => (
+        <div
+          key={`rest-${l.id}`}
+          aria-hidden="true"
+          className={`pointer-events-none absolute z-20 flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full bg-accent px-3 text-[13px] font-semibold text-accent-ink shadow-md shadow-ink/20 transition-opacity duration-300 motion-reduce:transition-none ${
+            restHidden ? "opacity-0" : "opacity-100"
+          }`}
+          style={{ left: l.left, width: l.w, ...(l.side === "up" ? { top: REST_BAND - 28 - 8 } : { bottom: REST_BAND_DOWN - 28 - 8 }) }}
+        >
+          <span className="size-2 shrink-0 rounded-full ring-1 ring-accent-ink/40" style={{ background: l.color }} />
+          {l.name}
+          {/* (Its tail, pointing at the entry.) */}
+          <span
+            className={`absolute size-2 -translate-x-1/2 rotate-45 bg-accent ${l.side === "up" ? "-bottom-1" : "-top-1"}`}
+            style={{ left: Math.max(12, Math.min(l.w - 12, l.x - l.left)) }}
+          />
+        </div>
+      ))}
       {/* Dragging an edge: the time it'll be. */}
       {edge && (
         <div
           aria-live="polite"
-          className="num pointer-events-none absolute bottom-full z-40 mb-2 -translate-x-1/2 whitespace-nowrap rounded-control bg-accent px-2.5 py-1 text-xs font-semibold text-accent-ink shadow-lg"
-          style={{ left: `${Math.min(95, Math.max(5, at(edge.at)))}%` }}
+          className={`num pointer-events-none absolute z-40 -translate-x-1/2 whitespace-nowrap rounded-control bg-accent px-2.5 py-1 text-xs font-semibold text-accent-ink shadow-lg ${resting ? "-translate-y-full" : "bottom-full mb-2"}`}
+          style={{ left: `${Math.min(95, Math.max(5, at(edge.at)))}%`, ...(resting ? { top: REST_BAND - 8 } : {}) }}
         >
           {edge.side === "start" ? "Starts" : "Ends"} {clock(new Date(edge.at), tz)}
           {edge.linked && <span className="font-normal opacity-70"> · and the one next to it</span>}
@@ -1181,6 +1244,9 @@ export default function DayBar({
 }
 
 const MIN_VIEW = 10 * 60000; // zoom in as far as 10 minutes across
+const REST_BAND = 44; // the room over and under the bar for the names that stay up (see restLabels)
+const REST_BAND_DOWN = 38; // (under: a little less)
+const REST_GAP = 14; // between two of them, at least
 const TINY_PX = 7; // narrower than this on screen: drawn as a chip this wide
 
 

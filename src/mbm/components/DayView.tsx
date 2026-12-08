@@ -57,6 +57,7 @@ export default function DayView({
   const { placed, lanes, gaps } = layOut(day.blocks, dayStart, dayEnd, now);
   const [focus, setFocus] = useState<Focus | null>(null); // hovering the bar → lit up on the map
   const [pin, setPin] = useState<DayPlan | null>(null);
+  const [inBox, setInBox] = useState(false); // (the pointer's in the day box: the names on the bar fade out)
   const [zoomSlot, setZoomSlot] = useState<HTMLDivElement | null>(null); // (over the map: where the bar's zoom icons go) // hovering a plan on the bar → where it is, on the map
   const [rangeSlot, setRangeSlot] = useState<HTMLDivElement | null>(null);
   const [noteSlot, setNoteSlot] = useState<HTMLSpanElement | null>(null); // (small bar: the merge note, after the date) // (the day box: where the times shown on the bar go)
@@ -130,6 +131,8 @@ export default function DayView({
       onSelectPlan={(p) => router.push(`/plan?event=${encodeURIComponent(p.id)}`)}
       phone={day.phone}
       slim={mapMode}
+      resting={!mapMode}
+      quiet={inBox}
       zoomSlot={zoomSlot}
       noteSlot={noteSlot}
       rangeSlot={mapMode ? null : rangeSlot}
@@ -196,7 +199,12 @@ export default function DayView({
       {today && <PlanPrompt plans={plans} now={now} tz={day.tz} />}
 
       {mapMode ? null : (
-        <section aria-label="The day" className="relative mb-4 shrink-0 rounded-card border-[1.5px] border-ink px-4 pb-4 pt-4 sm:px-6 sm:pb-5">
+        <section
+          aria-label="The day"
+          onMouseEnter={() => setInBox(true)}
+          onMouseLeave={() => setInBox(false)}
+          className="relative mb-4 shrink-0 rounded-card border-[1.5px] border-ink px-4 pb-4 pt-4 sm:px-6 sm:pb-5"
+        >
           {toggle(true)}
           <div className="mb-3 flex items-center gap-3">
             <div ref={setRangeSlot} className="min-w-0 flex-1 text-xs text-muted" />
