@@ -58,9 +58,10 @@ export type Profile = Person & {
   stats?: { name: string; color: string; seconds: number }[];
   // (097: each stop's id and building, every route dot with its accuracy and speed, and a
   // finished day's saved routes. Before it: fewer dots, no buildings.)
-  stops?: { id?: string; arrived: string; departed: string | null; lat: number; lng: number; name: string | null; outline?: [number, number][] | null }[];
+  stops?: { id?: string; arrived: string; departed: string | null; lat: number; lng: number; name: string | null; outline?: [number, number][] | null; google_id?: string | null; address?: string | null; door?: [number, number] | null }[];
   route?: [number, number, string, (number | null)?, (number | null)?, (string | null)?][];
   locked?: unknown[] | null;
+  drawn?: { trips: unknown[]; version: string | null; at: string } | null; // (143) the routes as their Day page last drew them
 };
 
 type Done = { ok: true } | { ok: false; message: string };

@@ -1,5 +1,6 @@
 "use client";
 
+import { friendDrawn, friendVisits } from "@/mbm/friendDay";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
 import type { Focus } from "./DayMapInner";
@@ -29,7 +30,7 @@ export default function PhoneFriendMap({ profile: p, tz, look, route, cover = 0,
     };
   }, []);
   const { visits, points, blocks, activities, locked } = useMemo(() => {
-    const visits: Visit[] = (p.stops ?? []).map((s, i) => ({ id: s.id ?? `stop-${i}`, arrived_at: s.arrived, departed_at: s.departed, lat: s.lat, lng: s.lng, place: s.name, auto_name: null, outline: s.outline && s.outline.length >= 3 ? s.outline : null }));
+    const visits: Visit[] = friendVisits(p.stops ?? []);
     const points: RoutePoint[] = (p.route ?? []).map(([lat, lng, at, accuracy_m, speed_mps, motion]) => ({ lat, lng, at, accuracy_m: accuracy_m ?? null, speed_mps: speed_mps ?? null, motion: motion ?? null }));
     const acts = new Map<string, Activity>();
     const blocks: Block[] = (p.bar ?? []).map((s, i) => {
@@ -53,6 +54,7 @@ export default function PhoneFriendMap({ profile: p, tz, look, route, cover = 0,
         focus={focus}
         dayKey={p.day}
         locked={locked}
+        drawn={friendDrawn(p)}
         gestures="greedy"
         bottomCover={cover}
         // (zoom: the app's bar under the map zooms with these, "zoom:in" / "zoom:out" to the app.)

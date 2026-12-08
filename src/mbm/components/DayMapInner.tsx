@@ -6,7 +6,7 @@ import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMem
 import { APIProvider, InfoWindow, Map, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
-import { forgetDrawings, forgetDrawingsLike, lockDay, unlockDay, lookupPlaceOutline, moveStop, myPlaces, pastDrawings, rememberedRoute, removeStop, markBusStop, markBusStopAt, unmarkBusStop, nameBusStop, reportRoute, saveDrawing, savedDrawings, trustedRoutes, saveBlock, setPlaceOutline, setStopOutline, setStopPlace, stopWasReally, trailCells, type PlaceLite, type PlacePick } from "@/app/mbm/actions";
+import { forgetDrawings, forgetDrawingsLike, lockDay, saveDrawn, unlockDay, lookupPlaceOutline, moveStop, myPlaces, pastDrawings, rememberedRoute, removeStop, markBusStop, markBusStopAt, unmarkBusStop, nameBusStop, reportRoute, saveDrawing, savedDrawings, trustedRoutes, saveBlock, setPlaceOutline, setStopOutline, setStopPlace, stopWasReally, trailCells, type PlaceLite, type PlacePick } from "@/app/mbm/actions";
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 
 import { useConfirm } from "@/components/ui/ConfirmDialog";
@@ -86,6 +86,7 @@ function DayMapAll({
   dayKey,
   finished = false,
   locked = null,
+  drawn = null,
   walk = null,
   follow = null,
   beside = null,
@@ -98,6 +99,7 @@ function DayMapAll({
   dayKey?: string;
   finished?: boolean; // the day's over: once drawn, its routes are saved (034_locked_days.sql)
   locked?: LockedTrip[] | null; // its saved routes: drawn as they are, nothing worked out again
+  drawn?: Trip[] | null; // (143, someone's profile) their routes as their own Day page last drew them
   gestures?: "cooperative" | "greedy" | "none"; // none: just to watch (Reflect): nothing reacts to the pointer
   topCover?: number; // px at the top covered by something floating on the map: fit the day below it
   bottomCover?: number; // px at the bottom covered (the phone app's tab bar): fit above it, buttons above it
@@ -169,7 +171,15 @@ function DayMapAll({
     unlocked.current = true;
     unlockDay(dayKey).catch(() => undefined);
   }, [stale, dayKey]);
-  const built = useMemo(() => (lockedNow ? [] : fitToEntries(buildTrips(visits, points), blocks)), [visits, points, blocks, lockedNow]);
+  const base = useMemo(() => (lockedNow ? [] : fitToEntries(buildTrips(visits, points), blocks)), [visits, points, blocks, lockedNow]);
+  // (143) Someone's profile: their routes as their own Day page drew them, when those cover every
+  // trip of the day as it is now (a trip since, or a stop that changed: drawn here instead).
+  const drawnNow = useMemo(() => {
+    if (!drawn?.length || !base.length) return null;
+    const have = new Set(drawn.map((t) => t.key));
+    return base.every((t) => have.has(t.key)) ? drawn.filter((t) => base.some((b) => b.key === t.key)) : null;
+  }, [drawn, base]);
+  const built = drawnNow ? NO_TRIPS : base;
   const filled = useFilledTrips(built, points);
   // (Through your bus stops' dots, the way a line goes into a stop's: shown only, never saved.)
   // Your stops' buildings' doors (OpenStreetMap's, kept in this browser): routes go in and out
@@ -199,13 +209,42 @@ function DayMapAll({
     () => {
       // (Not moved onto the stops' spots with simpler routes: they end on the street, and toOutlines
       // joins them to the building, as when drawn.)
+      if (drawnNow) return drawnNow; // (as they were drawn: already joined to their stops)
       const raw = lockedNow ? (roadsOn() ? (lockedNow as unknown as Trip[]) : reattach(lockedNow as unknown as Trip[], visits)) : filled.trips;
       // (Simpler routes: each ends at its stop's building's outline, roads.ts. A finished day's saved
       // routes too: they're only used when drawn this same way (data.ts), saved before their ends.)
       return throughBus(roadsOn() ? toPins(raw, visits) : toStops(raw, visits, doors, streets), busWaits);
     },
-    [lockedNow, filled.trips, visits, busWaits, doors, streets],
+    [lockedNow, drawnNow, filled.trips, visits, busWaits, doors, streets],
   );
+  // (143) Your own day, all drawn: the routes as drawn here, saved for your profile, so it shows
+  // them the same (each time they change, once they've settled).
+  const lastDrawn = useRef<string | null>(null);
+  const ownDay = !useContext(Others) && gestures !== "none";
+  useEffect(() => {
+    if (!ownDay || !dayKey || lockedNow || !filled.settled || !trips.length) return;
+    const t = setTimeout(() => {
+      const r = (s: Spot) => ({ lat: Math.round(s.lat * 1e6) / 1e6, lng: Math.round(s.lng * 1e6) / 1e6 });
+      const strip = trips.map((x) => ({
+        key: x.key,
+        fromId: x.fromId,
+        toId: x.toId,
+        start: x.start,
+        end: x.end,
+        pace: x.pace,
+        looseStart: x.looseStart,
+        looseEnd: x.looseEnd,
+        waits: x.waits ?? [],
+        ...(x.joins?.length ? { joins: x.joins.map((j) => j.map(r)) } : {}),
+        pieces: x.pieces.map((p) => ({ path: p.path.map(r), missing: p.missing, ...(p.guessed?.length ? { guessed: p.guessed.map((g) => g.map(r)) } : {}) })),
+      }));
+      const sig = JSON.stringify(strip);
+      if (sig === lastDrawn.current) return;
+      lastDrawn.current = sig;
+      saveDrawn(dayKey, strip, PATH_ENGINE.slice(0, 24)).catch(() => undefined);
+    }, 4000);
+    return () => clearTimeout(t);
+  }, [ownDay, dayKey, lockedNow, filled.settled, trips]);
   // (For checking drawings from the browser's console: the trips as drawn, and before the ends.)
   useEffect(() => {
     (window as unknown as { __mbm?: unknown }).__mbm = { trips, raw: filled.trips, visits, points, engine: PATH_ENGINE };
@@ -1096,6 +1135,7 @@ function PointerTrack({ trips, onHit }: { trips: Trip[]; onHit: (keys: string[],
 // stay dashed: a whole missed trip uses a walk you recorded before between the same two places,
 // otherwise Google's walking route. Answers are kept in this browser.
 // (useFilledTrips: what it reads and saves, yours; or nothing, for someone else's day.)
+const NO_TRIPS: Trip[] = [];
 const YOURS = { trailCells, savedDrawings, saveDrawing, trustedRoutes, pastDrawings, rememberedRoute };
 const LOOK_ONLY = {
   trailCells: (async () => []) as unknown as typeof trailCells,

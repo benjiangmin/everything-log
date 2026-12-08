@@ -1358,6 +1358,17 @@ export async function lockDay(dayKey: string, trips: LockedTrip[], version = "ro
   return { ok: true };
 }
 
+// (143) The routes as your Day page drew them, for your profile to show the same. Today's are
+// saved again whenever they change. (Not run yet: quietly nothing.)
+export async function saveDrawn(dayKey: string, trips: unknown[], version: string): Promise<Result> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey) || !Array.isArray(trips)) return fail("Bad day.");
+  const { error } = await (await mbm())
+    .from("day_drawn")
+    .upsert({ day: dayKey, trips: trips.slice(0, 300), version: String(version).slice(0, 24), drawn_at: new Date().toISOString() }, { onConflict: "user_id,day" });
+  if (error) return fail(error.message);
+  return { ok: true };
+}
+
 // "Redraw": the day is worked out again (and saved again once it's drawn).
 export async function unlockDay(dayKey: string): Promise<Result> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) return fail("Bad day.");
