@@ -203,7 +203,7 @@ export default function DayView({
           aria-label="The day"
           onMouseEnter={() => setInBox(true)}
           onMouseLeave={() => setInBox(false)}
-          className="relative mb-4 shrink-0 rounded-card border-[1.5px] border-ink bg-surface/50 px-4 pb-4 pt-4 sm:px-6 sm:pb-5"
+          className="relative mb-4 shrink-0 rounded-card border-[1.5px] border-ink bg-surface/70 px-4 pb-4 pt-4 sm:px-6 sm:pb-5"
         >
           {toggle(true)}
           <div className="mb-3 flex items-center gap-3">
