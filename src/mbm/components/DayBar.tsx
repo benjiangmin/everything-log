@@ -602,12 +602,14 @@ export default function DayBar({
     if (!ctx) return [];
     ctx.font = measureFont.trim();
     const inner = barWidth - 6;
+    const fromMap = markArrows && marks?.length ? marks : null;
     const taken: Record<"up" | "down", [number, number][]> = { up: [], down: [] };
     const out: { id: string; name: string; color: string; x: number; left: number; w: number; side: "up" | "down" }[] = [];
     const seen = main
       .filter((p) => p.end > from && p.start < to)
       .map((p) => ({ p, a: nameOf(p.block) }))
-      .filter(({ a }) => a && !isMoving(a.name))
+      // (Pointing at a place or a trip on the map: just the entries there, a commute too.)
+      .filter(({ p, a }) => a && (fromMap ? fromMap.some((m) => m.start < p.end && m.end > p.start) : !isMoving(a.name)))
       .sort((x, y) => Math.min(y.p.end, to) - Math.max(y.p.start, from) - (Math.min(x.p.end, to) - Math.max(x.p.start, from)));
     for (const { p, a } of seen) {
       const x = 3 + (inner * mid(p)) / 100;
