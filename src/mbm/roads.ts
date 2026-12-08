@@ -228,6 +228,22 @@ export async function ontoStreetsMarked(line: Spot[], noise = 0): Promise<{ path
     A.pts = [...A.pts.slice(0, nearest(A.pts, c, true) + 1), c];
     B.pts = [c, ...B.pts.slice(nearest(B.pts, c))];
   }
+  // (Leaving a street, or coming onto one, the line off it joins where it comes nearest the
+  // street's end, within its first (or last) 40 m: the sidewalk was moved to the street's middle,
+  // and the line off it still started back on the sidewalk, a stub out and back. Dec 7, the south
+  // side of University Ave and across to East Campus Mall.)
+  // (Only what's beside that street: a real way off it and back (into a courtyard) stays.)
+  const beside = (pts: XY[], st: XY[]) => pts.every((p) => st.some((q, k) => k > 0 && segDist(p, st[k - 1], q) <= BESIDE_M));
+  for (let k = 1; k < runs.length; k++) {
+    const A = runs[k - 1], B = runs[k];
+    if (A.road !== null && B.road === null && B.pts.length > 1) {
+      const j = nearest(B.pts, A.pts[A.pts.length - 1]);
+      if (beside(B.pts.slice(0, j), A.pts)) B.pts = B.pts.slice(j);
+    } else if (A.road === null && B.road !== null && A.pts.length > 1) {
+      const j = nearest(A.pts, B.pts[0], true);
+      if (beside(A.pts.slice(j + 1), B.pts)) A.pts = A.pts.slice(0, j + 1);
+    }
+  }
   const cross = (a: XY, b: XY, c: XY, d: XY) => {
     const o = (p: XY, q: XY, r: XY) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
     return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
