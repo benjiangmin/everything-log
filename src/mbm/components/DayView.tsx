@@ -57,6 +57,7 @@ export default function DayView({
   const { placed, lanes, gaps } = layOut(day.blocks, dayStart, dayEnd, now);
   const [focus, setFocus] = useState<Focus | null>(null); // hovering the bar → lit up on the map
   const [pin, setPin] = useState<DayPlan | null>(null);
+  const [showDots, setShowDots] = useState(false); // (every dot the phone sent, on the map)
   const [inBox, setInBox] = useState(false); // (the pointer's in the day box: the names on the bar fade out)
   const [rangeSlot, setRangeSlot] = useState<HTMLDivElement | null>(null); // (the bubble's header: the bar's zoom icons and the times shown)
   const [zoomSlot, setZoomSlot] = useState<HTMLDivElement | null>(null); // (folded up: where the bar's zoom icons go)
@@ -182,6 +183,7 @@ export default function DayView({
           }}
           gestures="greedy"
           bare
+          dots={showDots}
           // Today: where you are now pulses, in the color of what you're doing.
           liveColor={today ? ((day.running[0]?.activity_id && byId.get(day.running[0].activity_id)?.color) || "#7f5539") : null}
         />
@@ -201,6 +203,16 @@ export default function DayView({
                 {folded && <span ref={setNoteSlot} className="ml-3 inline-flex align-middle font-sans" />}
               </h1>
               {!folded && <div ref={setRangeSlot} className="min-w-0 flex-1 text-xs text-muted" />}
+              {day.points.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowDots((d) => !d)}
+                  aria-pressed={showDots}
+                  className="shrink-0 text-xs text-muted underline underline-offset-2 transition-colors hover:text-ink"
+                >
+                  {showDots ? "Hide dots" : "Show dots"}
+                </button>
+              )}
               <UndoButtons />
               {folded && <div ref={setZoomSlot} className="flex items-center gap-1" />}
               {nav}

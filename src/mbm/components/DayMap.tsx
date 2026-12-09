@@ -24,6 +24,7 @@ export default function DayMap({
   walk = null,
   follow = null,
   chrome = true,
+  dots,
 }: {
   walk?: { start: number; end: number; t: number; color: string } | null; // (Reflect: see DayMapInner)
   follow?: { top: number; bottom: number } | null;
@@ -35,10 +36,12 @@ export default function DayMap({
   pin?: DayPlan | null;
   liveColor?: string | null;
   onPointer?: (spans: { start: number; end: number }[] | null) => void;
+  dots?: boolean; // (the day page's bubble has its own "Show dots": it says)
 }) {
   const empty =
     !day.pointsLoading && day.visits.length === 0 && day.points.length === 0;
-  const [showDots, setShowDots] = useState(false);
+  const [ownDots, setShowDots] = useState(false);
+  const showDots = dots ?? ownDots;
   const [redrawing, redraw] = useTransition();
   return (
     // On the "Map" screen it fills the window under the day bar (see DayView).
