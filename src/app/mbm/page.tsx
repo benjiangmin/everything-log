@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { getDay, mbmTz } from "@/mbm/data";
 import { mbm, mbmReady, mbmUser } from "@/mbm/supabase";
 import { dayKeyOf, dayTitle, isDayKey } from "@/mbm/time";
-import MbmHome from "@/mbm/components/MbmHome";
+import MbmHome, { HomeNudges } from "@/mbm/components/MbmHome";
 import { pinnedJobs } from "@/mbm/smart";
 import GoogleCard from "@/mbm/components/GoogleCard";
 import PhoneNote from "@/mbm/components/PhoneNote";
@@ -20,8 +20,16 @@ export const metadata = { title: "Minute by Minute" };
 // Home: what you're doing right now. (Old links to /mbm?day=… go to that day's page.)
 export default function MbmHomePage(props: PageProps<"/mbm">) {
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 pb-24 pt-10 sm:pt-14">
-      <Suspense fallback={<Loading />}>
+    // (Full width: home's boxes run from the left edge of the window. Everything else on this page
+    // keeps to the middle column: see Middle.)
+    <main className="w-full pb-24 pt-6 sm:pt-8">
+      <Suspense
+        fallback={
+          <Middle>
+            <Loading />
+          </Middle>
+        }
+      >
         {props.searchParams.then((sp) => (
           <Home day={typeof sp.day === "string" ? sp.day : undefined} google={typeof sp.google === "string" ? sp.google : undefined} />
         ))}
@@ -33,9 +41,19 @@ export default function MbmHomePage(props: PageProps<"/mbm">) {
 async function Home({ day: asked, google }: { day?: string; google?: string }) {
   await connection(); // always fresh
   if (isDayKey(asked)) redirect(`/day?day=${asked}`);
-  if (!mbmReady()) return <p className="rounded-card bg-surface px-5 py-4 text-sm">Minute by Minute isn&apos;t connected yet.</p>;
+  if (!mbmReady())
+    return (
+      <Middle>
+        <p className="rounded-card bg-surface px-5 py-4 text-sm">Minute by Minute isn&apos;t connected yet.</p>
+      </Middle>
+    );
   const user = await mbmUser();
-  if (!user) return <Landing />; // (signed out: what this is, publicly, for Google and anyone new)
+  if (!user)
+    return (
+      <Middle>
+        <Landing />
+      </Middle>
+    ); // (signed out: what this is, publicly, for Google and anyone new)
   // A new account that hasn't been through the setup yet (no About you saved): the setup first.
   {
     const { data, error } = await (await mbm()).from("profiles").select("user_id").maybeSingle();
@@ -45,36 +63,71 @@ async function Home({ day: asked, google }: { day?: string; google?: string }) {
   const tz = mbmTz();
   const today = dayKeyOf(new Date(), tz);
   const day = await getDay(today, { points: false }).catch((e: Error) => e);
-  if (day instanceof Error) return <p className="rounded-card bg-surface px-5 py-4 text-sm text-danger">{day.message}</p>;
+  if (day instanceof Error)
+    return (
+      <Middle>
+        <p className="rounded-card bg-surface px-5 py-4 text-sm text-danger">{day.message}</p>
+      </Middle>
+    );
 
+  // Three parts: on the left, a box from the window's edge (the greeting, and your notifications
+  // under it), then a box of what you're doing (what's running, or Start something; your pinned
+  // jobs). The right side is empty for now.
   return (
     <>
-      {/* Back to your everything-log: only you see it (src/mbm/owner.ts). */}
+      {/* Back to your everything-log, under the logo: only you see it (src/mbm/owner.ts). */}
       {(await isEverythingLogOwner()) && (
-        <Link href="https://www.benbadobee.com/" className="-mt-6 mb-3 inline-block text-sm text-muted transition-colors hover:text-ink sm:-mt-8">
-          <span aria-hidden="true">←</span> everything-log
-        </Link>
+        <div className="mx-auto w-full px-4 sm:w-[96%] sm:px-0">
+          <Link href="https://www.benbadobee.com/" className="mb-3 inline-block text-sm text-muted transition-colors hover:text-ink">
+            <span aria-hidden="true">←</span> everything-log
+          </Link>
+        </div>
       )}
-      {/* The light outside, where you are (your latest stop; Madison until there is one). */}
-      <HomeSky
-        name={await firstName()}
-        tz={tz}
-        lat={day.visits.at(-1)?.lat ?? 43.073}
-        lng={day.visits.at(-1)?.lng ?? -89.401}
-        renderedAt={+new Date(day.loadedAt)}
-        dateLabel={dayTitle(today)}
-      />
-      <PhoneNote phone={await linkedPhone()} now={+new Date(day.loadedAt)} />
-      <MbmHome day={day} renderedAt={day.loadedAt} pins={await pinnedJobs(await mbm()).catch(() => [])} />
-      {/* Connecting things lives on the home page until it's done (then: Your account). Just
-          connected: shown once more, so you see it worked. */}
-      {await (async () => {
-        const status = await googleStatus(await mbm()).catch(() => null);
-        return !status?.connected || google === "connected" ? <GoogleCard status={status} note={google} /> : null;
-      })()}
-      <FutureNote client={await mbm()} />
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,44%)_1fr]">
+        <div className="flex min-w-0 flex-col gap-6 pr-4 lg:pr-0">
+          {/* The top box: no left side (it runs off the window's edge), rounded on the right. */}
+          <section aria-label="Today" className="rounded-r-[28px] border border-l-0 border-ink py-6 pl-4 pr-5 sm:pl-[3vw] sm:pr-6">
+            {/* The light outside, where you are (your latest stop; Madison until there is one). */}
+            <HomeSky
+              name={await firstName()}
+              tz={tz}
+              lat={day.visits.at(-1)?.lat ?? 43.073}
+              lng={day.visits.at(-1)?.lng ?? -89.401}
+              renderedAt={+new Date(day.loadedAt)}
+              dateLabel={dayTitle(today)}
+            />
+            {/* Notifications: the AI's "still going?", your phone, connecting Google Calendar
+                (until it's done, then: Your account; just connected: once more, so you see it
+                worked), your birthday. More to come. */}
+            <div className="mt-5 rounded-[22px] bg-surface/60 p-4 ring-1 ring-line">
+              <h2 className="mb-3 font-display text-base font-semibold">Notifications</h2>
+              <div className="peer flex flex-col gap-3 [&>*]:!mt-0">
+                <HomeNudges day={day} />
+                <PhoneNote phone={await linkedPhone()} now={+new Date(day.loadedAt)} />
+                {await (async () => {
+                  const status = await googleStatus(await mbm()).catch(() => null);
+                  return !status?.connected || google === "connected" ? <GoogleCard status={status} note={google} /> : null;
+                })()}
+                <FutureNote client={await mbm()} />
+              </div>
+              <p className="hidden text-sm text-muted peer-empty:block">Nothing new.</p>
+            </div>
+          </section>
+          {/* What you're doing: every side shown, rounded. */}
+          <section aria-label="What you're doing" className="ml-4 rounded-[28px] border border-ink p-5 sm:ml-[3vw] sm:p-6">
+            <MbmHome day={day} renderedAt={day.loadedAt} pins={await pinnedJobs(await mbm()).catch(() => [])} />
+          </section>
+        </div>
+        {/* (The right side: nothing yet.) */}
+        <div aria-hidden="true" className="hidden lg:block" />
+      </div>
     </>
   );
+}
+
+// The middle column, for everything on this page that isn't home's boxes.
+function Middle({ children }: { children: React.ReactNode }) {
+  return <div className="mx-auto w-full max-w-3xl px-4 pt-4 sm:pt-6">{children}</div>;
 }
 
 // The phone linked to this account (036_phones.sql), null if none, "unknown" if that's not run.
