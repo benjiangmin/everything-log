@@ -104,7 +104,13 @@ async function Home({ day: asked, google }: { day?: string; google?: string }) {
     >
       {/* What's running (or Start something), and your pinned jobs. */}
       <HomePanel label="What you're working on" className="flex-1">
-        <MbmHome day={day} renderedAt={day.loadedAt} pins={await pinnedJobs(await mbm()).catch(() => [])} />
+        {/* (here: the building you're in now, if the stop you're at has one.) */}
+        <MbmHome
+          day={day}
+          renderedAt={day.loadedAt}
+          pins={await pinnedJobs(await mbm()).catch(() => [])}
+          here={day.visits.findLast((v) => !v.departed_at)?.outline ?? null}
+        />
       </HomePanel>
     </HomeStage>
   );

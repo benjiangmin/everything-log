@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { keepGoingOn, nudges, setPinnedJobs, stopEntry } from "@/app/mbm/actions";
 import type { Nudge } from "@/mbm/smart";
 import type { Activity, Block, Day } from "@/mbm/data";
+import type { Outline } from "@/mbm/buildings";
 import { clock, span } from "@/mbm/time";
 import { undo, undoable } from "@/mbm/undo";
 import { isMoving } from "@/mbm/moving";
@@ -15,7 +16,7 @@ import { useSeconds } from "./useSeconds";
 // (a ticking stopwatch and a round Stop), or a "Start something" card when nothing is; then your
 // usual jobs as tiles and the best guesses for right now as rows. Every start opens the side
 // panel (filled in), where you say when it started.
-export default function MbmHome({ day, renderedAt, pins }: { day: Day; renderedAt: number; pins: string[] }) {
+export default function MbmHome({ day, renderedAt, pins, here = null }: { day: Day; renderedAt: number; pins: string[]; here?: Outline | null }) {
   const router = useRouter();
   const byId = new Map(day.activities.map((a) => [a.id, a]));
   const running = day.running;
@@ -54,7 +55,7 @@ export default function MbmHome({ day, renderedAt, pins }: { day: Day; renderedA
     <section aria-label="Right now" className="flex flex-col gap-6">
       <div className={`flex flex-col gap-3 transition-opacity ${stopping ? "opacity-70" : ""}`}>
         {first ? (
-          <Hero block={first} activity={first.activity_id ? byId.get(first.activity_id) : undefined} tz={day.tz} renderedAt={renderedAt} busy={stopping} onStop={() => stop(first)} />
+          <Hero block={first} activity={first.activity_id ? byId.get(first.activity_id) : undefined} tz={day.tz} renderedAt={renderedAt} busy={stopping} onStop={() => stop(first)} here={here} />
         ) : (
           <Idle onClick={() => start()} />
         )}
@@ -91,10 +92,11 @@ export default function MbmHome({ day, renderedAt, pins }: { day: Day; renderedA
                 type="button"
                 onClick={() => start(a.name)}
                 title={running.length ? `Switch to ${a.name}` : `Start ${a.name}`}
-                className="flex h-full w-full min-w-0 flex-col items-center gap-2 rounded-[22px] bg-surface px-3 pb-2.5 pt-3.5 transition-[transform,background-color] hover:-translate-y-0.5 hover:bg-line/60 active:scale-[0.97]"
+                // (In the job's own colour; dark text on a light one, white on a dark one.)
+                className="flex h-16 w-full min-w-0 items-center justify-center rounded-[18px] px-2.5 shadow-sm transition-transform hover:-translate-y-0.5 active:scale-[0.97]"
+                style={{ background: a.color, color: isLight(a.color) ? "#2b1c14" : "#fff" }}
               >
-                <Badge activity={a} />
-                <span className="line-clamp-2 h-8 w-full break-words text-center text-xs font-semibold leading-tight text-ink">{a.name}</span>
+                <span className="line-clamp-2 break-words text-center font-display text-sm font-bold leading-tight">{a.name}</span>
               </button>
               <button
                 type="button"
@@ -115,7 +117,7 @@ export default function MbmHome({ day, renderedAt, pins }: { day: Day; renderedA
                 type="button"
                 onClick={() => setPinPicking((x) => !x)}
                 aria-label="Pin a job"
-                className="grid h-full min-h-[112px] w-full place-items-center rounded-[22px] border-2 border-dashed border-line text-muted transition-colors hover:border-muted hover:text-ink"
+                className="grid h-16 w-full place-items-center rounded-[18px] border-2 border-dashed border-line text-muted transition-colors hover:border-muted hover:text-ink"
               >
                 <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                   <path d="M12 5v14M5 12h14" />
@@ -165,7 +167,23 @@ export default function MbmHome({ day, renderedAt, pins }: { day: Day; renderedA
 }
 
 // What's running: its color, its first letter, a ticking stopwatch and a big round Stop.
-function Hero({ block, activity, tz, renderedAt, busy, onStop }: { block: Block; activity?: Activity; tz: string; renderedAt: number; busy: boolean; onStop: () => void }) {
+function Hero({
+  block,
+  activity,
+  tz,
+  renderedAt,
+  busy,
+  onStop,
+  here,
+}: {
+  block: Block;
+  activity?: Activity;
+  tz: string;
+  renderedAt: number;
+  busy: boolean;
+  onStop: () => void;
+  here: Outline | null;
+}) {
   const now = useSeconds(renderedAt);
   const color = activity?.color ?? "#a98467";
   const light = isLight(color);
@@ -174,15 +192,17 @@ function Hero({ block, activity, tz, renderedAt, busy, onStop }: { block: Block;
   return (
     <div
       data-home-top // (home's greeting lines up with it: HomeStage)
-      className="home-rise relative flex min-h-[12.5rem] flex-col justify-between overflow-hidden rounded-[28px] p-5 sm:p-6"
+      className="home-rise relative flex min-h-[12.5rem] flex-col justify-between overflow-hidden rounded-[28px] p-5 sm:p-6 lg:h-[12.5rem]"
       style={{ background: `linear-gradient(135deg, ${color}, color-mix(in srgb, ${color} 78%, #000 8%))`, color: fg, boxShadow: `0 18px 40px -16px color-mix(in srgb, ${color} 70%, transparent)` }}
     >
       {/* A slow glow drifting across, so it feels alive. */}
       <span aria-hidden="true" className="home-sheen pointer-events-none absolute -inset-1/2" />
+      {/* Where you are: the outline of the building you're in, with a pin in it. */}
+      {here && <Building outline={here} color={fg} />}
       <div className="relative flex items-center gap-3">
-        <span className="relative grid size-12 shrink-0 place-items-center rounded-full font-display text-xl font-bold" style={{ background: light ? "rgb(43 28 20 / 0.12)" : "rgb(255 255 255 / 0.18)" }}>
-          <span aria-hidden="true" className="absolute inset-0 animate-ping rounded-full opacity-20 motion-reduce:animate-none" style={{ background: fg, animationDuration: "2.4s" }} />
-          {initial(name)}
+        {/* A small solid dot (about the title's height), pinging: it's going. */}
+        <span aria-hidden="true" className="relative size-5 shrink-0 rounded-full" style={{ background: fg }}>
+          <span className="absolute inset-0 animate-ping rounded-full opacity-40 motion-reduce:animate-none" style={{ background: fg, animationDuration: "2.4s" }} />
         </span>
         <p className="min-w-0 flex-1 font-display text-2xl font-bold leading-tight">
           {name}
@@ -250,7 +270,7 @@ function Idle({ onClick }: { onClick: () => void }) {
       type="button"
       onClick={onClick}
       data-home-top // (home's greeting lines up with it: HomeStage)
-      className="home-rise flex min-h-[12.5rem] items-center gap-4 rounded-[28px] bg-accent p-5 text-left sm:p-6 text-accent-ink shadow-xl shadow-accent/30 transition-transform active:scale-[0.99]"
+      className="home-rise flex min-h-[12.5rem] items-center gap-4 rounded-[28px] bg-accent p-5 text-left sm:p-6 lg:h-[12.5rem] text-accent-ink shadow-xl shadow-accent/30 transition-transform active:scale-[0.99]"
     >
       <span className="relative grid size-16 shrink-0 place-items-center">
         <span aria-hidden="true" className="home-breathe absolute inset-0 rounded-full bg-accent-ink/15" />
@@ -266,20 +286,6 @@ function Idle({ onClick }: { onClick: () => void }) {
   );
 }
 
-// A job's tile picture: its first letter in its color, on a soft square of the same.
-function Badge({ activity, small = false }: { activity: { name: string; color: string }; small?: boolean }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={`grid shrink-0 place-items-center font-display font-bold ${small ? "size-10 rounded-[12px] text-base" : "size-[50px] rounded-[15px] text-xl"}`}
-      style={{ background: `color-mix(in srgb, ${activity.color} 16%, transparent)`, color: activity.color }}
-    >
-      {initial(activity.name)}
-    </span>
-  );
-}
-
-const initial = (name: string) => name.trim().charAt(0).toUpperCase() || "?";
 
 // 1:05:09, or 4:09 under an hour.
 function stopwatch(ms: number) {
@@ -391,4 +397,33 @@ export function HomeNudges({ day }: { day: Day }) {
         </div>
       </div>
     ));
+}
+
+// The building you're in, drawn small in the running card (between the stopwatch and Stop): its
+// outline, north up, fitted to the space, and a place pin in the middle of it.
+function Building({ outline, color }: { outline: Outline; color: string }) {
+  const lat0 = outline.reduce((t, [la]) => t + la, 0) / outline.length;
+  const k = Math.cos((lat0 * Math.PI) / 180);
+  const pts = outline.map(([la, ln]) => [ln * k, -la] as const);
+  const xs = pts.map((q) => q[0]);
+  const ys = pts.map((q) => q[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const size = Math.max(x1 - x0, y1 - y0) || 1;
+  const B = 100; // (the box it's fitted in, with room for the line)
+  const fit = (q: readonly [number, number]) => [6 + ((q[0] - x0) / size) * (B - 12) + ((B - 12) * (1 - (x1 - x0) / size)) / 2, 6 + ((q[1] - y0) / size) * (B - 12) + ((B - 12) * (1 - (y1 - y0) / size)) / 2];
+  const d = pts.map((q, i) => `${i ? "L" : "M"}${fit(q).map((v) => v.toFixed(1)).join(" ")}`).join(" ") + " Z";
+  const c = fit([(x0 + x1) / 2, (y0 + y1) / 2]);
+  return (
+    <svg aria-hidden="true" viewBox={`0 0 ${B} ${B}`} className="pointer-events-none absolute left-[58%] top-1/2 h-[62%] -translate-x-1/2 -translate-y-1/2">
+      <path d={d} fill={color} fillOpacity="0.08" stroke={color} strokeOpacity="0.55" strokeWidth="1.6" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      {/* (A map pin, its point on the middle, with a hole in its head.) */}
+      <path
+        transform={`translate(${c[0]} ${c[1] - 10.5}) scale(0.75)`}
+        d="M0 14C-7 5-10 0-10-5a10 10 0 0 1 20 0c0 5-3 10-10 19z M0-9a4 4 0 1 0 0.01 0z"
+        fill={color}
+        fillOpacity="0.85"
+        fillRule="evenodd"
+      />
+    </svg>
+  );
 }

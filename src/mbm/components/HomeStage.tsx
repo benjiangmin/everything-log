@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { clock } from "@/mbm/time";
 import { sunTimes } from "@/mbm/sun";
 import { useNow } from "./useNow";
@@ -16,12 +16,15 @@ import { rememberWhere } from "@/components/ui/theme";
 // (what's running, or Start something: marked data-home-top).
 type Phase = { center: string; mid: string; arc: string; ping: string; stars: number };
 const PHASES: Record<"night" | "dawn" | "day" | "dusk", Phase> = {
-  // (The old greeting card's colours, softened: a warm brown at night, not near-black.)
-  night: { center: "#4e3321", mid: "#8a6648", arc: "#f6eee366", ping: "#fff6e8", stars: 0.7 },
-  dawn: { center: "#df9468", mid: "#ecbd98", arc: "#3e281b4d", ping: "#7a4a2a", stars: 0.12 },
-  day: { center: "#d8b98a", mid: "#e8d2ad", arc: "#3e281b45", ping: "#7a5a3a", stars: 0 },
-  dusk: { center: "#966a80", mid: "#cf9f8e", arc: "#2d1d144d", ping: "#fff1e6", stars: 0.3 },
+  // (The old greeting card's colours, as they were.)
+  night: { center: "#2b1d15", mid: "#46301f", arc: "#f6eee366", ping: "#fff6e8", stars: 0.7 },
+  dawn: { center: "#eab896", mid: "#f6dcc0", arc: "#3e281b4d", ping: "#7a4a2a", stars: 0.12 },
+  day: { center: "#e9d8bb", mid: "#f4ead9", arc: "#3e281b45", ping: "#7a5a3a", stars: 0 },
+  dusk: { center: "#9b7690", mid: "#e7c2ad", arc: "#2d1d144d", ping: "#fff1e6", stars: 0.3 },
 };
+// The glow's stops: its centre colour, then the mid one, then mixed into the page, then the page.
+// (Kept here so the greeting can work out what colour is behind it: see inkFor.)
+const STOPS = [0, 0.3, 0.55, 0.85] as const;
 
 const DASHES = 48; // (one per half hour)
 
@@ -77,44 +80,35 @@ export default function HomeStage({
   const body = at((nowDash + 0.5) / DASHES, R - 26); // (the sun or moon: just inside the dash for now)
   const ping = at((nowDash + 0.5) / DASHES);
 
-  // Where the column's first card is, so the greeting can line up with it (wide screens only;
-  // on a phone the greeting just sits over the column).
-  const stage = useRef<HTMLDivElement>(null);
-  const [beside, setBeside] = useState<{ top: number; height: number } | null>(null);
+  // What colour the sky is behind the greeting, so its words are dark on a light sky and light on
+  // a dark one (the glow's centre, the arc's foot, is at the bottom right; the greeting is up top).
+  const glow = useRef<HTMLDivElement>(null);
+  const greet = useRef<HTMLDivElement>(null);
+  const [lightInk, setLightInk] = useState(false);
   useLayoutEffect(() => {
-    const el = stage.current;
-    if (!el) return;
-    const wide = window.matchMedia("(min-width: 1024px)");
     const measure = () => {
-      const top = el.querySelector<HTMLElement>("[data-home-top]");
-      if (!wide.matches || !top) return setBeside(null);
-      const a = el.getBoundingClientRect();
-      const b = top.getBoundingClientRect();
-      const next = { top: Math.round(b.top - a.top), height: Math.round(b.height) };
-      setBeside((o) => (o && o.top === next.top && o.height === next.height ? o : next));
+      if (!glow.current || !greet.current) return;
+      const g = glow.current.getBoundingClientRect();
+      const t = greet.current.getBoundingClientRect();
+      const d = Math.hypot(t.left + t.width / 2 - (g.left + g.width / 2), t.top + t.height / 2 - (g.top + g.height / 2)) / (g.width / 2);
+      const paper = getComputedStyle(document.documentElement).getPropertyValue("--paper").trim() || "#faf6f0";
+      setLightInk(luminance(colorAt(d, p.center, p.mid, paper)) < 0.45);
     };
     measure();
     const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    // (The first card changes, starting or stopping something: measured again.)
-    const mo = new MutationObserver(measure);
-    mo.observe(el, { childList: true, subtree: true });
-    wide.addEventListener("change", measure);
-    return () => {
-      ro.disconnect();
-      mo.disconnect();
-      wide.removeEventListener("change", measure);
-    };
-  }, []);
+    if (glow.current) ro.observe(glow.current);
+    return () => ro.disconnect();
+  }, [p.center, p.mid]);
 
   return (
-    <div ref={stage} className="relative flex min-h-[calc(100dvh-6rem)] flex-1 flex-col overflow-hidden rounded-card border-[1.5px] border-ink bg-paper lg:flex-row">
+    <div className="relative flex min-h-[calc(100dvh-6rem)] flex-1 flex-col overflow-hidden rounded-card border-[1.5px] border-ink bg-paper lg:flex-row">
       {/* Where the arc sits; the colour spreads from the middle of its foot (its centre). */}
       <div aria-hidden="true" className="pointer-events-none absolute -bottom-1 right-3 aspect-[320/148] w-[min(37%,560px)] sm:right-6">
         <div
+          ref={glow}
           className="absolute bottom-[5%] left-1/2 aspect-square w-[420%] -translate-x-1/2 translate-y-1/2 rounded-full"
           style={{
-            background: `radial-gradient(closest-side, ${p.center} 0%, color-mix(in srgb, ${p.center} 55%, ${p.mid}) 18%, ${p.mid} 38%, color-mix(in srgb, ${p.mid} 55%, var(--paper)) 64%, transparent 100%)`,
+            background: `radial-gradient(closest-side, ${p.center} ${STOPS[0] * 100}%, ${p.mid} ${STOPS[1] * 100}%, color-mix(in srgb, ${p.mid} 35%, var(--paper)) ${STOPS[2] * 100}%, var(--paper) ${STOPS[3] * 100}%)`,
           }}
         />
       </div>
@@ -163,14 +157,21 @@ export default function HomeStage({
       </svg>
 
       {/* The greeting: to the right of the column, lined up with its first card, and any
-          notifications under it. (Where the card first is, before it's measured: 2rem down (the
-          column's and the panel's room) and 12.5rem tall (the card's least), so nothing jumps.) */}
+          notifications under it. Set, not measured: the card is 2rem down (the column's room and
+          the panel's) and 12.5rem tall on a wide screen (MbmHome), so nothing moves as it loads.
+          Its words take a colour that reads on the sky behind them (--home-ink, --home-muted). */}
       <div
         className="relative z-10 flex flex-col gap-3 px-3 pt-3 sm:px-4 sm:pt-4 lg:absolute lg:left-[60%] lg:right-0 lg:top-8 lg:px-0 lg:pl-1 lg:pr-4 lg:pt-0"
-        style={beside ? { top: beside.top } : undefined}
+        style={
+          {
+            "--home-ink": lightInk ? "#f6eee3" : "var(--ink)",
+            "--home-muted": lightInk ? "#e3d3c1" : "var(--muted)",
+            "--home-line": lightInk ? "#f6eee3" : "var(--ink)",
+          } as CSSProperties
+        }
       >
         {greeting && (
-          <div className="lg:h-[12.5rem]" style={beside ? { height: beside.height } : undefined}>
+          <div ref={greet} className="lg:h-[12.5rem]">
             {greeting}
           </div>
         )}
@@ -225,14 +226,20 @@ export function HomeGreeting({ name, tz, lat, lng, renderedAt, dateLabel }: { na
   const greeting = hour < 5 ? "Up late" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : hour < 22 ? "Good evening" : "Good night";
   const up = sun ? now >= sun.rise && now <= sun.set : true;
   return (
-    <section aria-label="Greeting" className="flex h-full flex-col justify-center rounded-[28px] border-[1.5px] border-ink px-6 py-5">
-      <p className="text-sm font-semibold text-muted">{dateLabel}</p>
+    <section
+      aria-label="Greeting"
+      className="flex h-full flex-col justify-center rounded-[28px] border-[1.5px] px-6 py-5"
+      style={{ borderColor: "var(--home-line, var(--ink))", color: "var(--home-ink, var(--ink))" }}
+    >
+      <p className="text-sm font-semibold" style={{ color: "var(--home-muted, var(--muted))" }}>
+        {dateLabel}
+      </p>
       <h1 className="mt-1 font-display text-3xl font-semibold leading-[1.05] tracking-tight xl:text-4xl">
         {greeting}
         {name ? `, ${name}` : ""}
       </h1>
       {sun && (
-        <p className="mt-2 text-sm text-muted">
+        <p className="mt-2 text-sm" style={{ color: "var(--home-muted, var(--muted))" }}>
           {up
             ? `Sun's up until ${clock(new Date(sun.set), tz)}`
             : now < sun.rise
@@ -243,3 +250,29 @@ export function HomeGreeting({ name, tz, lat, lng, renderedAt, dateLabel }: { na
     </section>
   );
 }
+
+// The sky's colour a given way out from the glow's centre (0 there, 1 at its edge): the stops
+// above, mixed straight between (as the browser draws them).
+function colorAt(d: number, center: string, mid: string, paper: string) {
+  const [c, m, pa] = [center, mid, paper].map(rgb);
+  const soft = mix(m, pa, 0.35);
+  const at: [number, number[]][] = [
+    [STOPS[0], c],
+    [STOPS[1], m],
+    [STOPS[2], soft],
+    [STOPS[3], pa],
+  ];
+  if (d <= 0) return c;
+  for (let i = 1; i < at.length; i++) {
+    if (d <= at[i][0]) return mix(at[i - 1][1], at[i][1], 1 - (d - at[i - 1][0]) / (at[i][0] - at[i - 1][0]));
+  }
+  return pa;
+}
+// (w of a, the rest b.)
+const mix = (a: number[], b: number[], w: number) => a.map((v, i) => v * w + b[i] * (1 - w));
+function rgb(hex: string) {
+  const h = hex.replace("#", "");
+  const full = h.length === 3 ? h.replace(/./g, (x) => x + x) : h.slice(0, 6);
+  return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16) || 0);
+}
+const luminance = ([r, g, b]: number[]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
