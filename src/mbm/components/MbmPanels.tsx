@@ -6,9 +6,39 @@ import EntryPanel from "./EntryPanel";
 import NowPanel from "./NowPanel";
 import { MBM_OPEN, type MbmPanel } from "./open";
 import { clean } from "@/mbm/paths";
+import { dismissFailed, useFailed } from "./saving";
 
 // Lives in the sidebar: slides in whichever Minute by Minute panel was asked for (see open.ts).
 export default function MbmPanels() {
+  return (
+    <>
+      <Panel />
+      <Failed />
+    </>
+  );
+}
+
+// A save done in the background (the panel already closed) that didn't go through: said here.
+function Failed() {
+  const failed = useFailed();
+  if (!failed.length) return null;
+  return (
+    <div className="fixed bottom-5 left-1/2 z-[80] flex w-[min(92vw,26rem)] -translate-x-1/2 flex-col gap-2">
+      {failed.map((f) => (
+        <div key={f.id} role="alert" className="flex items-start gap-3 rounded-card bg-ink px-4 py-3 text-sm text-paper shadow-xl">
+          <p className="min-w-0 flex-1">
+            <span className="font-semibold">Couldn&rsquo;t {f.label}.</span> {f.message}
+          </p>
+          <button type="button" onClick={() => dismissFailed(f.id)} aria-label="Dismiss" className="shrink-0 opacity-70 hover:opacity-100">
+            ×
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Panel() {
   const [panel, setPanel] = useState<MbmPanel | null>(null);
 
   useEffect(() => {

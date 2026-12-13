@@ -178,14 +178,11 @@ function Busy({ glyph, slim }: { glyph: React.ReactNode; slim: boolean }) {
   const { pending } = useLinkStatus();
   if (!pending) return <>{glyph}</>;
   const s = slim ? 16 : 22;
-  // (The picture stays, unseen, holding its room, so the name beside it doesn't jump.)
+  // (The picture stays, faded, with a soft light sweeping across it till the tab's there.)
   return (
-    <span className={`relative flex items-center ${slim ? "[&>svg]:h-4" : "[&>svg]:h-[22px]"}`}>
-      <span className={`invisible flex ${slim ? "[&>svg]:h-4" : "[&>svg]:h-[22px]"}`}>{glyph}</span>
-      <svg width={s} height={s} viewBox="0 0 24 24" fill="none" role="status" aria-label="Loading" className={`absolute top-1/2 -translate-y-1/2 animate-spin ${slim ? "left-1/2 -ml-2" : "left-0"}`}>
-        <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" opacity="0.25" />
-        <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-      </svg>
+    <span role="status" aria-label="Loading" className={`relative flex items-center ${slim ? "[&>svg]:h-4" : "[&>svg]:h-[22px]"}`}>
+      <span className={`flex opacity-50 ${slim ? "[&>svg]:h-4" : "[&>svg]:h-[22px]"}`}>{glyph}</span>
+      <span aria-hidden="true" className="mbm-shimmer absolute rounded-md" style={{ inset: -(s / 6) }} />
     </span>
   );
 }

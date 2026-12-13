@@ -602,3 +602,26 @@ html[data-app="mbm"] [data-side-nav] { display: none !important; }
     animation-duration: 2s;
   }
 }
+
+/* Where you are on the map (your picture's point): a slow, occasional ping. */
+@keyframes mbm-me-ping {
+  0% { transform: scale(1); opacity: 0.45; }
+  45%, 100% { transform: scale(2.1); opacity: 0; }
+}
+.mbm-me-ping { animation: mbm-me-ping 3.6s cubic-bezier(0, 0, 0.2, 1) infinite; }
+@media (prefers-reduced-motion: reduce) { .mbm-me-ping { animation: none; opacity: 0; } }
+
+/* Loading or saving: what it's on fades a little, and a soft light sweeps across it, left to
+   right, until it's done (in place of spinning rings). */
+@keyframes mbm-shimmer {
+  0% { background-position: 150% 0; }
+  100% { background-position: -50% 0; }
+}
+.mbm-shimmer {
+  background-color: rgb(250 246 240 / 0.38);
+  background-image: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.6) 50%, transparent 70%);
+  background-size: 200% 100%;
+  background-repeat: no-repeat;
+  animation: mbm-shimmer 1.5s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) { .mbm-shimmer { animation: none; } }

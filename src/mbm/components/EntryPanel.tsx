@@ -6,6 +6,7 @@ import type { Day } from "@/mbm/data";
 import { clock, dayTitle } from "@/mbm/time";
 import BlockEditor, { type Merge } from "./BlockEditor";
 import SidePanel from "./SidePanel";
+import { shownDay } from "./saving";
 
 // Add a missed entry (on the day you're looking at, or for the untracked stretch you clicked), or
 // change one you clicked on the bar.
@@ -22,11 +23,13 @@ export default function EntryPanel({
   side?: "left" | "right"; // (from the corner bubble: slides in from the left, next to it)
   onClose: () => void;
 }) {
-  const [day, setDay] = useState<Day | null>(null);
+  // (The day the page already has, straight away; only asked for when it's another day.)
+  const [day, setDay] = useState<Day | null>(() => shownDay(dayKey));
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
+    if (shownDay(dayKey)) return;
     dayData(dayKey).then((res) => {
       if (!live) return;
       if (res.ok) setDay(res.day);

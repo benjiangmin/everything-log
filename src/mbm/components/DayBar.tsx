@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
+import { useSaving } from "./saving";
 import type { Activity, Block, PhoneUse } from "@/mbm/data";
 import { clock, span, zonedTime } from "@/mbm/time";
 import type { Placed } from "./segments";
@@ -152,6 +153,7 @@ export default function DayBar({
   const shown = to - from;
   const zoomed = shown < total - 1000;
   const at = (t: number) => ((t - from) / shown) * 100;
+  const busy = useSaving().filter((s) => s.kind === "span");
   const showNow = now > from && now < to;
 
   // Keep the view inside the day, no closer than 10 minutes.
@@ -943,9 +945,8 @@ export default function DayBar({
                     className={btn}
                     style={{ left: both ? `calc(${x} - 14px)` : x }}
                   >
-                    {tuckBusy ? (
-                      <span aria-hidden="true" className="size-3.5 animate-spin rounded-full border-2 border-ink/25 border-t-ink motion-reduce:animate-none" />
-                    ) : (
+                    {tuckBusy && <span aria-hidden="true" className="mbm-shimmer absolute inset-0 rounded-full" />}
+                    {(
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                         <path d="M12 5v13M6 12l6 6 6-6" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
                       </svg>
@@ -988,9 +989,8 @@ export default function DayBar({
                     className={btn}
                     style={{ left: both ? `calc(${x} + 14px)` : x }}
                   >
-                    {tuck?.kind === "lift" && tuck.id === p.block.id ? (
-                      <span aria-hidden="true" className="size-3.5 animate-spin rounded-full border-2 border-ink/25 border-t-ink motion-reduce:animate-none" />
-                    ) : (
+                    {tuck?.kind === "lift" && tuck.id === p.block.id && <span aria-hidden="true" className="mbm-shimmer absolute inset-0 rounded-full" />}
+                    {(
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                         <path d="M12 19V6M6 12l6-6 6 6" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
                       </svg>
@@ -1113,12 +1113,16 @@ export default function DayBar({
             // the one going under. All at the bar's middle height, arcing up over it.
             const sx = Math.min(mid - 28, Math.max(X((Math.max(b.start, from) + Math.min(b.end, to)) / 2), X(m.start) - 70));
             const ex = Math.max(mid + 28, Math.min(X((Math.max(af.start, from) + Math.min(af.end, to)) / 2), X(m.end) + 70));
-            const lift = height * 0.55;
+            // (The same height for both arrows, and never past 24 px up, however tall the bar.)
+            const lift = Math.min(height * 0.55, 24);
             // (Coming in at a slant, toward the middle, not straight down: two heads side by side
             // pointing straight down read as a clump.)
             const arc = (x0: number, x1: number) => {
               const dir = Math.sign(x1 - x0) || 1;
-              return `M${x0},${y} C${x0},${y - lift} ${x1 - dir * 22},${y - lift} ${x1},${y - 2}`;
+              // (The far control point never crosses back past the start: a short arrow was an
+              // up-and-back spike.)
+              const back = Math.min(22, Math.abs(x1 - x0) * 0.4);
+              return `M${x0},${y} C${x0 + dir * Math.abs(x1 - x0) * 0.1},${y - lift} ${x1 - dir * back},${y - lift} ${x1},${y - 2}`;
             };
             // (Black, or white on dark entries: by how light the one going under is.)
             const hex = (byId.get(m.block.activity_id ?? "")?.color ?? "#a98467").replace("#", "");
@@ -1143,6 +1147,13 @@ export default function DayBar({
               </svg>
             );
           })()}
+        {/* Being saved (a panel closed before its save was done): that time pulses until it's in. */}
+        {busy.map((b) => {
+          const l = at(Math.max(b.from ?? dayStart, dayStart));
+          const r = at(Math.min(b.to ?? dayEnd, dayEnd));
+          if (r <= 0 || l >= 100) return null;
+          return <div key={b.id} aria-hidden="true" className="mbm-shimmer pointer-events-none absolute inset-y-0 z-20 rounded-[6px]" style={{ left: `${l}%`, width: `${Math.max(r - l, 0.6)}%` }} />;
+        })}
         {/* While dragging an edge: a line where it'll go. */}
         {edge && <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 z-30 w-0.5 -translate-x-1/2 bg-ink" style={{ left: `${at(edge.at)}%` }} />}
         {/* Faint lines at the time marks. */}

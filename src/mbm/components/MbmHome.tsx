@@ -11,6 +11,7 @@ import { undo, undoable } from "@/mbm/undo";
 import { isMoving } from "@/mbm/moving";
 import { openMbm } from "./open";
 import { useSeconds } from "./useSeconds";
+import { rememberDay, useSaving } from "./saving";
 
 // Home's "Right now", in the phone app's spirit: what's running as a big card in its own color
 // (a ticking stopwatch and a round Stop), or a "Start something" card when nothing is; then your
@@ -19,6 +20,9 @@ import { useSeconds } from "./useSeconds";
 export default function MbmHome({ day, renderedAt, pins, here = null }: { day: Day; renderedAt: number; pins: string[]; here?: Outline | null }) {
   const router = useRouter();
   const byId = new Map(day.activities.map((a) => [a.id, a]));
+  useEffect(() => rememberDay(day), [day]); // (panels open with it at once: saving.ts)
+  // Something just started from the panel, still being saved: the card pulses till it's in.
+  const starting = useSaving().some((s) => s.kind === "now");
   const running = day.running;
   const [first, ...more] = running;
   const [stopping, runStop] = useTransition();
@@ -53,12 +57,15 @@ export default function MbmHome({ day, renderedAt, pins, here = null }: { day: D
 
   return (
     <section aria-label="Right now" className="flex flex-col gap-6">
-      <div className={`flex flex-col gap-3 transition-opacity ${stopping ? "opacity-70" : ""}`}>
-        {first ? (
-          <Hero block={first} activity={first.activity_id ? byId.get(first.activity_id) : undefined} tz={day.tz} renderedAt={renderedAt} busy={stopping} onStop={() => stop(first)} here={here} />
-        ) : (
-          <Idle onClick={() => start()} />
-        )}
+      <div className="flex flex-col gap-3">
+        <div className="relative">
+          {first ? (
+            <Hero block={first} activity={first.activity_id ? byId.get(first.activity_id) : undefined} tz={day.tz} renderedAt={renderedAt} busy={stopping} onStop={() => stop(first)} here={here} />
+          ) : (
+            <Idle onClick={() => start()} />
+          )}
+          {(stopping || starting) && <div aria-hidden="true" className="mbm-shimmer pointer-events-none absolute inset-0 z-20 rounded-[28px]" />}
+        </div>
         {/* More than one thing going on: the others, smaller, each with its own Stop. */}
         {more.map((b) => {
           const a = b.activity_id ? byId.get(b.activity_id) : undefined;
@@ -281,11 +288,11 @@ function Idle({ onClick }: { onClick: () => void }) {
       type="button"
       onClick={onClick}
       data-home-top // (home's greeting lines up with it: HomeStage)
-      className="home-rise flex min-h-[12.5rem] items-center gap-4 rounded-[28px] bg-accent p-5 text-left sm:p-6 lg:h-[12.5rem] text-accent-ink shadow-xl shadow-accent/30 transition-transform active:scale-[0.99]"
+      className="home-rise group flex min-h-[12.5rem] items-center gap-4 rounded-[28px] bg-accent p-5 text-left text-accent-ink shadow-xl shadow-accent/30 transition-[transform,filter,box-shadow] hover:-translate-y-0.5 hover:shadow-2xl hover:shadow-accent/40 hover:brightness-110 active:scale-[0.99] sm:p-6 lg:h-[12.5rem]"
     >
       <span className="relative grid size-16 shrink-0 place-items-center">
         <span aria-hidden="true" className="home-breathe absolute inset-0 rounded-full bg-accent-ink/15" />
-        <span className="relative grid size-12 place-items-center rounded-full bg-accent-ink text-accent">
+        <span className="relative grid size-12 place-items-center rounded-full bg-accent-ink text-accent transition-transform group-hover:rotate-90 group-hover:scale-110">
           <Plus big />
         </span>
       </span>

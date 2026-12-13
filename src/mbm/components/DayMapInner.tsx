@@ -681,8 +681,8 @@ function DayMapAll({
         </div>
       )}
       {movePending && !moving && (
-        <p className="absolute inset-x-3 z-30 flex items-center gap-2 rounded-control bg-paper px-3 py-2 text-sm text-ink shadow" style={{ top: topCover + 12 }}>
-          <span aria-hidden="true" className="size-3.5 animate-spin rounded-full border-2 border-line border-t-ink" />
+        <p className="absolute inset-x-3 z-30 flex items-center gap-2 overflow-hidden rounded-control bg-paper px-3 py-2 text-sm text-ink shadow" style={{ top: topCover + 12 }}>
+          <span aria-hidden="true" className="mbm-shimmer absolute inset-0" />
           Checking it&rsquo;s next to where your phone had you, then moving it…
         </p>
       )}
@@ -2835,7 +2835,7 @@ function coveredIn(box: HTMLElement | null) {
 // At a stop, its point touches the stop's own dot (no second dot), which pulses.
 function MeHere({ at, color, me, onStop = false }: { at: Spot; color: string; me: { avatar: string | null; name: string | null } | null; onStop?: boolean }) {
   return (
-    <HtmlMarker position={at} zIndex={7} passive>
+    <HtmlMarker position={at} zIndex={20} passive above>
       <span className="pointer-events-none relative flex flex-col items-center" style={onStop ? undefined : { transform: "translateY(5px)" }}>
         <span className="rounded-full bg-white p-[3px] shadow-[0_4px_14px_rgb(0_0_0/0.28)]">
           <Avatar src={me?.avatar} name={me?.name} size={38} />
@@ -2846,11 +2846,11 @@ function MeHere({ at, color, me, onStop = false }: { at: Spot; color: string; me
         {onStop ? (
           // (Over the stop's dot, 16 px: just the pulse.)
           <span className="relative grid size-4 place-items-center">
-            <span className="absolute inline-flex size-6 animate-ping rounded-full opacity-50" style={{ background: color }} />
+            <span className="mbm-me-ping absolute inline-flex size-6 rounded-full" style={{ background: color }} />
           </span>
         ) : (
           <span className="relative mt-0.5 grid size-2.5 place-items-center">
-            <span className="absolute inline-flex size-5 animate-ping rounded-full opacity-50" style={{ background: color }} />
+            <span className="mbm-me-ping absolute inline-flex size-5 rounded-full" style={{ background: color }} />
             <span className="relative size-2.5 rounded-full border-[1.5px] border-white shadow" style={{ background: color }} />
           </span>
         )}

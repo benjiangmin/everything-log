@@ -132,6 +132,10 @@ export default function HomeStage({
       <svg aria-hidden="true" viewBox={`0 0 ${W} ${base + 8}`} className="pointer-events-none absolute -bottom-1 right-3 w-[min(37%,560px)] overflow-visible sm:right-6">
         {/* (The moon's bite, cut out, so it's the sky behind that shows, whatever its colour.) */}
         <defs>
+          {/* (The sun or moon is cut off at the horizon, rising or setting behind it.) */}
+          <clipPath id={`${moonCut}-sky`}>
+            <rect x="0" y="0" width={W} height={base} />
+          </clipPath>
           <mask id={moonCut}>
             <rect x="-20" y="-20" width="40" height="40" fill="#fff" />
             <circle cx="5" cy="-4" r="11" fill="#000" />
@@ -179,16 +183,18 @@ export default function HomeStage({
             {sunLine}
           </text>
         )}
-        {up ? (
-          <>
-            <circle cx={body.x} cy={body.y} r="16" fill="#f2b950" opacity="0.25" />
-            <circle cx={body.x} cy={body.y} r="8" fill="#f2b950" />
-          </>
-        ) : (
-          <g transform={`translate(${body.x} ${body.y}) scale(0.75)`}>
-            <circle r="12" fill="#f6eee3" mask={`url(#${moonCut})`} />
-          </g>
-        )}
+        <g clipPath={`url(#${moonCut}-sky)`}>
+          {up ? (
+            <>
+              <circle cx={body.x} cy={body.y} r="16" fill="#f2b950" opacity="0.25" />
+              <circle cx={body.x} cy={body.y} r="8" fill="#f2b950" />
+            </>
+          ) : (
+            <g transform={`translate(${body.x} ${body.y}) scale(0.75)`}>
+              <circle r="12" fill="#f6eee3" mask={`url(#${moonCut})`} />
+            </g>
+          )}
+        </g>
       </svg>
 
       {/* The greeting: to the right of the column, lined up with its first card, and any

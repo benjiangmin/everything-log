@@ -284,7 +284,8 @@ export const stylesFor = (zoom: number, dark = false, look: MapLook = "clean", t
 // A bit of the page pinned to a spot on the map (its bottom-middle sits on the spot). `passive`:
 // just a picture (like the you-are-here dot): the pointer goes straight through to the map, so
 // it never gets in the way of hovering, clicking, dragging or scrolling.
-export function HtmlMarker({ position, zIndex, children, passive = false }: { position: Spot; zIndex: number; children: ReactNode; passive?: boolean }) {
+// above: in the markers' own layer (over every one of them by zIndex), though passive.
+export function HtmlMarker({ position, zIndex, children, passive = false, above = false }: { position: Spot; zIndex: number; children: ReactNode; passive?: boolean; above?: boolean }) {
   const map = useMap();
   const maps = useMapsLibrary("maps");
   const [el] = useState(() => {
@@ -297,7 +298,7 @@ export function HtmlMarker({ position, zIndex, children, passive = false }: { po
   useEffect(() => {
     if (!map || !maps) return;
     const o = new maps.OverlayView();
-    o.onAdd = () => (passive ? o.getPanes()?.overlayLayer : o.getPanes()?.overlayMouseTarget)?.appendChild(el);
+    o.onAdd = () => (passive && !above ? o.getPanes()?.overlayLayer : o.getPanes()?.overlayMouseTarget)?.appendChild(el);
     o.draw = () => {
       const p = o.getProjection()?.fromLatLngToDivPixel({ lat, lng });
       if (!p) return;
@@ -308,7 +309,7 @@ export function HtmlMarker({ position, zIndex, children, passive = false }: { po
     if (!passive) maps.OverlayView.preventMapHitsAndGesturesFrom(el);
     o.setMap(map);
     return () => o.setMap(null);
-  }, [map, maps, el, lat, lng, passive]);
+  }, [map, maps, el, lat, lng, passive, above]);
   // (el has no z-index of its own, so this one stacks the markers against each other.)
   return createPortal(<div style={{ position: "relative", zIndex, transform: "translate(-50%, -100%)" }}>{children}</div>, el);
 }

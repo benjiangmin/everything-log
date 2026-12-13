@@ -17,6 +17,7 @@ import { openMbm } from "./open";
 import { layOut } from "./segments";
 import { isMoving } from "@/mbm/moving";
 import { useNow } from "./useNow";
+import { rememberDay } from "./saving";
 
 // One day: the 24-hour bar and the map (and, today, what's running, in the corner). Hover an entry
 // on the bar for what it was; click it to change it; click an untracked stretch to fill it in.
@@ -48,6 +49,7 @@ export default function DayView({
   subtitle?: string;
   nav: ReactNode;
 }) {
+  useEffect(() => rememberDay(loaded), [loaded]); // (panels open with it at once: saving.ts)
   const now = useNow(renderedAt);
   const withDots = useDayPoints(loaded); // (the dots, straight from the database)
   // Today: just got somewhere you've named, before the phone sends the stop: there already.

@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { addStop, deleteBlock, likelyFor, mergeBlocks, saveBlock } from "@/app/mbm/actions";
 import { undoable } from "@/mbm/undo";
+import { inBackground } from "./saving";
 import type { Activity, Block } from "@/mbm/data";
 import { dayKeyOf, hhmm, zonedTime } from "@/mbm/time";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
@@ -122,11 +123,12 @@ export default function BlockEditor({
         else setMessage(res.message);
         return;
       }
-      const res = await undoable(dayKey, block ? `Change ${name.trim()}` : `Add ${name.trim()}`, () =>
-        saveBlock({ id: block?.id, name, start: startIso, end: endIso, note: showNote ? note : (block?.note ?? ""), place: p }),
+      // (Closes now; the time it covers pulses on the bar until it's saved: saving.ts.)
+      const what = { name, start: startIso, end: endIso, note: showNote ? note : (block?.note ?? ""), place: p };
+      inBackground({ label: `save ${name.trim()}`, kind: "span", from: +new Date(startIso), to: endIso ? +new Date(endIso) : Date.now() }, () =>
+        undoable(dayKey, block ? `Change ${name.trim()}` : `Add ${name.trim()}`, () => saveBlock({ id: block?.id, ...what })),
       );
-      if (res.ok) onDone();
-      else setMessage(res.message);
+      onDone();
     });
   }
 
@@ -134,11 +136,10 @@ export default function BlockEditor({
     if (!block) return;
     const ok = await confirm({ title: "Delete this entry?", body: "That time goes back to untracked.", confirmLabel: "Delete" });
     if (!ok) return;
-    run(async () => {
-      const res = await undoable(dayKey, `Delete ${name.trim() || "the entry"}`, () => deleteBlock(block.id));
-      if (res.ok) onDone();
-      else setMessage(res.message);
-    });
+    inBackground({ label: `delete ${name.trim() || "the entry"}`, kind: "span", from: from, to: to ?? Date.now() }, () =>
+      undoable(dayKey, `Delete ${name.trim() || "the entry"}`, () => deleteBlock(block.id)),
+    );
+    onDone();
   }
 
   return (
@@ -250,14 +251,12 @@ export default function BlockEditor({
               key={m.id}
               type="button"
               disabled={pending}
-              onClick={() =>
-                run(async () => {
-                  setMessage(null);
-                  const res = await undoable(dayKey, `Merge ${name.trim()}`, () => mergeBlocks(block.id, m.id));
-                  if (res.ok) onDone();
-                  else setMessage(res.message);
-                })
-              }
+              onClick={() => {
+                inBackground({ label: `merge ${name.trim()}`, kind: "span", from, to: to ?? Date.now() }, () =>
+                  undoable(dayKey, `Merge ${name.trim()}`, () => mergeBlocks(block.id, m.id)),
+                );
+                onDone();
+              }}
               className="group flex items-center gap-3.5 rounded-card border border-dashed border-line px-4 py-3 text-left transition-colors hover:border-ink/40 hover:bg-surface disabled:opacity-60"
             >
               <span className="grid size-9 shrink-0 place-items-center rounded-full bg-surface text-muted transition-colors group-hover:bg-paper group-hover:text-ink">

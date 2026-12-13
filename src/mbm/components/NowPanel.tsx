@@ -1,12 +1,23 @@
 "use client";
 
 import { TimePicker } from "./DateTime";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 import { bestGuesses, nowInfo, startEntry, type Guess } from "@/app/mbm/actions";
 import type { NowInfo } from "@/mbm/data";
-import { clock, dayKeyOf, hhmm, zonedTime } from "@/mbm/time";
+import { DEFAULT_TZ, clock, dayKeyOf, hhmm, zonedTime } from "@/mbm/time";
 import ActivityInput from "./ActivityInput";
 import SidePanel from "./SidePanel";
+import { inBackground, shownDay } from "./saving";
+
+// What the panel needs, from the day the page already has (today's): shown at once, then the
+// server's answer (it also knows when your last entry ended on an earlier day).
+function fromPage(): NowInfo | null {
+  const day = shownDay(dayKeyOf(new Date(), DEFAULT_TZ));
+  if (!day) return null;
+  const lastEnd = day.blocks.reduce<string | null>((m, b) => (b.ended_at && (!m || b.ended_at > m) ? b.ended_at : m), null);
+  if (!lastEnd) return null; // (nothing ended today: the server knows when the last one did)
+  return { tz: day.tz, activities: day.activities, running: day.running, lastEnd, loadedAt: Date.now() };
+}
 
 type Since = "last" | "now" | "custom";
 
@@ -15,34 +26,33 @@ type Since = "last" | "now" | "custom";
 //   Switch (switching): what's running stops, and the new thing takes over from that moment.
 // By default it starts "since last entry": when the last entry ended (switching: now).
 export default function NowPanel({ switching = false, initial = "", onClose }: { switching?: boolean; initial?: string; onClose: () => void }) {
-  const [info, setInfo] = useState<NowInfo | null>(null);
+  const [info, setInfo] = useState<NowInfo | null>(fromPage);
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState(initial);
   const [since, setSince] = useState<Since>("now"); // (Now by default; Since last entry when you forgot)
-  const [custom, setCustom] = useState("");
-  const [pending, run] = useTransition();
+  const [custom, setCustom] = useState(() => {
+    const i = fromPage();
+    return i ? hhmm(new Date(i.loadedAt), i.tz) : "";
+  });
+  const pending = false; // (Start closes the panel at once: nothing to wait on here)
   const [guesses, setGuesses] = useState<Guess[]>([]);
 
-  // Best guesses for right now (your history, where you are, your calendar): at most two.
+  // What's running and when your last entry ended, then the best guesses for right now (your
+  // history, where you are, your calendar: at most two). In that order: the page's calls to the
+  // server go one at a time, and the guesses are slow (they check your calendar first), so asked
+  // first they held up the rest of the panel.
   useEffect(() => {
     let live = true;
-    bestGuesses()
-      .then((g) => live && setGuesses(g))
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let live = true;
-    nowInfo().then((res) => {
+    (async () => {
+      const res = await nowInfo();
       if (!live) return;
       if (res.ok) {
         setInfo(res.info);
-        setCustom(hhmm(new Date(res.info.loadedAt), res.info.tz));
+        setCustom((c) => c || hhmm(new Date(res.info.loadedAt), res.info.tz));
       } else setError(res.message);
-    });
+      const g = await bestGuesses().catch(() => null);
+      if (live && g) setGuesses(g);
+    })();
     return () => {
       live = false;
     };
@@ -72,11 +82,9 @@ export default function NowPanel({ switching = false, initial = "", onClose }: {
       sinceValue = zonedTime(dayKeyOf(new Date(), tz), h * 60 + m, tz).toISOString();
     }
     setError(null);
-    run(async () => {
-      const res = await startEntry({ name, since: sinceValue, stopRunning: switching });
-      if (res.ok) onClose();
-      else setError(res.message);
-    });
+    // (Closes now; what's running pulses until it's saved: saving.ts.)
+    inBackground({ label: `start ${name.trim()}`, kind: "now" }, () => startEntry({ name, since: sinceValue, stopRunning: switching }));
+    onClose();
   }
 
   return (
