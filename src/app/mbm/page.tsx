@@ -70,8 +70,8 @@ async function Home({ day: asked, google }: { day?: string; google?: string }) {
     );
 
   // The sky outside right now, framed like the Day page's map (where you are: your latest stop;
-  // Madison until there is one), with a column of panels on it. (For now the panels are
-  // placeholders: the greeting, notifications, and what you're working on with your pinned jobs.)
+  // Madison until there is one), with a column of panels on it: the greeting and notifications
+  // (placeholders for now), and what you're working on, with your pinned jobs.
   return (
     <HomeStage tz={tz} lat={day.visits.at(-1)?.lat ?? 43.073} lng={day.visits.at(-1)?.lng ?? -89.401} renderedAt={+new Date(day.loadedAt)}>
       <HomePanel label="Greeting">
@@ -80,8 +80,9 @@ async function Home({ day: asked, google }: { day?: string; google?: string }) {
       <HomePanel label="Notifications">
         <p className="text-sm text-muted">Notifications section here</p>
       </HomePanel>
+      {/* What's running (or Start something), your pinned jobs, and the picks for right now. */}
       <HomePanel label="What you're working on" className="flex-1">
-        <p className="text-sm text-muted">&ldquo;What are you working on&rdquo; and pinned jobs section here</p>
+        <MbmHome day={day} renderedAt={day.loadedAt} pins={await pinnedJobs(await mbm()).catch(() => [])} />
       </HomePanel>
     </HomeStage>
   );

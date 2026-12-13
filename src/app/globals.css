@@ -398,22 +398,26 @@ select.select-field {
   50% { transform: scale(1.12); }
 }
 .home-breathe { animation: home-breathe 1.6s ease-in-out infinite; }
-/* Home's sky: a short bright stretch running along the sun's arc from sunrise to now (the path has
-   pathLength 100), then a pause, over and over. */
-@keyframes home-arc-ping {
-  0% { stroke-dashoffset: 10; opacity: 0; }
-  10% { opacity: 1; }
-  70% { stroke-dashoffset: -100; opacity: 0.9; }
-  78%, 100% { stroke-dashoffset: -100; opacity: 0; }
+/* Home's sky: the dash for right now pings (a ring spreading out from it, over and over), and the
+   dash itself breathes. */
+@keyframes home-ping {
+  0% { transform: scale(0.6); opacity: 0.9; }
+  80%, 100% { transform: scale(3.2); opacity: 0; }
 }
-.home-arc-ping { stroke-dasharray: 10 200; animation: home-arc-ping 3.6s cubic-bezier(0.45, 0, 0.35, 1) infinite; }
+.home-ping { animation: home-ping 2.4s cubic-bezier(0.2, 0.7, 0.3, 1) infinite; }
+@keyframes home-dash-now {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+.home-dash-now { animation: home-dash-now 2.4s ease-in-out infinite; }
 @keyframes home-twinkle {
   0%, 100% { opacity: 0.9; }
   50% { opacity: 0.35; }
 }
 .home-twinkle { animation: home-twinkle 5s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .home-arc-ping { animation: none; stroke-dasharray: none; opacity: 0.6; }
+  .home-ping { animation: none; opacity: 0; }
+  .home-dash-now { animation: none; }
   .home-twinkle { animation: none; }
 }
 @keyframes home-toast {

@@ -7,17 +7,20 @@ import { rememberWhere } from "@/components/ui/theme";
 
 // Home, laid out like the Day page: a framed scene filling the window (there, the map; here, the
 // sky outside right now), with panels floating on it. The sky's colour for the hour (dawn, day,
-// dusk, night), softened, spreads out from the middle of today's sun arc, at the bottom right: sunrise on
-// the left, sunset on the right, the sun (or the moon, after dark) at this minute. A soft glow
-// runs along the arc from sunrise to where the sun is now, over and over. Faint stars after dark.
-// On the left, a column of panels (40% wide; the full width on a phone).
-type Phase = { from: string; to: string; arc: string; glow: string; stars: number };
+// dusk, night), softened, spreads out from the middle of a dotted arc at the bottom right: the
+// whole day, midnight on the left to midnight on the right, one dash per half hour. The dash for
+// right now pings; the sun (or the moon, after dark) sits just inside it. Faint stars after dark.
+// On the left, a column of panels (60% wide; the full width on a phone).
+type Phase = { center: string; mid: string; arc: string; ping: string; stars: number };
 const PHASES: Record<"night" | "dawn" | "day" | "dusk", Phase> = {
-  night: { from: "#46301f", to: "#2b1d15", arc: "#f6eee355", glow: "#f6eee3", stars: 0.75 },
-  dawn: { from: "#f6dcc0", to: "#eab896", arc: "#3e281b40", glow: "#fff4dd", stars: 0.12 },
-  day: { from: "#f4ead9", to: "#e9d8bb", arc: "#3e281b38", glow: "#fffaf0", stars: 0 },
-  dusk: { from: "#e7c2ad", to: "#9b7690", arc: "#2d1d1440", glow: "#fbe6d4", stars: 0.3 },
+  // (The old greeting card's colours, softened: a warm brown at night, not near-black.)
+  night: { center: "#6a4a33", mid: "#a4876d", arc: "#f6eee366", ping: "#fff6e8", stars: 0.7 },
+  dawn: { center: "#e8b08b", mid: "#f2d3b8", arc: "#3e281b4d", ping: "#7a4a2a", stars: 0.12 },
+  day: { center: "#e2cca8", mid: "#eee0c8", arc: "#3e281b45", ping: "#7a5a3a", stars: 0 },
+  dusk: { center: "#ae8698", mid: "#ddb9a8", arc: "#2d1d144d", ping: "#fff1e6", stars: 0.3 },
 };
+
+const DASHES = 48; // (one per half hour)
 
 export default function HomeStage({ tz, lat, lng, renderedAt, children }: { tz: string; lat: number; lng: number; renderedAt: number; children: ReactNode }) {
   const now = useNow(renderedAt);
@@ -35,38 +38,40 @@ export default function HomeStage({ tz, lat, lng, renderedAt, children }: { tz: 
           ? "dusk"
           : "day";
   const p = PHASES[phase];
-  void tz;
+  const up = sun ? now >= sun.rise && now <= sun.set : true;
   const moonCut = useId();
 
-  // The arc (as on the old greeting card, larger). f: how far along the day's light we are.
+  // How far through the day it is where you are (0 at midnight, 1 at the next).
+  const parts = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "numeric", hourCycle: "h23", timeZone: tz }).formatToParts(now);
+  const num = (t: string) => Number(parts.find((x) => x.type === t)?.value ?? 0);
+  const f = Math.min(0.9999, (num("hour") * 60 + num("minute")) / 1440);
+  const nowDash = Math.floor(f * DASHES);
+
+  // The arc: midnight on the left, midnight on the right, the top at noon.
   const W = 320;
   const R = 120;
-  const base = R + 34; // (room above the arc for the sun's glow)
-  const f = sun ? Math.min(1, Math.max(0, (now - sun.rise) / (sun.set - sun.rise))) : 0.5;
-  const up = sun ? now >= sun.rise && now <= sun.set : true;
-  const a = Math.PI * (1 - f);
-  const cx = W / 2 + R * Math.cos(a);
-  const cy = base - R * Math.sin(a);
-  // The stretch of the arc the sun has covered today: sunrise to now (after sunset: all of it;
-  // before sunrise: none).
-  const covered = sun && now < sun.rise ? 0 : f;
-  const run = covered > 0.01 ? `M ${W / 2 - R} ${base} A ${R} ${R} 0 0 1 ${cx.toFixed(1)} ${cy.toFixed(1)}` : null;
+  const base = R + 20;
+  const at = (t: number, r = R) => {
+    const a = Math.PI * (1 - t);
+    return { x: W / 2 + r * Math.cos(a), y: base - r * Math.sin(a) };
+  };
+  const body = at((nowDash + 0.5) / DASHES, R - 26); // (the sun or moon: just inside the dash for now)
+  const ping = at((nowDash + 0.5) / DASHES);
 
   return (
     <div className="relative flex min-h-[calc(100dvh-6rem)] flex-1 overflow-hidden rounded-card border-[1.5px] border-ink bg-paper">
       {/* Where the arc sits; the colour spreads from the middle of its foot (its centre). */}
-      <div aria-hidden="true" className="pointer-events-none absolute -bottom-1 right-4 aspect-[320/162] w-[min(60%,760px)] sm:right-10">
+      <div aria-hidden="true" className="pointer-events-none absolute -bottom-1 right-3 aspect-[320/148] w-[min(37%,560px)] sm:right-6">
         <div
-          className="absolute bottom-[5%] left-1/2 aspect-square w-[340%] -translate-x-1/2 translate-y-1/2 rounded-full"
+          className="absolute bottom-[5%] left-1/2 aspect-square w-[420%] -translate-x-1/2 translate-y-1/2 rounded-full"
           style={{
-            // (Toned down: the hour's colours mixed well into the page's.)
-            background: `radial-gradient(closest-side, color-mix(in srgb, ${p.to} 62%, var(--paper)) 0%, color-mix(in srgb, ${p.from} 45%, var(--paper)) 32%, color-mix(in srgb, ${p.from} 18%, var(--paper)) 60%, transparent 100%)`,
+            background: `radial-gradient(closest-side, ${p.center} 0%, color-mix(in srgb, ${p.center} 55%, ${p.mid}) 18%, ${p.mid} 36%, color-mix(in srgb, ${p.mid} 40%, var(--paper)) 62%, transparent 100%)`,
           }}
         />
       </div>
       {p.stars > 0 && <Stars opacity={p.stars} />}
 
-      <svg aria-hidden="true" viewBox={`0 0 ${W} ${base + 8}`} className="pointer-events-none absolute -bottom-1 right-4 w-[min(60%,760px)] sm:right-10">
+      <svg aria-hidden="true" viewBox={`0 0 ${W} ${base + 8}`} className="pointer-events-none absolute -bottom-1 right-3 w-[min(37%,560px)] overflow-visible sm:right-6">
         {/* (The moon's bite, cut out, so it's the sky behind that shows, whatever its colour.) */}
         <defs>
           <mask id={moonCut}>
@@ -74,36 +79,42 @@ export default function HomeStage({ tz, lat, lng, renderedAt, children }: { tz: 
             <circle cx="5" cy="-4" r="11" fill="#000" />
           </mask>
         </defs>
-        <path d={`M ${W / 2 - R} ${base} A ${R} ${R} 0 0 1 ${W / 2 + R} ${base}`} fill="none" stroke={p.arc} strokeWidth="1.6" strokeDasharray="2 7" strokeLinecap="round" />
-        {/* The glow running sunrise → now. */}
-        {run && (
-          <path
-            d={run}
-            pathLength={100}
-            fill="none"
-            stroke={p.glow}
-            strokeWidth="3"
-            strokeLinecap="round"
-            className="home-arc-ping"
-            style={{ filter: `drop-shadow(0 0 3px ${p.glow})` }}
-          />
-        )}
+        {/* One dash per half hour, midnight to midnight. */}
+        {Array.from({ length: DASHES }, (_, i) => {
+          const a = at((i + 0.25) / DASHES);
+          const b = at((i + 0.75) / DASHES);
+          const here = i === nowDash;
+          return (
+            <line
+              key={i}
+              x1={a.x}
+              y1={a.y}
+              x2={b.x}
+              y2={b.y}
+              stroke={here ? p.ping : p.arc}
+              strokeWidth={here ? 3.2 : 2}
+              strokeLinecap="round"
+              className={here ? "home-dash-now" : undefined}
+            />
+          );
+        })}
+        {/* The dash for right now, pinging. */}
+        <circle cx={ping.x} cy={ping.y} r="5" fill="none" stroke={p.ping} strokeWidth="1.5" className="home-ping" style={{ transformOrigin: `${ping.x}px ${ping.y}px` }} />
         <line x1="0" x2={W} y1={base} y2={base} stroke={p.arc} strokeWidth="1.6" />
         {up ? (
           <>
-            <circle cx={cx} cy={cy} r="22" fill="#f2b950" opacity="0.25" />
-            <circle cx={cx} cy={cy} r="11" fill="#f2b950" />
+            <circle cx={body.x} cy={body.y} r="16" fill="#f2b950" opacity="0.25" />
+            <circle cx={body.x} cy={body.y} r="8" fill="#f2b950" />
           </>
         ) : (
-          // The moon, resting low on the horizon line's far side.
-          <g transform={`translate(${now < (sun?.rise ?? 0) ? W / 2 - R + 30 : W / 2 + R - 30} ${base - 40})`}>
+          <g transform={`translate(${body.x} ${body.y}) scale(0.75)`}>
             <circle r="12" fill="#f6eee3" mask={`url(#${moonCut})`} />
           </g>
         )}
       </svg>
 
       {/* The column of panels, on the left. */}
-      <div className="relative z-10 flex w-full flex-col gap-3 p-3 sm:p-4 lg:w-[40%]">{children}</div>
+      <div className="relative z-10 flex w-full flex-col gap-3 p-3 sm:p-4 lg:w-[60%]">{children}</div>
     </div>
   );
 }
@@ -117,14 +128,14 @@ export function HomePanel({ label, className = "", children }: { label: string; 
   );
 }
 
-// Faint stars over the top of the sky (the same ones every time), twinkling slowly.
+// Faint stars over the sky beside the panels (the same ones every time), twinkling slowly.
 const STARS = (() => {
   let seed = 7;
   const r = () => {
     seed = (seed * 16807) % 2147483647;
     return seed / 2147483647;
   };
-  return Array.from({ length: 46 }, () => ({ x: r() * 100, y: r() * 62, size: r() < 0.15 ? 2.5 : 1.5, delay: r() * 6 }));
+  return Array.from({ length: 46 }, () => ({ x: 40 + r() * 60, y: r() * 62, size: r() < 0.15 ? 2.5 : 1.5, delay: r() * 6 }));
 })();
 function Stars({ opacity }: { opacity: number }) {
   return (
