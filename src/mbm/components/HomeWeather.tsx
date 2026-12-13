@@ -6,9 +6,9 @@ import { CONDITIONS, skyFor, type Sky } from "@/mbm/weather";
 // The weather, drawn quietly into home's open sky (computer screens only): white clouds drifting
 // slowly across, rain, drizzle, sleet, hail or snow falling from under them, fog drifting, wind
 // gusts, and in a storm the odd lightning bolt. It fills the room it's given (HomeStage keeps it
-// clear of the greeting, the cards and the arc); things fade in and out at its edges rather than
-// being cut off. Everything moves by transform, in pixels of that room (--wx-w, --wx-h), so it
-// glides. Nothing moves for people who turn motion off.
+// clear of the greeting and the arc, and runs from behind the panels to the frame's edge, so
+// clouds come straight in and out). Everything moves by transform, in pixels of that room
+// (--wx-w, --wx-h), so it glides. Nothing moves for people who turn motion off.
 // dark: the sky's dark here (night, dusk): clouds and snow need no outline, rain is light.
 
 // The same scene every time (seeded): positions, sizes, timings.
@@ -20,7 +20,6 @@ function rand(seed: number) {
   };
 }
 
-const FADE = "linear-gradient(to bottom, transparent, #000 8%, #000 88%, transparent), linear-gradient(to right, transparent, #000 10%, #000 90%, transparent)";
 // A cloud: a flat bottom, three soft bumps (the middle one tallest). Its box has room all round,
 // so nothing of it is ever clipped.
 const CLOUD = "M44 78h112a22 22 0 0 0 4-43.6 34 34 0 0 0-64.6-9.8A26 26 0 0 0 50 42.4 18 18 0 0 0 44 78z";
@@ -35,19 +34,28 @@ export default function HomeWeather({ sky, dark, width, height }: { sky: Sky; da
 function Scene({ sky, dark, width, height }: { sky: Sky; dark: boolean; width: number; height: number }) {
   const r = rand(11);
   const line = dark ? "transparent" : "rgb(62 40 27 / 0.22)"; // (white on a light sky: a soft outline)
-  // Clouds: spread out across the sky to start with, each crossing in four to six minutes.
+  // Clouds: solid (nothing shows through them), all sizes, anywhere from the top of the sky down
+  // to just above the arc, spread out across it to start with, each crossing in four to six minutes.
   const n = sky.clouds;
+  // (Which height each one takes, shuffled, so they don't line up corner to corner.)
+  const lanes = Array.from({ length: n }, (_, i) => ({ i, k: r() }))
+    .sort((x, y) => x.k - y.k)
+    .map((x) => x.i);
   const clouds = Array.from({ length: n }, (_, i) => {
     const dur = (240 + r() * 120) * (sky.windy ? 0.45 : 1);
+    const size = (n >= 6 ? 0.6 : 0.4) + r() * 0.85; // (of 200 px: 80 px to 290 px wide)
+    const lane = (lanes[i] + r() * 0.8) / n; // (spread down the sky, a little jumbled)
     return {
-      top: 5 + ((i * 41) % 34) + r() * 4, // (percent; never so high their tops are cut)
-      size: (n >= 6 ? 0.8 : 0.62) + r() * 0.38, // (of 200 px; bigger when it's overcast)
+      top: lane * Math.max(height - CLOUD_H * size, 0),
+      size,
       dur,
-      delay: -((i + r() * 0.5) / Math.max(n, 1)) * dur,
+      delay: -((i + r() * 0.5) / n) * dur,
+      // In a storm, now and then a bolt from one end of it (its own rhythm, 11 to 21 s).
+      bolt: sky.thunder ? { every: 11 + r() * 10, delay: -r() * 20, right: r() < 0.5, path: lightning(r) } : null,
     };
   });
-  // What falls: from under the clouds (or the top, with none) to the bottom.
-  const from = n ? 0.32 : 0.05;
+  // What falls: from the top of the sky to the bottom (behind the clouds, which are solid).
+  const from = 0.02;
   const drops = sky.precip.flatMap((p, k) => {
     const count = { drizzle: [14, 22, 30], rain: [16, 26, 38], sleet: [14, 22, 30], snow: [14, 24, 36], grains: [18, 26, 34], hail: [10, 14, 18] }[p.type][p.amount - 1];
     return Array.from({ length: count }, (_, i) => {
@@ -58,17 +66,11 @@ function Scene({ sky, dark, width, height }: { sky: Sky; dark: boolean; width: n
   });
   const fall = height * (1 - from) - 8;
   const streak = dark ? "rgb(240 232 222 / 0.6)" : "rgb(84 104 134 / 0.6)";
-  const bolts = sky.thunder
-    ? [
-        { x: 0.28, every: 17, delay: -6 },
-        { x: 0.66, every: 23, delay: -15 },
-      ]
-    : [];
   return (
     <div
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 overflow-hidden"
-      style={{ maskImage: FADE, WebkitMaskImage: FADE, maskComposite: "intersect", WebkitMaskComposite: "source-in", "--wx-w": `${width}px`, "--wx-h": `${height}px` } as CSSProperties}
+      style={{ "--wx-w": `${width}px`, "--wx-h": `${height}px` } as CSSProperties}
     >
       {sky.fog &&
         [0, 1, 2].map((i) => (
@@ -83,21 +85,10 @@ function Scene({ sky, dark, width, height }: { sky: Sky; dark: boolean; width: n
             }}
           />
         ))}
-      {/* A storm: now and then the sky lights up and a bolt comes down from the clouds. */}
-      {bolts.map((b) => (
-        <div key={`l${b.x}`} className="wx-anim wx-flash absolute inset-0" style={{ animationDuration: `${b.every}s`, animationDelay: `${b.delay}s`, background: dark ? "rgb(255 248 225 / 0.12)" : "rgb(255 255 255 / 0.35)" }} />
-      ))}
-      {bolts.map((b) => (
-        <svg
-          key={`b${b.x}`}
-          viewBox="0 0 24 60"
-          className="wx-anim wx-bolt absolute w-7"
-          style={{ left: b.x * width, top: height * 0.24, height: height * 0.36, animationDuration: `${b.every}s`, animationDelay: `${b.delay}s` }}
-          preserveAspectRatio="none"
-        >
-          <path d="M14 0 6 27h7L5 60l14-36h-7l6-24z" fill="#fff6d6" />
-        </svg>
-      ))}
+      {/* A storm: the sky lights up a touch with each bolt (the bolts are with their clouds). */}
+      {clouds.map((c, i) =>
+        c.bolt ? <div key={`l${i}`} className="wx-anim wx-flash absolute inset-0" style={{ animationDuration: `${c.bolt.every}s`, animationDelay: `${c.bolt.delay}s`, background: dark ? "rgb(255 248 225 / 0.1)" : "rgb(255 255 255 / 0.3)" }} /> : null,
+      )}
       {drops.map((d) => {
         const dot = d.kind === "snow" || d.kind === "grains" || d.kind === "hail" || d.kind === "ice";
         const size = d.kind === "snow" ? 7 : d.kind === "hail" ? 5 : 4;
@@ -134,9 +125,28 @@ function Scene({ sky, dark, width, height }: { sky: Sky; dark: boolean; width: n
           </svg>
         ))}
       {clouds.map((c, i) => (
-        <div key={`c${i}`} className="wx-anim wx-drift absolute left-0" style={{ top: `${c.top}%`, animationDuration: `${c.dur}s`, animationDelay: `${c.delay}s` }}>
-          <svg viewBox={`0 0 ${CLOUD_W} ${CLOUD_H}`} width={CLOUD_W * c.size} height={CLOUD_H * c.size} className="block overflow-visible">
-            <path d={CLOUD} fill="#fff" fillOpacity={dark ? 0.82 : 0.96} stroke={line} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+        <div key={`c${i}`} className="wx-anim wx-drift absolute left-0" style={{ top: c.top, animationDuration: `${c.dur}s`, animationDelay: `${c.delay}s` }}>
+          {c.bolt && (
+            // (From under one end of the cloud: a jagged white line that forks, there for a blink.)
+            <svg
+              viewBox="0 0 60 120"
+              width={60}
+              height={120}
+              className="wx-anim wx-bolt absolute overflow-visible"
+              style={{
+                left: CLOUD_W * c.size * (c.bolt.right ? 0.74 : 0.26) - 30,
+                top: CLOUD_H * c.size * 0.8,
+                animationDuration: `${c.bolt.every}s`,
+                animationDelay: `${c.bolt.delay}s`,
+                // (On a light sky, a soft dark edge so the white shows.)
+                filter: dark ? undefined : "drop-shadow(0 0 1.5px rgb(62 40 27 / 0.55)) drop-shadow(0 0 6px rgb(255 255 255 / 0.9))",
+              }}
+            >
+              <path d={c.bolt.path} fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          )}
+          <svg viewBox={`0 0 ${CLOUD_W} ${CLOUD_H}`} width={CLOUD_W * c.size} height={CLOUD_H * c.size} className="relative block overflow-visible">
+            <path d={CLOUD} fill={dark ? "#ece5dd" : "#fff"} stroke={line} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
           </svg>
         </div>
       ))}
@@ -189,3 +199,29 @@ export function WeatherTrial({ trial, onTrial }: { trial: Trial; onTrial: (t: Tr
 }
 
 export const trialSky = (t: NonNullable<Trial>) => skyFor(t.code, t.windy);
+
+// A lightning bolt: a jagged line down from (30, 0), with a fork or two off it. (Seeded, so the
+// same each time; each cloud has its own.)
+function lightning(r: () => number) {
+  const trunk: [number, number][] = [[30, 0]];
+  let x = 30;
+  for (let y = 0; y < 110; ) {
+    y += 9 + r() * 12;
+    x += (r() - 0.5) * 18;
+    trunk.push([Math.round(x), Math.round(Math.min(y, 115))]);
+  }
+  const line = (pts: [number, number][]) => "M" + pts.map((p) => p.join(" ")).join("L");
+  const forks = [1, 2].map(() => {
+    const at = trunk[1 + Math.floor(r() * (trunk.length - 3))];
+    const dir = r() < 0.5 ? -1 : 1;
+    const pts: [number, number][] = [at];
+    let [fx, fy] = at;
+    for (let k = 0; k < 2 + Math.floor(r() * 2); k++) {
+      fx += dir * (6 + r() * 10);
+      fy += 8 + r() * 10;
+      pts.push([Math.round(fx), Math.round(fy)]);
+    }
+    return line(pts);
+  });
+  return [line(trunk), ...forks].join(" ");
+}

@@ -659,8 +659,8 @@ html[data-app="mbm"] [data-side-nav] { display: none !important; }
 /* Home's weather (HomeWeather): slow clouds, falling rain or snow, drifting fog, the odd bolt.
    All by transform (it glides), in pixels of the room it has (--wx-w, --wx-h; --wx-from: where
    things start falling, --wx-fall: how far). */
-@keyframes wx-drift { from { transform: translate3d(-220px, 0, 0); } to { transform: translate3d(var(--wx-w), 0, 0); } }
-.wx-drift { transform: translate3d(-220px, 0, 0); animation: wx-drift linear infinite; will-change: transform; }
+@keyframes wx-drift { from { transform: translate3d(-300px, 0, 0); } to { transform: translate3d(var(--wx-w), 0, 0); } }
+.wx-drift { transform: translate3d(-300px, 0, 0); animation: wx-drift linear infinite; will-change: transform; }
 @keyframes wx-fall {
   0% { transform: translate3d(0, var(--wx-from), 0) rotate(6deg); opacity: 0; }
   12%, 82% { opacity: 1; }
@@ -677,14 +677,14 @@ html[data-app="mbm"] [data-side-nav] { display: none !important; }
 @keyframes wx-haze { from { transform: translate3d(-5%, 0, 0); } to { transform: translate3d(5%, 0, 0); } }
 .wx-haze { animation: wx-haze ease-in-out infinite alternate; will-change: transform; }
 @keyframes wx-flash {
-  0%, 90% { opacity: 0; }
-  90.6% { opacity: 1; }
-  91.4% { opacity: 0.2; }
-  92.2% { opacity: 0.9; }
-  95%, 100% { opacity: 0; }
+  0%, 96% { opacity: 0; }
+  96.4% { opacity: 1; }
+  97% { opacity: 0.15; }
+  97.5% { opacity: 1; }
+  98.6%, 100% { opacity: 0; }
 }
 .wx-flash, .wx-bolt { opacity: 0; animation: wx-flash linear infinite; }
-.wx-bolt { filter: drop-shadow(0 0 5px rgb(255 240 190 / 0.9)); }
+.wx-bolt { filter: drop-shadow(0 0 4px rgb(255 255 255 / 0.95)) drop-shadow(0 0 10px rgb(255 240 200 / 0.6)); }
 @media (prefers-reduced-motion: reduce) {
   .wx-anim { animation: none !important; }
   .wx-flash, .wx-bolt, .wx-gust { display: none; }

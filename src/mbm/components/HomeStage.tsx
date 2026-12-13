@@ -137,7 +137,10 @@ export default function HomeStage({
       const g = greet.current.getBoundingClientRect();
       const top = stack.current.getBoundingClientRect().bottom - s.top + 20;
       const bottom = arcSvg.current.getBoundingClientRect().top - s.top - 24; // (room for the arc)
-      setRoom({ left: g.left - s.left, top, width: g.width, height: Math.max(bottom - top, 0) });
+      // (Side to side: from just under the panels' edge, so clouds slide out from behind them,
+      // to the frame's own edge, where they leave.)
+      const left = g.left - s.left - 48;
+      setRoom({ left, top, width: s.width - left, height: Math.max(bottom - top, 0) });
     };
     measure();
     const ro = new ResizeObserver(measure);
