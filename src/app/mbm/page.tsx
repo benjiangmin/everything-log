@@ -11,7 +11,7 @@ import MbmHome from "@/mbm/components/MbmHome";
 import { pinnedJobs } from "@/mbm/smart";
 import GoogleCard from "@/mbm/components/GoogleCard";
 import PhoneNote from "@/mbm/components/PhoneNote";
-import HomeStage, { HomePanel } from "@/mbm/components/HomeStage";
+import HomeStage, { HomeGreeting, HomePanel } from "@/mbm/components/HomeStage";
 import { googleStatus } from "@/mbm/google";
 
 export const metadata = { title: "Minute by Minute" };
@@ -70,17 +70,26 @@ async function Home({ day: asked, google }: { day?: string; google?: string }) {
     );
 
   // The sky outside right now, framed like the Day page's map (where you are: your latest stop;
-  // Madison until there is one), with a column of panels on it: the greeting and notifications
-  // (placeholders for now), and what you're working on, with your pinned jobs.
+  // Madison until there is one): what you're working on and your pinned jobs on the left, the
+  // greeting beside it.
   return (
-    <HomeStage tz={tz} lat={day.visits.at(-1)?.lat ?? 43.073} lng={day.visits.at(-1)?.lng ?? -89.401} renderedAt={+new Date(day.loadedAt)}>
-      <HomePanel label="Greeting">
-        <p className="text-sm text-muted">Greeting section here</p>
-      </HomePanel>
-      <HomePanel label="Notifications">
-        <p className="text-sm text-muted">Notifications section here</p>
-      </HomePanel>
-      {/* What's running (or Start something), your pinned jobs, and the picks for right now. */}
+    <HomeStage
+      tz={tz}
+      lat={day.visits.at(-1)?.lat ?? 43.073}
+      lng={day.visits.at(-1)?.lng ?? -89.401}
+      renderedAt={+new Date(day.loadedAt)}
+      greeting={
+        <HomeGreeting
+          name={await firstName()}
+          tz={tz}
+          lat={day.visits.at(-1)?.lat ?? 43.073}
+          lng={day.visits.at(-1)?.lng ?? -89.401}
+          renderedAt={+new Date(day.loadedAt)}
+          dateLabel={dayTitle(today)}
+        />
+      }
+    >
+      {/* What's running (or Start something), and your pinned jobs. */}
       <HomePanel label="What you're working on" className="flex-1">
         <MbmHome day={day} renderedAt={day.loadedAt} pins={await pinnedJobs(await mbm()).catch(() => [])} />
       </HomePanel>

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { clock } from "@/mbm/time";
 import { sunTimes } from "@/mbm/sun";
 import { useNow } from "./useNow";
 import { rememberWhere } from "@/components/ui/theme";
@@ -10,7 +11,9 @@ import { rememberWhere } from "@/components/ui/theme";
 // dusk, night), softened, spreads out from the middle of a dotted arc at the bottom right: the
 // whole day, midnight on the left to midnight on the right, one dash per half hour. The dash for
 // right now pings; the sun (or the moon, after dark) sits just inside it. Faint stars after dark.
-// On the left, a column of panels (60% wide; the full width on a phone).
+// On the left, a column of panels (60% wide; the full width on a phone). On the right, the
+// greeting, straight on the sky, its top and bottom lined up with the first card in the column
+// (what's running, or Start something: marked data-home-top).
 type Phase = { center: string; mid: string; arc: string; ping: string; stars: number };
 const PHASES: Record<"night" | "dawn" | "day" | "dusk", Phase> = {
   // (The old greeting card's colours, softened: a warm brown at night, not near-black.)
@@ -22,7 +25,21 @@ const PHASES: Record<"night" | "dawn" | "day" | "dusk", Phase> = {
 
 const DASHES = 48; // (one per half hour)
 
-export default function HomeStage({ tz, lat, lng, renderedAt, children }: { tz: string; lat: number; lng: number; renderedAt: number; children: ReactNode }) {
+export default function HomeStage({
+  tz,
+  lat,
+  lng,
+  renderedAt,
+  greeting,
+  children,
+}: {
+  tz: string;
+  lat: number;
+  lng: number;
+  renderedAt: number;
+  greeting?: ReactNode;
+  children: ReactNode;
+}) {
   const now = useNow(renderedAt);
   // (Day / night set to follow the sun: it follows it here.)
   useEffect(() => rememberWhere(lat, lng), [lat, lng]);
@@ -58,8 +75,38 @@ export default function HomeStage({ tz, lat, lng, renderedAt, children }: { tz: 
   const body = at((nowDash + 0.5) / DASHES, R - 26); // (the sun or moon: just inside the dash for now)
   const ping = at((nowDash + 0.5) / DASHES);
 
+  // Where the column's first card is, so the greeting can line up with it (wide screens only;
+  // on a phone the greeting just sits over the column).
+  const stage = useRef<HTMLDivElement>(null);
+  const [beside, setBeside] = useState<{ top: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const wide = window.matchMedia("(min-width: 1024px)");
+    const measure = () => {
+      const top = el.querySelector<HTMLElement>("[data-home-top]");
+      if (!wide.matches || !top) return setBeside(null);
+      const a = el.getBoundingClientRect();
+      const b = top.getBoundingClientRect();
+      const next = { top: Math.round(b.top - a.top), height: Math.round(b.height) };
+      setBeside((o) => (o && o.top === next.top && o.height === next.height ? o : next));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    // (The first card changes, starting or stopping something: measured again.)
+    const mo = new MutationObserver(measure);
+    mo.observe(el, { childList: true, subtree: true });
+    wide.addEventListener("change", measure);
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+      wide.removeEventListener("change", measure);
+    };
+  }, []);
+
   return (
-    <div className="relative flex min-h-[calc(100dvh-6rem)] flex-1 overflow-hidden rounded-card border-[1.5px] border-ink bg-paper">
+    <div ref={stage} className="relative flex min-h-[calc(100dvh-6rem)] flex-1 flex-col overflow-hidden rounded-card border-[1.5px] border-ink bg-paper lg:flex-row">
       {/* Where the arc sits; the colour spreads from the middle of its foot (its centre). */}
       <div aria-hidden="true" className="pointer-events-none absolute -bottom-1 right-3 aspect-[320/148] w-[min(37%,560px)] sm:right-6">
         <div
@@ -113,16 +160,26 @@ export default function HomeStage({ tz, lat, lng, renderedAt, children }: { tz: 
         )}
       </svg>
 
+      {/* The greeting: to the right of the column, lined up with its first card. */}
+      {greeting && (
+        <div
+          className="relative z-10 px-3 pt-3 sm:px-4 sm:pt-4 lg:absolute lg:left-[60%] lg:right-0 lg:px-0 lg:pl-1 lg:pr-4 lg:pt-0"
+          style={beside ? { top: beside.top, height: beside.height } : undefined}
+        >
+          {greeting}
+        </div>
+      )}
       {/* The column of panels, on the left. */}
       <div className="relative z-10 flex w-full flex-col gap-3 p-3 sm:p-4 lg:w-[60%]">{children}</div>
     </div>
   );
 }
 
-// A panel floating on the scene: the Day page's bubble, a little more see-through.
+// A panel floating on the scene: the Day page's bubble, a little more see-through. The same room
+// on every side, and its corners rounded to match the cards inside (theirs, 28 px, plus that room).
 export function HomePanel({ label, className = "", children }: { label: string; className?: string; children: ReactNode }) {
   return (
-    <section aria-label={label} className={`rounded-card bg-paper/70 px-5 py-4 shadow-xl shadow-ink/15 ring-1 ring-ink/10 backdrop-blur-md ${className}`}>
+    <section aria-label={label} className={`rounded-[44px] bg-paper/70 p-4 shadow-xl shadow-ink/15 ring-1 ring-ink/10 backdrop-blur-md ${className}`}>
       {children}
     </section>
   );
@@ -148,5 +205,33 @@ function Stars({ opacity }: { opacity: number }) {
         />
       ))}
     </div>
+  );
+}
+
+// The greeting, straight on the sky (no panel): the date, hello, and the sun's next rise or set.
+// Outlined, its corners like the cards'. Fills the height it's given (see HomeStage).
+export function HomeGreeting({ name, tz, lat, lng, renderedAt, dateLabel }: { name: string | null; tz: string; lat: number; lng: number; renderedAt: number; dateLabel: string }) {
+  const now = useNow(renderedAt);
+  const sun = sunTimes(now, lat, lng);
+  const hour = Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: tz }).format(now));
+  const greeting = hour < 5 ? "Up late" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : hour < 22 ? "Good evening" : "Good night";
+  const up = sun ? now >= sun.rise && now <= sun.set : true;
+  return (
+    <section aria-label="Greeting" className="flex h-full flex-col justify-center rounded-[28px] border-[1.5px] border-ink px-6 py-5">
+      <p className="text-sm font-semibold text-muted">{dateLabel}</p>
+      <h1 className="mt-1 font-display text-3xl font-semibold leading-[1.05] tracking-tight xl:text-4xl">
+        {greeting}
+        {name ? `, ${name}` : ""}
+      </h1>
+      {sun && (
+        <p className="mt-2 text-sm text-muted">
+          {up
+            ? `Sun's up until ${clock(new Date(sun.set), tz)}`
+            : now < sun.rise
+              ? `Sunrise at ${clock(new Date(sun.rise), tz)}`
+              : `The sun set at ${clock(new Date(sun.set), tz)}`}
+        </p>
+      )}
+    </section>
   );
 }

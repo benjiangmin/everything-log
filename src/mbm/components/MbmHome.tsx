@@ -2,8 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { keepGoingOn, nudges, rightNowPicks, setPinnedJobs, stopEntry } from "@/app/mbm/actions";
-import type { Pick } from "@/mbm/smart";
+import { keepGoingOn, nudges, setPinnedJobs, stopEntry } from "@/app/mbm/actions";
 import type { Nudge } from "@/mbm/smart";
 import type { Activity, Block, Day } from "@/mbm/data";
 import { clock, span } from "@/mbm/time";
@@ -25,22 +24,8 @@ export default function MbmHome({ day, renderedAt, pins }: { day: Day; renderedA
   const [stopped, setStopped] = useState<{ name: string; ms: number; color: string } | null>(null);
   // (AI suggestions: a word about something that's been going a while. Gone once answered.)
   const [nudge, setNudge] = useState<Nudge[]>([]);
-  // "Right now?": the same 3 as the phone's (src/mbm/smart.ts rightNow). Placeholders until
-  // they're in, so nothing flashes and changes.
-  const [picks, setPicks] = useState<Pick[] | null>(null);
   const [pinned, setPinned] = useState<string[]>(pins);
   const [pinPicking, setPinPicking] = useState(false);
-  const runningKey = running.map((b) => b.activity_id).join(",");
-  const pinsKey = pinned.join(",");
-  useEffect(() => {
-    let live = true;
-    rightNowPicks()
-      .then((p) => live && setPicks(p))
-      .catch(() => live && setPicks([]));
-    return () => {
-      live = false;
-    };
-  }, [runningKey, pinsKey]);
   const pin = (id: string, on: boolean) => {
     const next = on ? [...pinned.filter((x) => x !== id), id] : pinned.filter((x) => x !== id);
     setPinned(next);
@@ -76,10 +61,9 @@ export default function MbmHome({ day, renderedAt, pins }: { day: Day; renderedA
   const runningIds = new Set(running.map((b) => b.activity_id));
   // Pinned (yours, the same on the phone): up to 6, not what's running.
   const pinnedJobs = pinned.map((id) => byId.get(id)).filter((a): a is Activity => !!a && !runningIds.has(a.id)).slice(0, 6);
-  const rightNow = (picks ?? []).filter((p) => !runningIds.has(p.activity_id) && !pinned.includes(p.activity_id));
 
   return (
-    <section aria-label="Right now" className="mt-8 flex flex-col gap-6">
+    <section aria-label="Right now" className="flex flex-col gap-6">
       <div className={`flex flex-col gap-3 transition-opacity ${stopping ? "opacity-70" : ""}`}>
         {first ? (
           <Hero block={first} activity={first.activity_id ? byId.get(first.activity_id) : undefined} tz={day.tz} renderedAt={renderedAt} busy={stopping} onStop={() => stop(first)} />
@@ -196,41 +180,6 @@ export default function MbmHome({ day, renderedAt, pins }: { day: Day; renderedA
         </ul>
       </div>
 
-      {picks === null ? (
-        <div aria-hidden="true">
-          <Heading>Right now?</Heading>
-          <ul className="flex flex-col gap-2">
-            {[0, 1, 2].map((i) => (
-              <li key={i} className="h-14 animate-pulse rounded-[18px] bg-surface motion-reduce:animate-none" />
-            ))}
-          </ul>
-        </div>
-      ) : (
-        rightNow.length > 0 && (
-          <div>
-            <Heading>Right now?</Heading>
-            <ul className="flex flex-col gap-2">
-              {rightNow.map((g, i) => (
-                <li key={g.activity_id} className="home-pop" style={{ animationDelay: `${i * 40}ms` }}>
-                  <button
-                    type="button"
-                    onClick={() => start(g.name)}
-                    className="flex min-h-14 w-full items-center gap-3.5 rounded-[18px] bg-surface px-3.5 py-2.5 text-left transition-[transform,background-color] hover:bg-line/60 active:scale-[0.99]"
-                  >
-                    <Badge activity={{ name: g.name, color: g.color }} small />
-                    <span className="min-w-0 flex-1 truncate font-display font-semibold text-ink">{g.name}</span>
-                    {g.new && <span className="shrink-0 rounded-full bg-paper px-2 py-0.5 text-xs font-semibold text-muted" title="A new job AI came up with: made when you start it">✦ New</span>}
-                    <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-paper text-ink">
-                      <Play />
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )
-      )}
-
       {/* Just stopped: how long it was, with Undo (like the phone's). */}
       {stopped && (
         <div role="status" className="home-toast fixed bottom-24 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full bg-accent py-2.5 pl-3 pr-2 text-accent-ink shadow-2xl shadow-ink/30">
@@ -272,7 +221,8 @@ function Hero({ block, activity, tz, renderedAt, busy, onStop }: { block: Block;
   const name = activity?.name ?? "Something";
   return (
     <div
-      className="home-rise relative overflow-hidden rounded-[28px] p-5 sm:p-6"
+      data-home-top // (home's greeting lines up with it: HomeStage)
+      className="home-rise relative flex min-h-[12.5rem] flex-col justify-between overflow-hidden rounded-[28px] p-5 sm:p-6"
       style={{ background: `linear-gradient(135deg, ${color}, color-mix(in srgb, ${color} 78%, #000 8%))`, color: fg, boxShadow: `0 18px 40px -16px color-mix(in srgb, ${color} 70%, transparent)` }}
     >
       {/* A slow glow drifting across, so it feels alive. */}
@@ -340,13 +290,15 @@ function Also({ block, activity, renderedAt, busy, onStop }: { block: Block; act
   );
 }
 
-// Nothing running: a dark card with a breathing "+".
+// Nothing running: a dark card with a breathing "+", as tall as the running card (so home's
+// greeting beside it stays the same size either way).
 function Idle({ onClick }: { onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="home-rise flex items-center gap-4 rounded-[28px] bg-accent p-[18px] text-left text-accent-ink shadow-xl shadow-accent/30 transition-transform active:scale-[0.99]"
+      data-home-top // (home's greeting lines up with it: HomeStage)
+      className="home-rise flex min-h-[12.5rem] items-center gap-4 rounded-[28px] bg-accent p-5 text-left sm:p-6 text-accent-ink shadow-xl shadow-accent/30 transition-transform active:scale-[0.99]"
     >
       <span className="relative grid size-16 shrink-0 place-items-center">
         <span aria-hidden="true" className="home-breathe absolute inset-0 rounded-full bg-accent-ink/15" />
@@ -406,13 +358,6 @@ function SwitchIcon() {
   return (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
       <path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5" />
-    </svg>
-  );
-}
-function Play() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M8 5.5v13l10.5-6.5z" />
     </svg>
   );
 }
