@@ -85,9 +85,10 @@ function Scene({ sky, dark, width, height }: { sky: Sky; dark: boolean; width: n
             }}
           />
         ))}
-      {/* A storm: the sky lights up a touch with each bolt (the bolts are with their clouds). */}
+      {/* A storm: the sky lights up a touch with each bolt (the bolts are with their clouds). The
+          glow fades out before the edges of the room, so it's never cut off there. */}
       {clouds.map((c, i) =>
-        c.bolt ? <div key={`l${i}`} className="wx-anim wx-flash absolute inset-0" style={{ animationDuration: `${c.bolt.every}s`, animationDelay: `${c.bolt.delay}s`, background: dark ? "rgb(255 248 225 / 0.1)" : "rgb(255 255 255 / 0.3)" }} /> : null,
+        c.bolt ? <div key={`l${i}`} className="wx-anim wx-flash absolute inset-0" style={{ animationDuration: `${c.bolt.every}s`, animationDelay: `${c.bolt.delay}s`, background: `radial-gradient(closest-side, ${dark ? "rgb(255 248 225 / 0.16)" : "rgb(255 255 255 / 0.45)"}, transparent)` }} /> : null,
       )}
       {drops.map((d) => {
         const dot = d.kind === "snow" || d.kind === "grains" || d.kind === "hail" || d.kind === "ice";

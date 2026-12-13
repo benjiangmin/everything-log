@@ -323,11 +323,11 @@ export function HomeGreeting({
   return (
     <section
       aria-label="Greeting"
-      className="flex h-full flex-col justify-center rounded-[28px] border-[1.5px] px-6 py-5"
-      style={{ borderColor: "var(--home-line, var(--ink))", color: "var(--home-ink, var(--ink))" }}
+      // (On the panels' own background, so its words are always the page's ink.)
+      className="flex h-full flex-col justify-center rounded-[28px] border-[1.5px] border-ink bg-paper px-6 py-5 text-ink"
     >
       <div>
-      <p className="text-sm font-semibold" style={{ color: "var(--home-muted, var(--muted))" }}>
+      <p className="text-sm font-semibold text-muted">
         {dateLabel}
       </p>
       <h1 className="mt-1 font-display text-3xl font-semibold leading-[1.05] tracking-tight xl:text-4xl">
