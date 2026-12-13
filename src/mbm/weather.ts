@@ -1,4 +1,4 @@
-// The weather right now where you are, for home's sky (HomeWeather) and greeting. From Open-Meteo
+// The weather right now where you are, for home's sky (HomeWeather). From Open-Meteo
 // (free, no key; its terms ask for a credit, shown under the sky). null: couldn't get it just now.
 
 export type Precip = { type: "drizzle" | "rain" | "sleet" | "snow" | "grains" | "hail"; amount: 1 | 2 | 3 };
@@ -10,23 +10,8 @@ export type Sky = {
   fog: boolean;
   windy: boolean; // (sustained 18 mph or more, or gusts of 28: clouds hurry, gusts streak by, rain slants)
 };
-export type Icon = "sun" | "moon" | "sun-cloud" | "moon-cloud" | "cloud" | "fog" | "drizzle" | "rain" | "sleet" | "snow" | "hail" | "storm";
-export type Weather = { temp: number; label: string; sky: Sky; icon: Icon };
+export type Weather = { temp: number; label: string; sky: Sky };
 
-// Its little picture (HomeGreeting): by kind, the sun or moon for clear skies by day or night.
-function iconFor(code: number, day: boolean): Icon {
-  if (code <= 1) return day ? "sun" : "moon";
-  if (code === 2) return day ? "sun-cloud" : "moon-cloud";
-  if (code === 3) return "cloud";
-  if (code === 45 || code === 48) return "fog";
-  if (code >= 51 && code <= 55) return "drizzle";
-  if (code === 56 || code === 57 || code === 66 || code === 67) return "sleet";
-  if ((code >= 61 && code <= 65) || (code >= 80 && code <= 82)) return "rain";
-  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "snow";
-  if (code === 96 || code === 99) return "hail";
-  if (code === 95) return "storm";
-  return "cloud";
-}
 
 const sky = (clouds: number, grey: number, precip: Precip[] = [], more: Partial<Sky> = {}): Sky => ({ clouds, grey, precip, thunder: false, fog: false, windy: false, ...more });
 
@@ -62,6 +47,10 @@ const CODES: Record<number, [string, Sky]> = {
   99: ["Thunderstorm with heavy hail", sky(6, 0.8, [{ type: "rain", amount: 2 }, { type: "hail", amount: 2 }], { thunder: true })],
 };
 
+// Every kind, for trying them out (HomeWeather's trial panel), and one kind's sky.
+export const CONDITIONS = Object.entries(CODES).map(([code, [label]]) => [Number(code), label] as const);
+export const skyFor = (code: number, windy = false): Sky => ({ ...(CODES[code]?.[1] ?? sky(0, 0)), windy });
+
 export async function weatherAt(lat: number, lng: number): Promise<Weather | null> {
   try {
     // (Rounded: a few hundred metres is plenty for the weather, and says less about where you are.)
@@ -75,7 +64,7 @@ export async function weatherAt(lat: number, lng: number): Promise<Weather | nul
     const [label, s] = CODES[code] ?? [null, sky(0, 0)];
     if (!label) return null;
     const windy = (body.current?.wind_speed_10m ?? 0) >= 18 || (body.current?.wind_gusts_10m ?? 0) >= 28;
-    return { temp: Math.round(temp), label: windy ? `${label}, windy` : label, sky: { ...s, windy }, icon: iconFor(code, body.current?.is_day !== 0) };
+    return { temp: Math.round(temp), label: windy ? `${label}, windy` : label, sky: { ...s, windy } };
   } catch {
     return null;
   }

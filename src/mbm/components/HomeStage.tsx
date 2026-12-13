@@ -5,8 +5,8 @@ import { clock } from "@/mbm/time";
 import { sunTimes } from "@/mbm/sun";
 import { useNow } from "./useNow";
 import { rememberWhere } from "@/components/ui/theme";
-import type { Icon, Weather } from "@/mbm/weather";
-import HomeWeather from "./HomeWeather";
+import type { Weather } from "@/mbm/weather";
+import HomeWeather, { WeatherTrial, trialSky, type Fly, type Trial } from "./HomeWeather";
 
 // Home, laid out like the Day page: a framed scene filling the window (there, the map; here, the
 // sky outside right now), with panels floating on it. The sky's colour for the hour (dawn, day,
@@ -38,9 +38,11 @@ export default function HomeStage({
   greeting,
   notifications,
   weather = null,
+  tryWeather = false,
   children,
 }: {
   weather?: Weather | null; // (the weather now, drawn into the open sky: HomeWeather)
+  tryWeather?: boolean; // (for now: the owner's panel to try every kind of weather)
   tz: string;
   lat: number;
   lng: number;
@@ -120,12 +122,15 @@ export default function HomeStage({
 
   // The open sky for the weather (computer screens): under the greeting and notes, as wide as the
   // greeting, down to a little above the arc. Measured, since the notes come and go.
+  const [trial, setTrial] = useState<Trial>(null);
+  const [fly, setFly] = useState<Fly | null>(null);
+  const sky = trial ? trialSky(trial) : (weather?.sky ?? (tryWeather ? trialSky({ code: 0, windy: false, night: false }) : null));
   const stage = useRef<HTMLDivElement>(null);
   const stack = useRef<HTMLDivElement>(null);
   const arcSvg = useRef<SVGSVGElement>(null);
   const [room, setRoom] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   useLayoutEffect(() => {
-    if (!weather) return;
+    if (!sky) return;
     const measure = () => {
       if (!stage.current || !stack.current || !arcSvg.current || !greet.current) return setRoom(null);
       if (!window.matchMedia("(min-width: 1024px)").matches) return setRoom(null);
@@ -139,7 +144,7 @@ export default function HomeStage({
     const ro = new ResizeObserver(measure);
     for (const el of [stage.current, stack.current]) if (el) ro.observe(el);
     return () => ro.disconnect();
-  }, [weather]);
+  }, [!sky]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>
@@ -155,11 +160,12 @@ export default function HomeStage({
         />
       </div>
       {p.stars > 0 && <Stars opacity={p.stars} />}
-      {weather && room && (
+      {sky && room && (
         <div className="pointer-events-none absolute hidden lg:block" style={{ left: room.left, top: room.top, width: room.width, height: room.height }}>
-          <HomeWeather sky={weather.sky} dark={dark} night={phase === "night"} width={room.width} height={room.height} />
+          <HomeWeather sky={sky} dark={trial ? trial.night || dark : dark} night={trial ? trial.night : phase === "night"} width={room.width} height={room.height} fly={fly} />
         </div>
       )}
+      {tryWeather && <WeatherTrial trial={trial} onTrial={setTrial} onFly={(kind) => setFly((f) => ({ kind, n: (f?.n ?? 0) + 1 }))} />}
 
       <svg ref={arcSvg} aria-hidden="true" viewBox={`0 0 ${W} ${base + 8}`} className="pointer-events-none absolute -bottom-1 right-3 w-[min(37%,560px)] overflow-visible sm:right-6">
         {/* (The moon's bite, cut out, so it's the sky behind that shows, whatever its colour.) */}
@@ -301,7 +307,6 @@ export function HomeGreeting({
   tz,
   renderedAt,
   dateLabel,
-  weather = null,
 }: {
   name: string | null;
   tz: string;
@@ -309,7 +314,6 @@ export function HomeGreeting({
   lng?: number;
   renderedAt: number;
   dateLabel: string;
-  weather?: Weather | null; // (beside the date: "38° · Light rain")
 }) {
   const now = useNow(renderedAt);
   const hour = Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: tz }).format(now));
@@ -320,8 +324,7 @@ export function HomeGreeting({
       className="flex h-full flex-col justify-center rounded-[28px] border-[1.5px] px-6 py-5"
       style={{ borderColor: "var(--home-line, var(--ink))", color: "var(--home-ink, var(--ink))" }}
     >
-      {/* The date and hello stay centred in the box; the weather hangs just under them. */}
-      <div className="relative">
+      <div>
       <p className="text-sm font-semibold" style={{ color: "var(--home-muted, var(--muted))" }}>
         {dateLabel}
       </p>
@@ -329,16 +332,6 @@ export function HomeGreeting({
         {greeting}
         {name ? `, ${name}` : ""}
       </h1>
-      {/* The weather now: its picture, the temperature, and what it's doing. */}
-      {weather && (
-        <p className="mt-3 flex items-center gap-2 lg:absolute lg:left-0 lg:top-full">
-          <WeatherIcon icon={weather.icon} />
-          <span className="font-display text-xl font-semibold tabular-nums">{weather.temp}°</span>
-          <span className="text-base" style={{ color: "var(--home-muted, var(--muted))" }}>
-            {weather.label}
-          </span>
-        </p>
-      )}
       </div>
     </section>
   );
@@ -369,106 +362,3 @@ function rgb(hex: string) {
   return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16) || 0);
 }
 const luminance = ([r, g, b]: number[]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-
-// The weather's little picture: a sun, moon, clouds, and what's falling (colour for the sun, moon
-// and bolt; the rest in the greeting's own ink, so it reads on any sky).
-function WeatherIcon({ icon }: { icon: Icon }) {
-  const sun = <circle cx="9" cy="9" r="4.2" fill="#f2b950" />;
-  const rays = (
-    <g stroke="#f2b950" strokeWidth="1.6" strokeLinecap="round">
-      {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
-        <line key={a} x1={9 + Math.cos((a * Math.PI) / 180) * 6.2} y1={9 + Math.sin((a * Math.PI) / 180) * 6.2} x2={9 + Math.cos((a * Math.PI) / 180) * 7.8} y2={9 + Math.sin((a * Math.PI) / 180) * 7.8} />
-      ))}
-    </g>
-  );
-  const moon = <path d="M12.5 3.2a6.2 6.2 0 1 0 4.3 9.8 5 5 0 0 1-4.3-9.8z" fill="#e9c46a" />;
-  const cloud = <path d="M8.5 21h11a4 4 0 0 0 .4-8 6 6 0 0 0-11.4-1.4A4.6 4.6 0 0 0 8.5 21z" fill="currentColor" />;
-  const drops = (n: number, len: number) => (
-    <g stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
-      {Array.from({ length: n }, (_, i) => (
-        <line key={i} x1={10 + i * 4} y1={23.5} x2={9 + i * 4} y2={23.5 + len} />
-      ))}
-    </g>
-  );
-  const dots = (n: number, r: number) => (
-    <g fill="currentColor">
-      {Array.from({ length: n }, (_, i) => (
-        <circle key={i} cx={10 + i * 4} cy={25.5 + (i % 2) * 1.6} r={r} />
-      ))}
-    </g>
-  );
-  const parts: Record<Icon, ReactNode> = {
-    sun: (
-      <g transform="translate(5 5)">
-        {sun}
-        {rays}
-      </g>
-    ),
-    moon: <g transform="translate(5 5)">{moon}</g>,
-    "sun-cloud": (
-      <>
-        <g transform="translate(0 -1)">
-          {sun}
-          {rays}
-        </g>
-        <g transform="translate(3 2)">{cloud}</g>
-      </>
-    ),
-    "moon-cloud": (
-      <>
-        <g transform="translate(0 -1)">{moon}</g>
-        <g transform="translate(3 2)">{cloud}</g>
-      </>
-    ),
-    cloud: <g transform="translate(1 -3)">{cloud}</g>,
-    fog: (
-      <g stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-        <line x1="5" y1="11" x2="23" y2="11" />
-        <line x1="8" y1="16" x2="26" y2="16" />
-        <line x1="5" y1="21" x2="21" y2="21" />
-      </g>
-    ),
-    drizzle: (
-      <g transform="translate(1 -6)">
-        {cloud}
-        {drops(3, 2)}
-      </g>
-    ),
-    rain: (
-      <g transform="translate(1 -6)">
-        {cloud}
-        {drops(3, 4)}
-      </g>
-    ),
-    sleet: (
-      <g transform="translate(1 -6)">
-        {cloud}
-        {drops(2, 3.5)}
-        <circle cx="18" cy="26" r="1.3" fill="currentColor" />
-      </g>
-    ),
-    snow: (
-      <g transform="translate(1 -6)">
-        {cloud}
-        {dots(3, 1.4)}
-      </g>
-    ),
-    hail: (
-      <g transform="translate(1 -6)">
-        {cloud}
-        {dots(3, 1.8)}
-      </g>
-    ),
-    storm: (
-      <g transform="translate(1 -6)">
-        {cloud}
-        <path d="M15.5 21.5 12.5 26.5h3l-2 4.5 5-6h-3l2-3.5z" fill="#f2b950" />
-      </g>
-    ),
-  };
-  return (
-    <svg viewBox="0 0 28 28" width="30" height="30" aria-hidden="true" className="shrink-0">
-      {parts[icon]}
-    </svg>
-  );
-}
