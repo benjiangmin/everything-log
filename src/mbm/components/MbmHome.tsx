@@ -289,7 +289,7 @@ function Idle({ onClick }: { onClick: () => void }) {
       type="button"
       onClick={onClick}
       data-home-top // (home's greeting lines up with it: HomeStage)
-      className="home-rise group flex min-h-[12.5rem] items-center gap-4 rounded-[28px] bg-accent p-5 text-left text-accent-ink shadow-xl shadow-accent/30 transition-[transform,filter,box-shadow] hover:-translate-y-0.5 hover:shadow-2xl hover:shadow-accent/40 hover:brightness-110 active:scale-[0.99] sm:p-6 lg:h-[12.5rem]"
+      className="home-rise group flex min-h-[12.5rem] items-center gap-4 rounded-[28px] bg-accent p-5 text-left text-accent-ink shadow-xl shadow-accent/30 transition-[transform,filter] hover:-translate-y-0.5 hover:brightness-110 active:scale-[0.99] sm:p-6 lg:h-[12.5rem]"
     >
       <span className="relative grid size-16 shrink-0 place-items-center">
         <span aria-hidden="true" className="home-breathe absolute inset-0 rounded-full bg-accent-ink/15" />
