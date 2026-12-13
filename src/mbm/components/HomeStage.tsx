@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useId, type ReactNode } from "react";
 import { sunTimes } from "@/mbm/sun";
 import { useNow } from "./useNow";
 import { rememberWhere } from "@/components/ui/theme";
 
 // Home, laid out like the Day page: a framed scene filling the window (there, the map; here, the
 // sky outside right now), with panels floating on it. The sky's colour for the hour (dawn, day,
-// dusk, night) spreads out from the bottom right corner, where today's sun arc sits: sunrise on
+// dusk, night), softened, spreads out from the middle of today's sun arc, at the bottom right: sunrise on
 // the left, sunset on the right, the sun (or the moon, after dark) at this minute. A soft glow
 // runs along the arc from sunrise to where the sun is now, over and over. Faint stars after dark.
 // On the left, a column of panels (40% wide; the full width on a phone).
@@ -36,6 +36,7 @@ export default function HomeStage({ tz, lat, lng, renderedAt, children }: { tz: 
           : "day";
   const p = PHASES[phase];
   void tz;
+  const moonCut = useId();
 
   // The arc (as on the old greeting card, larger). f: how far along the day's light we are.
   const W = 320;
@@ -52,16 +53,27 @@ export default function HomeStage({ tz, lat, lng, renderedAt, children }: { tz: 
   const run = covered > 0.01 ? `M ${W / 2 - R} ${base} A ${R} ${R} 0 0 1 ${cx.toFixed(1)} ${cy.toFixed(1)}` : null;
 
   return (
-    <div
-      className="relative flex min-h-[calc(100dvh-6rem)] flex-1 overflow-hidden rounded-card border-[1.5px] border-ink"
-      style={{
-        // (The hour's colour, strongest in the bottom right corner, fading out across the page.)
-        background: `radial-gradient(120% 110% at 100% 100%, ${p.to} 0%, ${p.from} 30%, color-mix(in srgb, ${p.from} 35%, var(--paper)) 55%, var(--paper) 85%)`,
-      }}
-    >
+    <div className="relative flex min-h-[calc(100dvh-6rem)] flex-1 overflow-hidden rounded-card border-[1.5px] border-ink bg-paper">
+      {/* Where the arc sits; the colour spreads from the middle of its foot (its centre). */}
+      <div aria-hidden="true" className="pointer-events-none absolute -bottom-1 right-4 aspect-[320/162] w-[min(60%,760px)] sm:right-10">
+        <div
+          className="absolute bottom-[5%] left-1/2 aspect-square w-[340%] -translate-x-1/2 translate-y-1/2 rounded-full"
+          style={{
+            // (Toned down: the hour's colours mixed well into the page's.)
+            background: `radial-gradient(closest-side, color-mix(in srgb, ${p.to} 62%, var(--paper)) 0%, color-mix(in srgb, ${p.from} 45%, var(--paper)) 32%, color-mix(in srgb, ${p.from} 18%, var(--paper)) 60%, transparent 100%)`,
+          }}
+        />
+      </div>
       {p.stars > 0 && <Stars opacity={p.stars} />}
 
       <svg aria-hidden="true" viewBox={`0 0 ${W} ${base + 8}`} className="pointer-events-none absolute -bottom-1 right-4 w-[min(60%,760px)] sm:right-10">
+        {/* (The moon's bite, cut out, so it's the sky behind that shows, whatever its colour.) */}
+        <defs>
+          <mask id={moonCut}>
+            <rect x="-20" y="-20" width="40" height="40" fill="#fff" />
+            <circle cx="5" cy="-4" r="11" fill="#000" />
+          </mask>
+        </defs>
         <path d={`M ${W / 2 - R} ${base} A ${R} ${R} 0 0 1 ${W / 2 + R} ${base}`} fill="none" stroke={p.arc} strokeWidth="1.6" strokeDasharray="2 7" strokeLinecap="round" />
         {/* The glow running sunrise → now. */}
         {run && (
@@ -85,8 +97,7 @@ export default function HomeStage({ tz, lat, lng, renderedAt, children }: { tz: 
         ) : (
           // The moon, resting low on the horizon line's far side.
           <g transform={`translate(${now < (sun?.rise ?? 0) ? W / 2 - R + 30 : W / 2 + R - 30} ${base - 40})`}>
-            <circle r="12" fill="#f6eee3" />
-            <circle cx="5" cy="-4" r="11" fill={p.to} />
+            <circle r="12" fill="#f6eee3" mask={`url(#${moonCut})`} />
           </g>
         )}
       </svg>
