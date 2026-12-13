@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect } from "react";
+import { isMbmHost } from "@/mbm/paths";
 
 // Every button shows that it's working: the one you pressed turns into a spinner (in its own
-// color) while what it set off is still talking to the server, through to the page catching up.
+// color; in Minute by Minute it fades and pulses instead, a light sweeping across it) while what
+// it set off is still talking to the server, through to the page catching up.
 // Done once, here, for the whole site, instead of in each of its few hundred buttons: it watches
 // the requests that change things (the website's actions, saves to the database, the page
 // refreshing after), and the button you last pressed.
@@ -27,14 +29,21 @@ export default function BusyButtons() {
       if (!pressed || !pressed.isConnected) return;
       if (!busySince) {
         busySince = Date.now();
-        pressed.style.setProperty("--busy-color", getComputedStyle(pressed).color);
-        pressed.classList.add("is-busy");
+        const mbm = isMbmHost(location.host) || location.pathname === "/mbm" || location.pathname.startsWith("/mbm/");
+        if (mbm) {
+          // (Positioned ones keep their place; others get a place for the pulse to sit in.)
+          if (getComputedStyle(pressed).position === "static") pressed.classList.add("is-busy-static");
+          pressed.classList.add("is-busy-pulse");
+        } else {
+          pressed.style.setProperty("--busy-color", getComputedStyle(pressed).color);
+          pressed.classList.add("is-busy");
+        }
         pressed.setAttribute("aria-busy", "true");
       }
     };
     const stop = () => {
       if (pressed) {
-        pressed.classList.remove("is-busy");
+        pressed.classList.remove("is-busy", "is-busy-pulse", "is-busy-static");
         pressed.removeAttribute("aria-busy");
       }
       busySince = 0;

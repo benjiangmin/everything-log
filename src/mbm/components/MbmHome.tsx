@@ -58,7 +58,8 @@ export default function MbmHome({ day, renderedAt, pins, here = null }: { day: D
   return (
     <section aria-label="Right now" className="flex flex-col gap-6">
       <div className="flex flex-col gap-3">
-        <div className="relative">
+        {/* (A column, so the card fills the width as before: a button on its own only fits its words.) */}
+        <div className="relative flex flex-col">
           {first ? (
             <Hero block={first} activity={first.activity_id ? byId.get(first.activity_id) : undefined} tz={day.tz} renderedAt={renderedAt} busy={stopping} onStop={() => stop(first)} here={here} />
           ) : (

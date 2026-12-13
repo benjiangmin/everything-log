@@ -603,6 +603,36 @@ html[data-app="mbm"] [data-side-nav] { display: none !important; }
   }
 }
 
+/* The same in Minute by Minute: it fades a little and a soft light sweeps across it, left to
+   right, till it's done (the pulse of .mbm-shimmer). Its words stay, and it keeps its size and
+   place. (.is-busy-static: one that wasn't positioned, so the light has something to sit in.) */
+.is-busy-pulse {
+  pointer-events: none;
+}
+.is-busy-static {
+  position: relative;
+}
+.is-busy-pulse > * {
+  opacity: 0.6;
+}
+.is-busy-pulse::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background-color: rgb(250 246 240 / 0.3);
+  background-image: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.55) 50%, transparent 70%);
+  background-size: 200% 100%;
+  background-repeat: no-repeat;
+  animation: mbm-shimmer 1.5s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .is-busy-pulse::after {
+    animation: none;
+  }
+}
+
 /* Where you are on the map (your picture's point): a slow, occasional ping. */
 @keyframes mbm-me-ping {
   0% { transform: scale(1); opacity: 0.45; }

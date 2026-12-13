@@ -173,7 +173,7 @@ function Tile({ item: i, slim, onPick }: { item: Item; slim: boolean; onPick?: (
   );
 }
 
-// While the page you picked is on its way: a spinner where its picture was, in the same color.
+// While the page you picked is on its way: its picture, faded, with the pulse over it.
 function Busy({ glyph, slim }: { glyph: React.ReactNode; slim: boolean }) {
   const { pending } = useLinkStatus();
   if (!pending) return <>{glyph}</>;

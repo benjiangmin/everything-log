@@ -313,7 +313,7 @@ export default function DayBar({
   // Saved changes, shown until the page's data catches up (was: the entry's times before).
   const [moves, setMoves] = useState<Record<string, { start: number; end: number; was: string }>>({});
   const [edgeError, setEdgeError] = useState<string | null>(null);
-  // A ↓ you clicked: its spinner stays (whatever you point at) until the day comes back joined.
+  // A ↓ you clicked: its pulse stays (whatever you point at) until the day comes back joined.
   // (ids: the entries it joins, which glide into place when the day comes back.)
   // (A ↓ or a ↑ you clicked. from: what it was inside then; it's done once that changes.
   // ids: what moves, which glides into place when the day comes back.)
@@ -938,7 +938,7 @@ export default function DayBar({
                           setEdgeError(problem);
                         }
                       });
-                      // (If the day never comes back changed, don't spin forever.)
+                      // (If the day never comes back changed, don't pulse forever.)
                       window.setTimeout(() => setTucking((t) => (t?.id === p.block.id ? null : t)), 10_000);
                     }}
                     aria-label={`Put ${name} a row down, under ${nameOf(outer)?.name ?? "the one around it"}`}
