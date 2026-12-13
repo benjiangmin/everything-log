@@ -53,7 +53,12 @@ async function MbmDay({ day: asked, show, showAt }: { day?: string; show: "unmar
       if (synced?.count) await client.rpc("start_for_you").then(() => null, () => null);
     });
   }
-  const [day, plans] = await Promise.all([getDay(dayKey, { points: false }).catch((e: Error) => e), isToday ? upcoming(new Date(), dayKey, tz) : Promise.resolve([])]);
+  const [day, plans, prof] = await Promise.all([
+    getDay(dayKey, { points: false }).catch((e: Error) => e),
+    isToday ? upcoming(new Date(), dayKey, tz) : Promise.resolve([]),
+    // (Your picture, for where you are now on today's map.)
+    isToday ? mbm().then((c) => c.from("profiles").select("name, avatar").eq("user_id", user!.id).maybeSingle()).then((r) => (r.error ? null : (r.data as { name: string | null; avatar: string | null } | null)), () => null) : Promise.resolve(null),
+  ]);
   if (day instanceof Error) return <p className="rounded-card bg-surface px-5 py-4 text-sm text-danger">{day.message}</p>;
 
   const arrow = "grid size-9 place-items-center rounded-control transition-colors hover:bg-surface";
@@ -68,6 +73,7 @@ async function MbmDay({ day: asked, show, showAt }: { day?: string; show: "unmar
         renderedAt={day.loadedAt}
         show={show}
         showAt={showAt}
+        me={prof ? { name: prof.name ?? null, avatar: prof.avatar ?? null } : null}
         title={isToday ? "Today" : dayTitle(dayKey)}
         subtitle={isToday ? dayTitle(dayKey) : undefined}
         nav={

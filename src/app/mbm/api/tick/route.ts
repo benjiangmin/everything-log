@@ -1,7 +1,8 @@
 import { phoneClient } from "@/mbm/phoneAuth";
 import { syncCalendar } from "@/mbm/google";
 import { endAiOverruns } from "@/mbm/smart";
-import { buildingAt } from "@/mbm/buildings";
+import { buildingAt, type Outline } from "@/mbm/buildings";
+import { stopName } from "@/mbm/stopNames";
 import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -21,7 +22,12 @@ export async function POST(req: Request) {
   await endAiOverruns(client).catch(() => null); // (an AI-started entry left running far too long)
   const started = await client.rpc("start_for_you");
   // (After answering: the phone waits 20 seconds at most, and a few lookups can take that long.)
-  after(() => stopBuildings(client).catch(() => 0));
+  // (Buildings first: one can make a stop one of your places, which then needs no name.)
+  after(async () => {
+    const t0 = Date.now();
+    await stopBuildings(client).catch(() => 0);
+    await stopNames(client, t0).catch(() => 0);
+  });
   return Response.json({ calendar: calendar.ok, started: !started.error });
 }
 
@@ -45,11 +51,61 @@ async function stopBuildings(client: SupabaseClient): Promise<number> {
   let saved = 0;
   for (const [i, v] of long.entries()) {
     if (i) await new Promise((r) => setTimeout(r, 1200)); // (gently: OpenStreetMap's servers are shared)
-    const outline = await buildingAt(v.lat, v.lng, undefined, 25, true).catch(() => undefined);
+    // Where you were: the middle of the stop's still dots when there are a few (indoors, the phone's
+    // own spot for a stop often lands a few metres outside the building you're in), else the
+    // phone's spot.
+    const mid = await stillMiddle(client, v.arrived_at, v.departed_at);
+    let outline = await buildingAt(mid?.lat ?? v.lat, mid?.lng ?? v.lng, undefined, 25, true).catch(() => undefined);
+    if (outline === null && mid) outline = await buildingAt(v.lat, v.lng, undefined, 25, true).catch(() => undefined);
+    // Neither inside one, but a stay of 15 minutes or more right by a building (within 12 m):
+    // you were in it. (Shorter, by a building, is often waiting outside it: not this.)
+    const stay = (v.departed_at ? +new Date(v.departed_at) : Date.now()) - +new Date(v.arrived_at);
+    if (outline === null && stay >= 15 * 60_000) outline = await buildingAt(mid?.lat ?? v.lat, mid?.lng ?? v.lng, undefined, 12, false).catch(() => undefined);
     if (outline === undefined) continue; // (couldn't reach it: next time)
     const clean = outline && outline.length >= 3 && outline.length <= 2000 ? outline.map(([a, b]) => [Math.round(a * 1e7) / 1e7, Math.round(b * 1e7) / 1e7]) : null;
     const { error } = await client.rpc("set_stop_outline", { p_visit_id: v.id, p_outline: clean });
     if (!error && clean) saved++;
   }
   return saved;
+}
+
+// The middle (median) of a stop's still, decent dots, if there are at least 3.
+async function stillMiddle(client: SupabaseClient, from: string, to: string | null): Promise<{ lat: number; lng: number } | null> {
+  let q = client.from("points").select("lat, lng, speed_mps, accuracy_m").eq("source", "locokit").gte("at", from).limit(2000);
+  if (to) q = q.lte("at", to);
+  const { data } = await q;
+  const still = ((data ?? []) as { lat: number; lng: number; speed_mps: number | null; accuracy_m: number | null }[]).filter(
+    (p) => (p.speed_mps ?? 0) <= 0.8 && (p.accuracy_m ?? 0) <= 65,
+  );
+  if (still.length < 3) return null;
+  const mid = (xs: number[]) => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+  return { lat: mid(still.map((p) => p.lat)), lng: mid(still.map((p) => p.lng)) };
+}
+
+// Names for stops that have none: not one of your places, and the phone didn't name them (see
+// stopName: a place in the building, the building, the address, then the coordinates). A few at a
+// time, the newest first, within the time left. (How many were named.)
+async function stopNames(client: SupabaseClient, t0: number): Promise<number> {
+  const since = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  const { data } = await client
+    .from("visits")
+    .select("id, lat, lng, outline, arrived_at, departed_at")
+    .is("place_id", null)
+    .is("auto_name", null)
+    .gt("arrived_at", since)
+    .order("arrived_at", { ascending: false })
+    .limit(3);
+  let named = 0;
+  for (const [i, v] of ((data ?? []) as { id: string; lat: number; lng: number; outline: unknown; arrived_at: string; departed_at: string | null }[]).entries()) {
+    if (Date.now() - t0 > 40_000) break; // (the time after answering runs out at 60 s)
+    if (i) await new Promise((r) => setTimeout(r, 1200)); // (Nominatim: one a second at most)
+    const outline = Array.isArray(v.outline) && v.outline.length >= 3 ? (v.outline as Outline) : null;
+    const mid = outline ? null : await stillMiddle(client, v.arrived_at, v.departed_at);
+    const name = await stopName(mid?.lat ?? v.lat, mid?.lng ?? v.lng, outline).catch(() => undefined);
+    if (!name) continue; // (couldn't reach OpenStreetMap: next time)
+    // (Only if it's still unnamed: the phone may have named it meanwhile.)
+    const { error } = await client.from("visits").update({ auto_name: name.slice(0, 120) }).eq("id", v.id).is("auto_name", null);
+    if (!error) named++;
+  }
+  return named;
 }

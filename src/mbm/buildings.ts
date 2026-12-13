@@ -6,7 +6,7 @@
 export type Outline = [number, number][]; // [lat, lng], …
 
 // Several public servers: the main one often turns away busy clouds like the website's host.
-const SERVERS = [
+export const SERVERS = [
   "https://overpass-api.de/api/interpreter",
   "https://overpass.private.coffee/api/interpreter",
   "https://maps.mail.ru/osm/tools/overpass/api/interpreter",

@@ -76,8 +76,14 @@ export default function MbmHome({ day, renderedAt, pins, here = null }: { day: D
                 title={running.length ? `Switch to ${a.name}` : `Start ${a.name}`}
                 className="flex h-full w-full min-w-0 flex-col items-center gap-2 rounded-[22px] bg-surface px-2.5 pb-2.5 pt-3.5 transition-[transform,background-color] hover:-translate-y-0.5 hover:bg-line/60 active:scale-[0.97]"
               >
-                {/* (Where its icon will go: for now, a square in the job's colour.) */}
-                <span aria-hidden="true" className="size-[50px] shrink-0 rounded-[15px]" style={{ background: a.color }} />
+                {/* (Where its icon will go: for now, its first letter on a square in the job's colour.) */}
+                <span
+                  aria-hidden="true"
+                  className="grid size-[50px] shrink-0 place-items-center rounded-[15px] font-display text-xl font-bold"
+                  style={{ background: a.color, color: isLight(a.color) ? "#2b1c14" : "#fff" }}
+                >
+                  {(a.name.trim()[0] ?? "?").toUpperCase()}
+                </span>
                 <span className="line-clamp-2 min-h-9 w-full break-words text-center font-display text-sm font-bold leading-tight text-ink">{a.name}</span>
               </button>
               <button

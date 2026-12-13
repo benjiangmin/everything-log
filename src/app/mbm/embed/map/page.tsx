@@ -37,5 +37,8 @@ async function Inner({ searchParams }: { searchParams: PageProps<"/mbm/embed/map
   const user = await mbmUser();
   const { data: prof } = await (await mbm()).from("profiles").select("map_look, map_route").eq("user_id", user!.id).maybeSingle();
   const { map_look: look, map_route: route } = (prof as { map_look?: unknown; map_route?: unknown } | null) ?? {};
-  return <PhoneMap day={day} top={top} bottom={bottom} look={isMapLook(look) ? look : null} route={isRouteColor(route) ? route : null} />;
+  // (Your picture, for where you are now: asked on its own, so the look above never waits on it.)
+  const pic = await (await mbm()).from("profiles").select("name, avatar").eq("user_id", user!.id).maybeSingle();
+  const me = pic.error ? null : ((pic.data as { name: string | null; avatar: string | null } | null) ?? null);
+  return <PhoneMap day={day} top={top} bottom={bottom} look={isMapLook(look) ? look : null} route={isRouteColor(route) ? route : null} me={me} />;
 }

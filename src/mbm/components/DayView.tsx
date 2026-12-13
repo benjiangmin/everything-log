@@ -35,7 +35,9 @@ export default function DayView({
   nav,
   show = null,
   showAt,
+  me = null,
 }: {
+  me?: { avatar: string | null; name: string | null } | null; // (your picture: where you are now, today)
   show?: "unmarked" | "commutes" | null; // (from a stats tile: zoom to these, light them up a moment)
   showAt?: string; // (which click that was)
   day: Day;
@@ -186,6 +188,7 @@ export default function DayView({
           dots={showDots}
           // Today: where you are now pulses, in the color of what you're doing.
           liveColor={today ? ((day.running[0]?.activity_id && byId.get(day.running[0].activity_id)?.color) || "#7f5539") : null}
+          me={me}
         />
         {/* The title, the day before / after and the bar, floating on the map. */}
         <div className="pointer-events-none absolute inset-x-3 top-3 z-20 sm:inset-x-5 sm:top-5">

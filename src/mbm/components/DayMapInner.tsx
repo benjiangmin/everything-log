@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { forgetDrawings, forgetDrawingsLike, lockDay, saveDrawn, unlockDay, lookupPlaceOutline, moveStop, myPlaces, pastDrawings, rememberedRoute, removeStop, markBusStop, markBusStopAt, unmarkBusStop, nameBusStop, reportRoute, saveDrawing, savedDrawings, trustedRoutes, saveBlock, setPlaceOutline, setStopOutline, setStopPlace, stopWasReally, trailCells, type PlaceLite, type PlacePick } from "@/app/mbm/actions";
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
+import Avatar from "./Avatar";
 
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { PATH_ENGINE } from "@/mbm/engine";
@@ -75,6 +76,7 @@ function DayMapAll({
   pin = null,
   showDots = false,
   liveColor = null,
+  me = null,
   blocks = [],
   activities = [],
   onPointer,
@@ -115,6 +117,7 @@ function DayMapAll({
   pin?: Pin | null;
   showDots?: boolean; // every recorded dot, to see what the phone actually got
   liveColor?: string | null; // today: show where you are now, pulsing, in this color
+  me?: { avatar: string | null; name: string | null } | null; // (whose picture marks where they are now)
 }) {
   const viewOnly = useContext(ViewOnly);
   const [open, setOpen] = useState<Visit | null>(null);
@@ -393,20 +396,20 @@ function DayMapAll({
       // on Theory's Lake St side, you're often well inside.)
       metres(open!.gps ?? open!, p) > 2 * p.accuracy_m;
     const left = open && points.length >= 2 && away(points[points.length - 1]) && away(points[points.length - 2]);
-    if (open && !left) return { at: { lat: open.lat, lng: open.lng }, when: null };
+    if (open && !left) return { at: { lat: open.lat, lng: open.lng }, when: null, stop: open.id };
     // No stop open (the phone hasn't sent the one you're in yet, or closed the last a bit early),
     // but your newest dot is inside the last stop's building: you're there, so it's that stop
     // (Home!), not a loose dot in the middle of it.
     const prev = visits.length ? visits[visits.length - 1] : null;
     if (!open && last && prev?.outline && nearOutline(prev.outline, last.lat, last.lng, 0)) {
-      return { at: { lat: prev.lat, lng: prev.lng }, when: null };
+      return { at: { lat: prev.lat, lng: prev.lng }, when: null, stop: prev.id };
     }
     // Or every dot since you "left" it the phone files as standing still, and each is within twice
     // its accuracy of it (or in its building): you never left; it's that stop.
     if (!open && last && prev?.departed_at) {
       const since = points.filter((p) => +new Date(p.at) > +new Date(prev.departed_at!));
       const there = (p: RoutePoint) => nearOutline(prev.outline, p.lat, p.lng, 0) || metres(prev.gps ?? prev, p) <= 2 * (p.accuracy_m ?? 20);
-      if (since.length && since.every((p) => p.motion === "still" && there(p))) return { at: { lat: prev.lat, lng: prev.lng }, when: null };
+      if (since.length && since.every((p) => p.motion === "still" && there(p))) return { at: { lat: prev.lat, lng: prev.lng }, when: null, stop: prev.id };
     }
     // Or you've just got back somewhere you were earlier today (Home!), before the phone has sent
     // the stop: your two newest dots both standing still there (in its building, or as close to
@@ -416,9 +419,9 @@ function DayMapAll({
       const back = [...visits].reverse().find((v) =>
         two.every((p) => p.motion === "still" && (nearOutline(v.outline, p.lat, p.lng, 0) || metres(v.gps ?? v, p) <= 2 * (p.accuracy_m ?? 20))),
       );
-      if (back) return { at: { lat: back.lat, lng: back.lng }, when: null };
+      if (back) return { at: { lat: back.lat, lng: back.lng }, when: null, stop: back.id };
     }
-    return last ? { at: { lat: last.lat, lng: last.lng }, when: last.at } : null;
+    return last ? { at: { lat: last.lat, lng: last.lng }, when: last.at, stop: null as string | null } : null;
   }, [liveColor, points, visits]);
   const nothingLit = !pointed && lit !== null && lit.stops.size === 0 && lit.trip.size === 0;
   const dimming = (lit !== null && !nothingLit) || !!pin?.at;
@@ -503,7 +506,9 @@ function DayMapAll({
           const ends: { at: Spot; label: string }[] = [];
           if (t.looseStart) ends.push({ at: t.looseStart, label: `Recording picks up here · ${clock(new Date(t.start), tz)}` });
           if (t.looseEnd) ends.push({ at: t.looseEnd, label: `Last recorded here · ${clock(new Date(t.end), tz)}` });
-          return ends.map(({ at, label }, i) => (
+          // (Not the ones by where you are now: your picture's there. They read as two stray dots.)
+          return ends
+            .filter(({ at }) => !(here && liveColor && metres(at, here.at) < 120)).map(({ at, label }, i) => (
             <HtmlMarker key={`${t.key}-${i}`} position={at} zIndex={0}>
               <span
                 title={label}
@@ -529,19 +534,13 @@ function DayMapAll({
           </HtmlMarker>
         )}
         {pin?.at && <ShowSpot at={pin.at} />}
-        {here && liveColor && (
-          <HtmlMarker position={here.at} zIndex={here.when ? 4 : 0} passive>
-            <span className="pointer-events-none relative grid size-4 place-items-center">
-              <span className="absolute inline-flex size-4 animate-ping rounded-full opacity-50" style={{ background: liveColor }} />
-              {here.when && <span className="relative size-3.5 rounded-full border-2 border-[#faf6f0] shadow" style={{ background: liveColor }} />}
-            </span>
-          </HtmlMarker>
-        )}
+        {here && liveColor && <MeHere at={here.at} color={liveColor} me={me} />}
         {visits.map((v) => {
           const name = v.place ?? v.auto_name;
           const on = lit?.stops.has(v.id) ?? false;
           const dim = dimming && !on;
           const hovered = !viewOnly && (pointed?.stops.includes(v.id) ?? false); // (its name hides under the bubble's "what you were doing")
+          const mine = !!(here && liveColor && here.stop === v.id); // (where you are now: your picture's on it, so its name goes under the dot)
           return (
             <HtmlMarker key={v.id} position={{ lat: v.lat, lng: v.lng }} zIndex={on ? 3 : 1}>
               <button
@@ -555,10 +554,10 @@ function DayMapAll({
                 onMouseEnter={(e) => gestures !== "none" && open?.id !== v.id && point({ trips: [], stops: samePlace(visits, v).map((x) => x.id), ...overStop(e.currentTarget) })}
                 onMouseLeave={() => point(null)}
                 aria-label={name ?? "Unnamed stop"}
-                className={`flex cursor-pointer flex-col items-center transition-[opacity,transform] duration-150 ${dim ? "opacity-35" : ""} ${on ? "scale-125" : ""}`}
+                className={`relative flex cursor-pointer flex-col items-center transition-[opacity,transform] duration-150 ${dim ? "opacity-35" : ""} ${on ? "scale-125" : ""}`}
                 style={{ transformOrigin: "bottom center" }}
               >
-                {name && (
+                {name && !mine && (
                   <span
                     className={`mb-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold shadow-sm ${
                       v.place ? "bg-[#3e281b] text-[#faf6f0]" : "bg-[#faf6f0] text-[#3e281b] ring-1 ring-[#3e281b]/30"
@@ -568,10 +567,19 @@ function DayMapAll({
                   </span>
                 )}
                 <span
-                  className={`block size-4 rounded-full border-2 border-[#3e281b] shadow ${v.place ? "bg-[#faf6f0]" : "bg-[#d4a373]"} ${
+                  className={`block size-4 rounded-full border-2 border-[#3e281b] shadow bg-[#faf6f0] ${
                     on ? "ring-4 ring-[#d4a373]/60" : ""
                   }`}
                 />
+                {name && mine && (
+                  <span
+                    className={`absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold shadow-sm ${
+                      v.place ? "bg-[#3e281b] text-[#faf6f0]" : "bg-[#faf6f0] text-[#3e281b] ring-1 ring-[#3e281b]/30"
+                    } ${hovered ? "invisible" : ""}`}
+                  >
+                    {name}
+                  </span>
+                )}
               </button>
             </HtmlMarker>
           );
@@ -2014,25 +2022,6 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
             </div>
           ) : (
             <>
-              {/* (Not linked: said plainly, with the box empty, so your phone's guess in it didn't read as
-                  the place it's linked to, Dec 6. The guess is offered as the search.) */}
-              {!linked && (
-                <p className="-mt-1 flex items-center gap-2 text-xs text-[#86705f]">
-                  {/* (Not linked yet: a +, which takes you to the search under it.) */}
-                  <button
-                    type="button"
-                    aria-label="Not linked yet: search for the real place"
-                    title="Not linked yet"
-                    onClick={(e) => (e.currentTarget.parentElement?.nextElementSibling?.querySelector("input") as HTMLInputElement | null)?.focus()}
-                    className="grid size-6 shrink-0 place-items-center rounded-full border border-dashed border-[#b8a48f] text-[#6b5444] hover:border-[#2b1c14] hover:text-[#2b1c14]"
-                  >
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
-                    </svg>
-                  </button>
-                  <span>Link it to the real place so routes end at its entrance.</span>
-                </p>
-              )}
               <PlaceSearch
                 places={places}
                 initial=""
@@ -2829,6 +2818,27 @@ function coveredIn(box: HTMLElement | null) {
 
 // A popup on the map: if any of it is under the bars or below the bottom of the window (when it
 // opens, or grows, e.g. search results), the map slides so it's all in view.
+// Where you are now, like Find My: your picture in a white bubble, its point on the spot, with a
+// dot there pulsing in the colour of what you're doing. (No picture: your initial.)
+function MeHere({ at, color, me }: { at: Spot; color: string; me: { avatar: string | null; name: string | null } | null }) {
+  return (
+    <HtmlMarker position={at} zIndex={7} passive>
+      <span className="pointer-events-none relative flex flex-col items-center" style={{ transform: "translateY(5px)" }}>
+        <span className="rounded-full bg-white p-[3px] shadow-[0_4px_14px_rgb(0_0_0/0.28)]">
+          <Avatar src={me?.avatar} name={me?.name} size={38} />
+        </span>
+        <svg width="16" height="9" viewBox="0 0 16 9" aria-hidden="true" className="-mt-px drop-shadow-[0_2px_2px_rgb(0_0_0/0.18)]">
+          <path d="M0 0h16L9.2 8.2a1.6 1.6 0 0 1-2.4 0z" fill="#fff" />
+        </svg>
+        <span className="relative mt-0.5 grid size-2.5 place-items-center">
+          <span className="absolute inline-flex size-5 animate-ping rounded-full opacity-50" style={{ background: color }} />
+          <span className="relative size-2.5 rounded-full border-[1.5px] border-white shadow" style={{ background: color }} />
+        </span>
+      </span>
+    </HtmlMarker>
+  );
+}
+
 function KeepInView({ children }: { children: ReactNode }) {
   const map = useMap();
   const ref = useRef<HTMLDivElement>(null);

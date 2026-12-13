@@ -18,6 +18,7 @@ export default function DayMap({
   focus = null,
   pin = null,
   liveColor = null,
+  me = null,
   onPointer,
   gestures = "cooperative",
   bare = false,
@@ -35,6 +36,7 @@ export default function DayMap({
   focus?: Focus | null;
   pin?: DayPlan | null;
   liveColor?: string | null;
+  me?: { avatar: string | null; name: string | null } | null; // (your picture: where you are now)
   onPointer?: (spans: { start: number; end: number }[] | null) => void;
   dots?: boolean; // (the day page's bubble has its own "Show dots": it says)
 }) {
@@ -143,6 +145,7 @@ export default function DayMap({
                 pin={pin}
                 showDots={showDots}
                 liveColor={liveColor}
+                me={me}
                 onPointer={onPointer}
                 gestures={gestures}
                 topCover={bare ? 150 : 0}

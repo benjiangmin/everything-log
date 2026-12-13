@@ -19,7 +19,7 @@ export default function FriendMap({
   onPointer,
   className = "h-[28rem]",
 }: {
-  profile: Pick<Profile, "stops" | "route" | "locked" | "drawn" | "day" | "today">;
+  profile: Pick<Profile, "stops" | "route" | "locked" | "drawn" | "day" | "today" | "avatar" | "name" | "now">;
   tz: string;
   blocks: Block[];
   activities: Activity[];
@@ -51,6 +51,9 @@ export default function FriendMap({
           drawn={friendDrawn(p)}
           gestures="greedy"
           viewOnly
+          // Today: where they are now, their picture on it (in the colour of what they're doing).
+          liveColor={p.today ? (p.now?.color ?? "#7f5539") : null}
+          me={{ avatar: p.avatar, name: p.name }}
         />
       </div>
     </div>
