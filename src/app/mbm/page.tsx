@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { getDay, mbmTz } from "@/mbm/data";
 import { mbm, mbmReady, mbmUser } from "@/mbm/supabase";
 import { dayKeyOf, dayTitle, isDayKey } from "@/mbm/time";
-import MbmHome from "@/mbm/components/MbmHome";
+import MbmHome, { HomeNudges } from "@/mbm/components/MbmHome";
 import { pinnedJobs } from "@/mbm/smart";
 import GoogleCard from "@/mbm/components/GoogleCard";
 import PhoneNote from "@/mbm/components/PhoneNote";
@@ -87,6 +87,19 @@ async function Home({ day: asked, google }: { day?: string; google?: string }) {
           renderedAt={+new Date(day.loadedAt)}
           dateLabel={dayTitle(today)}
         />
+      }
+      notifications={
+        <>
+          {/* The AI's "still going?", your phone, connecting Google Calendar (until it's done,
+              then: Your account; just connected: once more, so you see it worked), your birthday. */}
+          <HomeNudges day={day} />
+          <PhoneNote phone={await linkedPhone()} now={+new Date(day.loadedAt)} />
+          {await (async () => {
+            const status = await googleStatus(await mbm()).catch(() => null);
+            return !status?.connected || google === "connected" ? <GoogleCard status={status} note={google} /> : null;
+          })()}
+          <FutureNote client={await mbm()} />
+        </>
       }
     >
       {/* What's running (or Start something), and your pinned jobs. */}

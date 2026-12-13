@@ -22,8 +22,6 @@ export default function MbmHome({ day, renderedAt, pins }: { day: Day; renderedA
   const [first, ...more] = running;
   const [stopping, runStop] = useTransition();
   const [stopped, setStopped] = useState<{ name: string; ms: number; color: string } | null>(null);
-  // (AI suggestions: a word about something that's been going a while. Gone once answered.)
-  const [nudge, setNudge] = useState<Nudge[]>([]);
   const [pinned, setPinned] = useState<string[]>(pins);
   const [pinPicking, setPinPicking] = useState(false);
   const pin = (id: string, on: boolean) => {
@@ -31,16 +29,6 @@ export default function MbmHome({ day, renderedAt, pins }: { day: Day; renderedA
     setPinned(next);
     void setPinnedJobs(next);
   };
-
-  useEffect(() => {
-    let live = true;
-    nudges()
-      .then((n) => live && setNudge(n))
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, []);
 
   // The "logged" note goes by itself after a while.
   useEffect(() => {
@@ -70,37 +58,6 @@ export default function MbmHome({ day, renderedAt, pins }: { day: Day; renderedA
         ) : (
           <Idle onClick={() => start()} />
         )}
-        {nudge
-          .filter((n) => running.some((b) => b.id === n.block_id))
-          .map((n) => (
-            <div key={n.block_id} role="status" className="home-pop flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[18px] bg-surface px-4 py-3 ring-1 ring-line">
-              <p className="min-w-0 flex-1 text-sm text-ink">{n.message}</p>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNudge((x) => x.filter((y) => y.block_id !== n.block_id));
-                    void keepGoingOn(n.block_id);
-                  }}
-                  className="rounded-full px-3 py-1.5 text-sm font-semibold text-muted transition-colors hover:bg-line/60 hover:text-ink"
-                >
-                  Keep going
-                </button>
-                <button
-                  type="button"
-                  disabled={stopping}
-                  onClick={() => {
-                    const b = running.find((x) => x.id === n.block_id);
-                    setNudge((x) => x.filter((y) => y.block_id !== n.block_id));
-                    if (b) stop(b);
-                  }}
-                  className="rounded-full bg-accent px-3.5 py-1.5 text-sm font-semibold text-accent-ink transition-opacity hover:opacity-90"
-                >
-                  Stop {n.name}
-                </button>
-              </div>
-            </div>
-          ))}
         {/* More than one thing going on: the others, smaller, each with its own Stop. */}
         {more.map((b) => {
           const a = b.activity_id ? byId.get(b.activity_id) : undefined;
@@ -127,8 +84,7 @@ export default function MbmHome({ day, renderedAt, pins }: { day: Day; renderedA
       </div>
 
       <div>
-        <Heading>Pinned</Heading>
-        <ul className="grid grid-cols-3 gap-3 sm:grid-cols-6">
+        <ul aria-label="Pinned" className="grid grid-cols-3 gap-3 sm:grid-cols-6">
           {pinnedJobs.map((a, i) => (
             <li key={a.id} className="home-pop group relative" style={{ animationDelay: `${i * 40}ms` }}>
               <button
@@ -206,10 +162,6 @@ export default function MbmHome({ day, renderedAt, pins }: { day: Day; renderedA
       )}
     </section>
   );
-}
-
-function Heading({ children }: { children: React.ReactNode }) {
-  return <h2 className="mb-2.5 px-1 font-display text-base font-semibold text-ink">{children}</h2>;
 }
 
 // What's running: its color, its first letter, a ticking stopwatch and a big round Stop.
@@ -389,4 +341,54 @@ function PinPicker({ jobs, onPick, onClose }: { jobs: Activity[]; onPick: (id: s
       </ul>
     </div>
   );
+}
+
+// The AI's word about something that's been going a while ("still going?"), with Keep going and
+// Stop: one of home's notifications, under the greeting. Gone once answered.
+export function HomeNudges({ day }: { day: Day }) {
+  const router = useRouter();
+  const [nudge, setNudge] = useState<Nudge[]>([]);
+  const [stopping, runStop] = useTransition();
+  useEffect(() => {
+    let live = true;
+    nudges()
+      .then((n) => live && setNudge(n))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  return nudge
+    .filter((n) => day.running.some((b) => b.id === n.block_id))
+    .map((n) => (
+      <div key={n.block_id} role="status" className="home-pop flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[18px] px-4 py-3 ring-1 ring-line">
+        <p className="min-w-0 flex-1 text-sm text-ink">{n.message}</p>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setNudge((x) => x.filter((y) => y.block_id !== n.block_id));
+              void keepGoingOn(n.block_id);
+            }}
+            className="rounded-full px-3 py-1.5 text-sm font-semibold text-muted transition-colors hover:bg-line/60 hover:text-ink"
+          >
+            Keep going
+          </button>
+          <button
+            type="button"
+            disabled={stopping}
+            onClick={() => {
+              setNudge((x) => x.filter((y) => y.block_id !== n.block_id));
+              runStop(async () => {
+                const res = await undoable(day.dayKey, "Stop", () => stopEntry(n.block_id));
+                if (res.ok) router.refresh();
+              });
+            }}
+            className="rounded-full bg-accent px-3.5 py-1.5 text-sm font-semibold text-accent-ink transition-opacity hover:opacity-90"
+          >
+            Stop {n.name}
+          </button>
+        </div>
+      </div>
+    ));
 }

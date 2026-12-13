@@ -17,10 +17,10 @@ import { rememberWhere } from "@/components/ui/theme";
 type Phase = { center: string; mid: string; arc: string; ping: string; stars: number };
 const PHASES: Record<"night" | "dawn" | "day" | "dusk", Phase> = {
   // (The old greeting card's colours, softened: a warm brown at night, not near-black.)
-  night: { center: "#6a4a33", mid: "#a4876d", arc: "#f6eee366", ping: "#fff6e8", stars: 0.7 },
-  dawn: { center: "#e8b08b", mid: "#f2d3b8", arc: "#3e281b4d", ping: "#7a4a2a", stars: 0.12 },
-  day: { center: "#e2cca8", mid: "#eee0c8", arc: "#3e281b45", ping: "#7a5a3a", stars: 0 },
-  dusk: { center: "#ae8698", mid: "#ddb9a8", arc: "#2d1d144d", ping: "#fff1e6", stars: 0.3 },
+  night: { center: "#4e3321", mid: "#8a6648", arc: "#f6eee366", ping: "#fff6e8", stars: 0.7 },
+  dawn: { center: "#df9468", mid: "#ecbd98", arc: "#3e281b4d", ping: "#7a4a2a", stars: 0.12 },
+  day: { center: "#d8b98a", mid: "#e8d2ad", arc: "#3e281b45", ping: "#7a5a3a", stars: 0 },
+  dusk: { center: "#966a80", mid: "#cf9f8e", arc: "#2d1d144d", ping: "#fff1e6", stars: 0.3 },
 };
 
 const DASHES = 48; // (one per half hour)
@@ -31,6 +31,7 @@ export default function HomeStage({
   lng,
   renderedAt,
   greeting,
+  notifications,
   children,
 }: {
   tz: string;
@@ -38,6 +39,7 @@ export default function HomeStage({
   lng: number;
   renderedAt: number;
   greeting?: ReactNode;
+  notifications?: ReactNode;
   children: ReactNode;
 }) {
   const now = useNow(renderedAt);
@@ -112,7 +114,7 @@ export default function HomeStage({
         <div
           className="absolute bottom-[5%] left-1/2 aspect-square w-[420%] -translate-x-1/2 translate-y-1/2 rounded-full"
           style={{
-            background: `radial-gradient(closest-side, ${p.center} 0%, color-mix(in srgb, ${p.center} 55%, ${p.mid}) 18%, ${p.mid} 36%, color-mix(in srgb, ${p.mid} 40%, var(--paper)) 62%, transparent 100%)`,
+            background: `radial-gradient(closest-side, ${p.center} 0%, color-mix(in srgb, ${p.center} 55%, ${p.mid}) 18%, ${p.mid} 38%, color-mix(in srgb, ${p.mid} 55%, var(--paper)) 64%, transparent 100%)`,
           }}
         />
       </div>
@@ -160,26 +162,32 @@ export default function HomeStage({
         )}
       </svg>
 
-      {/* The greeting: to the right of the column, lined up with its first card. */}
-      {greeting && (
-        <div
-          className="relative z-10 px-3 pt-3 sm:px-4 sm:pt-4 lg:absolute lg:left-[60%] lg:right-0 lg:px-0 lg:pl-1 lg:pr-4 lg:pt-0"
-          style={beside ? { top: beside.top, height: beside.height } : undefined}
-        >
-          {greeting}
-        </div>
-      )}
+      {/* The greeting: to the right of the column, lined up with its first card, and any
+          notifications under it. (Where the card first is, before it's measured: 2rem down (the
+          column's and the panel's room) and 12.5rem tall (the card's least), so nothing jumps.) */}
+      <div
+        className="relative z-10 flex flex-col gap-3 px-3 pt-3 sm:px-4 sm:pt-4 lg:absolute lg:left-[60%] lg:right-0 lg:top-8 lg:px-0 lg:pl-1 lg:pr-4 lg:pt-0"
+        style={beside ? { top: beside.top } : undefined}
+      >
+        {greeting && (
+          <div className="lg:h-[12.5rem]" style={beside ? { height: beside.height } : undefined}>
+            {greeting}
+          </div>
+        )}
+        {/* (On the page's own background, not the sky's colour.) */}
+        <div className="flex flex-col gap-3 empty:hidden [&>*]:!mt-0 [&>*]:rounded-card [&>*]:bg-paper">{notifications}</div>
+      </div>
       {/* The column of panels, on the left. */}
       <div className="relative z-10 flex w-full flex-col gap-3 p-3 sm:p-4 lg:w-[60%]">{children}</div>
     </div>
   );
 }
 
-// A panel floating on the scene: the Day page's bubble, a little more see-through. The same room
+// A panel floating on the scene, solid (the Day page's bubble, not see-through). The same room
 // on every side, and its corners rounded to match the cards inside (theirs, 28 px, plus that room).
 export function HomePanel({ label, className = "", children }: { label: string; className?: string; children: ReactNode }) {
   return (
-    <section aria-label={label} className={`rounded-[44px] bg-paper/70 p-4 shadow-xl shadow-ink/15 ring-1 ring-ink/10 backdrop-blur-md ${className}`}>
+    <section aria-label={label} className={`rounded-[44px] bg-paper p-4 shadow-xl shadow-ink/15 ring-1 ring-ink/10 ${className}`}>
       {children}
     </section>
   );
