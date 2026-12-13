@@ -12,6 +12,7 @@ import { pinnedJobs } from "@/mbm/smart";
 import GoogleCard from "@/mbm/components/GoogleCard";
 import PhoneNote from "@/mbm/components/PhoneNote";
 import HomeStage, { HomeGreeting, HomePanel } from "@/mbm/components/HomeStage";
+import { weatherAt } from "@/mbm/weather";
 import { googleStatus } from "@/mbm/google";
 
 export const metadata = { title: "Minute by Minute" };
@@ -71,9 +72,11 @@ async function Home({ day: asked, google }: { day?: string; google?: string }) {
 
   // The sky outside right now, framed like the Day page's map (where you are: your latest stop;
   // Madison until there is one): what you're working on and your pinned jobs on the left, the
-  // greeting beside it.
+  // greeting beside it. The weather there too (weather.ts).
+  const weather = await weatherAt(day.visits.at(-1)?.lat ?? 43.073, day.visits.at(-1)?.lng ?? -89.401);
   return (
     <HomeStage
+      weather={weather}
       tz={tz}
       lat={day.visits.at(-1)?.lat ?? 43.073}
       lng={day.visits.at(-1)?.lng ?? -89.401}
@@ -86,6 +89,7 @@ async function Home({ day: asked, google }: { day?: string; google?: string }) {
           lng={day.visits.at(-1)?.lng ?? -89.401}
           renderedAt={+new Date(day.loadedAt)}
           dateLabel={dayTitle(today)}
+          weather={weather}
         />
       }
       notifications={

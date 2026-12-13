@@ -5,12 +5,14 @@ import { clock } from "@/mbm/time";
 import { sunTimes } from "@/mbm/sun";
 import { useNow } from "./useNow";
 import { rememberWhere } from "@/components/ui/theme";
+import type { Weather } from "@/mbm/weather";
+import HomeWeather from "./HomeWeather";
 
 // Home, laid out like the Day page: a framed scene filling the window (there, the map; here, the
 // sky outside right now), with panels floating on it. The sky's colour for the hour (dawn, day,
 // dusk, night), softened, spreads out from the middle of a dotted arc at the bottom right: the
 // whole day, midnight on the left to midnight on the right, one dash per half hour. The dash for
-// right now pings; the sun (or the moon, after dark) sits just inside it. Faint stars after dark.
+// right now in its own colour; the sun (or the moon, after dark) sits just inside it. Faint stars after dark.
 // On the left, a column of panels (60% wide; the full width on a phone). On the right, the
 // greeting, straight on the sky, its top and bottom lined up with the first card in the column
 // (what's running, or Start something: marked data-home-top).
@@ -35,8 +37,10 @@ export default function HomeStage({
   renderedAt,
   greeting,
   notifications,
+  weather = null,
   children,
 }: {
+  weather?: Weather | null; // (the weather now, drawn into the open sky: HomeWeather)
   tz: string;
   lat: number;
   lng: number;
@@ -93,7 +97,6 @@ export default function HomeStage({
   const lineW = (sunLine?.length ?? 0) * 8.5 * 0.56;
   const near = 16 + 12; // the body's glow, plus a gap
   const lineRight = !!sunLine && body.x - near < lineLeft + lineW && body.y + near > base - 18;
-  const ping = at((nowDash + 0.5) / DASHES);
 
   // What colour the sky is behind the greeting, so its words are dark on a light sky and light on
   // a dark one (the glow's centre, the arc's foot, is at the bottom right; the greeting is up top).
@@ -115,8 +118,31 @@ export default function HomeStage({
     return () => ro.disconnect();
   }, [p.center, p.mid]);
 
+  // The open sky for the weather (computer screens): under the greeting and notes, as wide as the
+  // greeting, down to a little above the arc. Measured, since the notes come and go.
+  const stage = useRef<HTMLDivElement>(null);
+  const stack = useRef<HTMLDivElement>(null);
+  const arcSvg = useRef<SVGSVGElement>(null);
+  const [room, setRoom] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!weather) return;
+    const measure = () => {
+      if (!stage.current || !stack.current || !arcSvg.current || !greet.current) return setRoom(null);
+      if (!window.matchMedia("(min-width: 1024px)").matches) return setRoom(null);
+      const s = stage.current.getBoundingClientRect();
+      const g = greet.current.getBoundingClientRect();
+      const top = stack.current.getBoundingClientRect().bottom - s.top + 20;
+      const bottom = arcSvg.current.getBoundingClientRect().top - s.top - 24; // (room for the arc)
+      setRoom({ left: g.left - s.left, top, width: g.width, height: Math.max(bottom - top, 0) });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    for (const el of [stage.current, stack.current]) if (el) ro.observe(el);
+    return () => ro.disconnect();
+  }, [weather]);
+
   return (
-    <div className="relative flex min-h-[calc(100dvh-6rem)] flex-1 flex-col overflow-hidden rounded-card border-[1.5px] border-ink bg-paper lg:flex-row">
+    <div ref={stage} className="relative flex min-h-[calc(100dvh-6rem)] flex-1 flex-col overflow-hidden rounded-card border-[1.5px] border-ink bg-paper lg:flex-row">
       {/* Where the arc sits; the colour spreads from the middle of its foot (its centre). */}
       <div aria-hidden="true" className="pointer-events-none absolute -bottom-1 right-3 aspect-[320/148] w-[min(37%,560px)] sm:right-6">
         <div
@@ -128,8 +154,25 @@ export default function HomeStage({
         />
       </div>
       {p.stars > 0 && <Stars opacity={p.stars} />}
+      {weather && room && (
+        <div className="pointer-events-none absolute hidden lg:block" style={{ left: room.left, top: room.top, width: room.width, height: room.height }}>
+          <HomeWeather sky={weather.sky} dark={dark} width={room.width} height={room.height} />
+        </div>
+      )}
+      {weather && room && room.height >= 90 && (
+        // (Open-Meteo's terms ask for a credit.)
+        <a
+          href="https://open-meteo.com/"
+          target="_blank"
+          rel="noreferrer"
+          className="absolute z-10 hidden text-[10px] lg:block"
+          style={{ left: room.left + 4, top: room.top + room.height - 14, color: dark ? "rgb(246 238 227 / 0.6)" : "rgb(62 40 27 / 0.55)" }}
+        >
+          Weather: Open-Meteo
+        </a>
+      )}
 
-      <svg aria-hidden="true" viewBox={`0 0 ${W} ${base + 8}`} className="pointer-events-none absolute -bottom-1 right-3 w-[min(37%,560px)] overflow-visible sm:right-6">
+      <svg ref={arcSvg} aria-hidden="true" viewBox={`0 0 ${W} ${base + 8}`} className="pointer-events-none absolute -bottom-1 right-3 w-[min(37%,560px)] overflow-visible sm:right-6">
         {/* (The moon's bite, cut out, so it's the sky behind that shows, whatever its colour.) */}
         <defs>
           {/* (The sun or moon is cut off at the horizon, rising or setting behind it.) */}
@@ -160,11 +203,9 @@ export default function HomeStage({
             />
           );
         })}
-        {/* The dash for right now, pinging. */}
-        <circle cx={ping.x} cy={ping.y} r="5" fill="none" stroke={p.ping} strokeWidth="1.5" className="home-ping" style={{ transformOrigin: `${ping.x}px ${ping.y}px` }} />
         <line x1="0" x2={W} y1={base} y2={base} stroke={p.arc} strokeWidth="1.6" />
-        {/* The sun's next rise or set, small, inside the arc at its bottom left: light on a dark sky,
-            dark on a light one, with a soft edge so it reads either way. */}
+        {/* The sun's next rise or set, small, inside the arc at its bottom left: one colour, light on
+            a dark sky and dark on a light one. */}
         {sunLine && (
           <text
             x={lineRight ? W / 2 + R - 18 : lineLeft}
@@ -173,11 +214,6 @@ export default function HomeStage({
             fontSize="8.5"
             fontWeight="600"
             fill={dark ? "#f6eee3" : "#3e281b"}
-            fillOpacity="0.85"
-            stroke={dark ? "#2b1d15" : "#faf6f0"}
-            strokeOpacity="0.35"
-            strokeWidth="2"
-            paintOrder="stroke"
             style={{ fontFamily: "var(--font-sans, inherit)" }}
           >
             {sunLine}
@@ -202,7 +238,8 @@ export default function HomeStage({
           the panel's) and 12.5rem tall on a wide screen (MbmHome), so nothing moves as it loads.
           Its words take a colour that reads on the sky behind them (--home-ink, --home-muted). */}
       <div
-        className="relative z-10 flex flex-col gap-3 px-3 pt-3 sm:px-4 sm:pt-4 lg:absolute lg:left-[60%] lg:right-0 lg:top-8 lg:px-0 lg:pl-1 lg:pr-4 lg:pt-0"
+        ref={stack}
+        className="relative z-10 flex flex-col gap-3 px-3 pt-3 sm:px-4 sm:pt-4 lg:absolute lg:left-[60%] lg:right-0 lg:top-8 lg:px-0 lg:pl-4 lg:pr-8 lg:pt-0"
         style={
           {
             "--home-ink": lightInk ? "#f6eee3" : "var(--ink)",
@@ -260,7 +297,21 @@ function Stars({ opacity }: { opacity: number }) {
 
 // The greeting, straight on the sky (no panel): the date and hello (the sun's next rise or set is
 // in the arc: HomeStage). Outlined, its corners like the cards'. Fills the height it's given.
-export function HomeGreeting({ name, tz, renderedAt, dateLabel }: { name: string | null; tz: string; lat?: number; lng?: number; renderedAt: number; dateLabel: string }) {
+export function HomeGreeting({
+  name,
+  tz,
+  renderedAt,
+  dateLabel,
+  weather = null,
+}: {
+  name: string | null;
+  tz: string;
+  lat?: number;
+  lng?: number;
+  renderedAt: number;
+  dateLabel: string;
+  weather?: Weather | null; // (beside the date: "38° · Light rain")
+}) {
   const now = useNow(renderedAt);
   const hour = Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: tz }).format(now));
   const greeting = hour < 5 ? "Up late" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : hour < 22 ? "Good evening" : "Good night";
@@ -272,6 +323,12 @@ export function HomeGreeting({ name, tz, renderedAt, dateLabel }: { name: string
     >
       <p className="text-sm font-semibold" style={{ color: "var(--home-muted, var(--muted))" }}>
         {dateLabel}
+        {weather && (
+          <>
+            {" · "}
+            {weather.temp}° {weather.label}
+          </>
+        )}
       </p>
       <h1 className="mt-1 font-display text-3xl font-semibold leading-[1.05] tracking-tight xl:text-4xl">
         {greeting}
