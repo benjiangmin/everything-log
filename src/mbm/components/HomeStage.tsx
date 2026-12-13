@@ -24,7 +24,7 @@ const PHASES: Record<"night" | "dawn" | "day" | "dusk", Phase> = {
 };
 // The glow's stops: its centre colour, then the mid one, then mixed into the page, then the page.
 // (Kept here so the greeting can work out what colour is behind it: see inkFor.)
-const STOPS = [0, 0.3, 0.55, 0.85] as const;
+const STOPS = [0, 0.22, 0.55, 0.97] as const;
 
 const DASHES = 48; // (one per half hour)
 
@@ -62,6 +62,15 @@ export default function HomeStage({
   const p = PHASES[phase];
   const up = sun ? now >= sun.rise && now <= sun.set : true;
   const moonCut = useId();
+  // The sun's next rise or set (in the arc), and whether the sky there is dark (its words light).
+  const sunLine = !sun
+    ? null
+    : up
+      ? `Sun's up until ${clock(new Date(sun.set), tz)}`
+      : now < sun.rise
+        ? `Sunrise at ${clock(new Date(sun.rise), tz)}`
+        : `The sun set at ${clock(new Date(sun.set), tz)}`;
+  const dark = luminance(rgb(p.center)) < 0.55;
 
   // How far through the day it is where you are (0 at midnight, 1 at the next).
   const parts = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "numeric", hourCycle: "h23", timeZone: tz }).formatToParts(now);
@@ -78,6 +87,12 @@ export default function HomeStage({
     return { x: W / 2 + r * Math.cos(a), y: base - r * Math.sin(a) };
   };
   const body = at((nowDash + 0.5) / DASHES, R - 26); // (the sun or moon: just inside the dash for now)
+  // The sun line sits at the arc's bottom left, unless the sun or moon is getting close to it (with
+  // room to spare): then it moves to the bottom right. (Its width is estimated from its length.)
+  const lineLeft = W / 2 - R + 18;
+  const lineW = (sunLine?.length ?? 0) * 8.5 * 0.56;
+  const near = 16 + 12; // the body's glow, plus a gap
+  const lineRight = !!sunLine && body.x - near < lineLeft + lineW && body.y + near > base - 18;
   const ping = at((nowDash + 0.5) / DASHES);
 
   // What colour the sky is behind the greeting, so its words are dark on a light sky and light on
@@ -106,7 +121,7 @@ export default function HomeStage({
       <div aria-hidden="true" className="pointer-events-none absolute -bottom-1 right-3 aspect-[320/148] w-[min(37%,560px)] sm:right-6">
         <div
           ref={glow}
-          className="absolute bottom-[5%] left-1/2 aspect-square w-[420%] -translate-x-1/2 translate-y-1/2 rounded-full"
+          className="absolute bottom-[5%] left-1/2 aspect-square w-[620%] -translate-x-1/2 translate-y-1/2 rounded-full"
           style={{
             background: `radial-gradient(closest-side, ${p.center} ${STOPS[0] * 100}%, ${p.mid} ${STOPS[1] * 100}%, color-mix(in srgb, ${p.mid} 35%, var(--paper)) ${STOPS[2] * 100}%, var(--paper) ${STOPS[3] * 100}%)`,
           }}
@@ -144,6 +159,26 @@ export default function HomeStage({
         {/* The dash for right now, pinging. */}
         <circle cx={ping.x} cy={ping.y} r="5" fill="none" stroke={p.ping} strokeWidth="1.5" className="home-ping" style={{ transformOrigin: `${ping.x}px ${ping.y}px` }} />
         <line x1="0" x2={W} y1={base} y2={base} stroke={p.arc} strokeWidth="1.6" />
+        {/* The sun's next rise or set, small, inside the arc at its bottom left: light on a dark sky,
+            dark on a light one, with a soft edge so it reads either way. */}
+        {sunLine && (
+          <text
+            x={lineRight ? W / 2 + R - 18 : lineLeft}
+            y={base - 9}
+            textAnchor={lineRight ? "end" : "start"}
+            fontSize="8.5"
+            fontWeight="600"
+            fill={dark ? "#f6eee3" : "#3e281b"}
+            fillOpacity="0.85"
+            stroke={dark ? "#2b1d15" : "#faf6f0"}
+            strokeOpacity="0.35"
+            strokeWidth="2"
+            paintOrder="stroke"
+            style={{ fontFamily: "var(--font-sans, inherit)" }}
+          >
+            {sunLine}
+          </text>
+        )}
         {up ? (
           <>
             <circle cx={body.x} cy={body.y} r="16" fill="#f2b950" opacity="0.25" />
@@ -217,14 +252,12 @@ function Stars({ opacity }: { opacity: number }) {
   );
 }
 
-// The greeting, straight on the sky (no panel): the date, hello, and the sun's next rise or set.
-// Outlined, its corners like the cards'. Fills the height it's given (see HomeStage).
-export function HomeGreeting({ name, tz, lat, lng, renderedAt, dateLabel }: { name: string | null; tz: string; lat: number; lng: number; renderedAt: number; dateLabel: string }) {
+// The greeting, straight on the sky (no panel): the date and hello (the sun's next rise or set is
+// in the arc: HomeStage). Outlined, its corners like the cards'. Fills the height it's given.
+export function HomeGreeting({ name, tz, renderedAt, dateLabel }: { name: string | null; tz: string; lat?: number; lng?: number; renderedAt: number; dateLabel: string }) {
   const now = useNow(renderedAt);
-  const sun = sunTimes(now, lat, lng);
   const hour = Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: tz }).format(now));
   const greeting = hour < 5 ? "Up late" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : hour < 22 ? "Good evening" : "Good night";
-  const up = sun ? now >= sun.rise && now <= sun.set : true;
   return (
     <section
       aria-label="Greeting"
@@ -238,15 +271,6 @@ export function HomeGreeting({ name, tz, lat, lng, renderedAt, dateLabel }: { na
         {greeting}
         {name ? `, ${name}` : ""}
       </h1>
-      {sun && (
-        <p className="mt-2 text-sm" style={{ color: "var(--home-muted, var(--muted))" }}>
-          {up
-            ? `Sun's up until ${clock(new Date(sun.set), tz)}`
-            : now < sun.rise
-              ? `Sunrise at ${clock(new Date(sun.rise), tz)}`
-              : `The sun set at ${clock(new Date(sun.set), tz)}`}
-        </p>
-      )}
     </section>
   );
 }

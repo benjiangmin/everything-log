@@ -64,24 +64,6 @@ export default function MbmHome({ day, renderedAt, pins, here = null }: { day: D
           const a = b.activity_id ? byId.get(b.activity_id) : undefined;
           return <Also key={b.id} block={b} activity={a} renderedAt={renderedAt} busy={stopping} onStop={() => stop(b)} />;
         })}
-        {first && (
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => openMbm({ kind: "now" })}
-              className="flex h-14 items-center justify-center gap-2 rounded-[18px] bg-surface font-display font-semibold text-ink ring-1 ring-line transition-[transform,background-color] hover:bg-line/60 active:scale-[0.98]"
-            >
-              <Plus /> Start alongside
-            </button>
-            <button
-              type="button"
-              onClick={() => openMbm({ kind: "now", switch: true })}
-              className="flex h-14 items-center justify-center gap-2 rounded-[18px] bg-accent font-display font-semibold text-accent-ink shadow-lg shadow-accent/25 transition-[transform,opacity] hover:opacity-95 active:scale-[0.98]"
-            >
-              <SwitchIcon /> Switch
-            </button>
-          </div>
-        )}
       </div>
 
       <div>
@@ -92,11 +74,11 @@ export default function MbmHome({ day, renderedAt, pins, here = null }: { day: D
                 type="button"
                 onClick={() => start(a.name)}
                 title={running.length ? `Switch to ${a.name}` : `Start ${a.name}`}
-                // (In the job's own colour; dark text on a light one, white on a dark one.)
-                className="flex h-16 w-full min-w-0 items-center justify-center rounded-[18px] px-2.5 shadow-sm transition-transform hover:-translate-y-0.5 active:scale-[0.97]"
-                style={{ background: a.color, color: isLight(a.color) ? "#2b1c14" : "#fff" }}
+                className="flex h-full w-full min-w-0 flex-col items-center gap-2 rounded-[22px] bg-surface px-2.5 pb-2.5 pt-3.5 transition-[transform,background-color] hover:-translate-y-0.5 hover:bg-line/60 active:scale-[0.97]"
               >
-                <span className="line-clamp-2 break-words text-center font-display text-sm font-bold leading-tight">{a.name}</span>
+                {/* (Where its icon will go: for now, a square in the job's colour.) */}
+                <span aria-hidden="true" className="size-[50px] shrink-0 rounded-[15px]" style={{ background: a.color }} />
+                <span className="line-clamp-2 min-h-9 w-full break-words text-center font-display text-sm font-bold leading-tight text-ink">{a.name}</span>
               </button>
               <button
                 type="button"
@@ -117,7 +99,7 @@ export default function MbmHome({ day, renderedAt, pins, here = null }: { day: D
                 type="button"
                 onClick={() => setPinPicking((x) => !x)}
                 aria-label="Pin a job"
-                className="grid h-16 w-full place-items-center rounded-[18px] border-2 border-dashed border-line text-muted transition-colors hover:border-muted hover:text-ink"
+                className="grid h-full min-h-[118px] w-full place-items-center rounded-[22px] border-2 border-dashed border-line text-muted transition-colors hover:border-muted hover:text-ink"
               >
                 <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                   <path d="M12 5v14M5 12h14" />
@@ -225,16 +207,39 @@ function Hero({
             {block.note && <span className="ml-1 truncate font-normal italic opacity-80">{block.note}</span>}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onStop}
-          disabled={busy}
-          aria-label={`Stop ${name}`}
-          title={`Stop ${name}`}
-          className="grid size-[66px] shrink-0 place-items-center rounded-full bg-white shadow-lg shadow-black/15 transition-transform hover:scale-105 active:scale-95 disabled:opacity-70"
-        >
-          <span className="size-5 rounded-[5px]" style={{ background: color }} />
-        </button>
+        {/* Start something alongside, switch to something else, or stop: round buttons. */}
+        <div className="flex shrink-0 items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => openMbm({ kind: "now" })}
+            aria-label="Start something alongside"
+            title="Start alongside"
+            className="grid size-12 place-items-center rounded-full shadow-lg shadow-black/10 transition-transform hover:scale-105 active:scale-95"
+            style={{ background: light ? "rgb(43 28 20 / 0.12)" : "rgb(255 255 255 / 0.22)", color: fg }}
+          >
+            <Plus />
+          </button>
+          <button
+            type="button"
+            onClick={() => openMbm({ kind: "now", switch: true })}
+            aria-label="Switch to something else"
+            title="Switch"
+            className="grid size-12 place-items-center rounded-full shadow-lg shadow-black/10 transition-transform hover:scale-105 active:scale-95"
+            style={{ background: light ? "rgb(43 28 20 / 0.12)" : "rgb(255 255 255 / 0.22)", color: fg }}
+          >
+            <SwitchIcon />
+          </button>
+          <button
+            type="button"
+            onClick={onStop}
+            disabled={busy}
+            aria-label={`Stop ${name}`}
+            title={`Stop ${name}`}
+            className="grid size-[66px] place-items-center rounded-full bg-white shadow-lg shadow-black/15 transition-transform hover:scale-105 active:scale-95 disabled:opacity-70"
+          >
+            <span className="size-5 rounded-[5px]" style={{ background: color }} />
+          </button>
+        </div>
       </div>
     </div>
   );
