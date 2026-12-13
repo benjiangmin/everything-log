@@ -6,7 +6,7 @@ import { sunTimes } from "@/mbm/sun";
 import { useNow } from "./useNow";
 import { rememberWhere } from "@/components/ui/theme";
 import type { Weather } from "@/mbm/weather";
-import HomeWeather, { WeatherTrial, trialSky, type Fly, type Trial } from "./HomeWeather";
+import HomeWeather, { WeatherTrial, trialSky, type Trial } from "./HomeWeather";
 
 // Home, laid out like the Day page: a framed scene filling the window (there, the map; here, the
 // sky outside right now), with panels floating on it. The sky's colour for the hour (dawn, day,
@@ -123,7 +123,6 @@ export default function HomeStage({
   // The open sky for the weather (computer screens): under the greeting and notes, as wide as the
   // greeting, down to a little above the arc. Measured, since the notes come and go.
   const [trial, setTrial] = useState<Trial>(null);
-  const [fly, setFly] = useState<Fly | null>(null);
   const sky = trial ? trialSky(trial) : (weather?.sky ?? (tryWeather ? trialSky({ code: 0, windy: false, night: false }) : null));
   const stage = useRef<HTMLDivElement>(null);
   const stack = useRef<HTMLDivElement>(null);
@@ -162,10 +161,10 @@ export default function HomeStage({
       {p.stars > 0 && <Stars opacity={p.stars} />}
       {sky && room && (
         <div className="pointer-events-none absolute hidden lg:block" style={{ left: room.left, top: room.top, width: room.width, height: room.height }}>
-          <HomeWeather sky={sky} dark={trial ? trial.night || dark : dark} night={trial ? trial.night : phase === "night"} width={room.width} height={room.height} fly={fly} />
+          <HomeWeather sky={sky} dark={trial ? trial.night || dark : dark} width={room.width} height={room.height} />
         </div>
       )}
-      {tryWeather && <WeatherTrial trial={trial} onTrial={setTrial} onFly={(kind) => setFly((f) => ({ kind, n: (f?.n ?? 0) + 1 }))} />}
+      {tryWeather && <WeatherTrial trial={trial} onTrial={setTrial} />}
 
       <svg ref={arcSvg} aria-hidden="true" viewBox={`0 0 ${W} ${base + 8}`} className="pointer-events-none absolute -bottom-1 right-3 w-[min(37%,560px)] overflow-visible sm:right-6">
         {/* (The moon's bite, cut out, so it's the sky behind that shows, whatever its colour.) */}

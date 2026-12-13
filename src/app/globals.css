@@ -656,64 +656,40 @@ html[data-app="mbm"] [data-side-nav] { display: none !important; }
 }
 @media (prefers-reduced-motion: reduce) { .mbm-shimmer { animation: none; } }
 
-/* Home's weather (HomeWeather): slow clouds, falling rain or snow, drifting fog, the odd bolt. */
-@keyframes wx-drift { from { transform: translate3d(-170px, 0, 0); } to { transform: translate3d(var(--wx-w), 0, 0); } }
-.wx-drift { animation: wx-drift linear infinite; will-change: transform; }
+/* Home's weather (HomeWeather): slow clouds, falling rain or snow, drifting fog, the odd bolt.
+   All by transform (it glides), in pixels of the room it has (--wx-w, --wx-h; --wx-from: where
+   things start falling, --wx-fall: how far). */
+@keyframes wx-drift { from { transform: translate3d(-220px, 0, 0); } to { transform: translate3d(var(--wx-w), 0, 0); } }
+.wx-drift { transform: translate3d(-220px, 0, 0); animation: wx-drift linear infinite; will-change: transform; }
 @keyframes wx-fall {
-  0% { transform: translate(0, 0) rotate(8deg); opacity: 0; }
-  10%, 85% { opacity: 1; }
-  100% { transform: translate(calc(var(--wx-fall) * -0.14), var(--wx-fall)) rotate(8deg); opacity: 0; }
+  0% { transform: translate3d(0, var(--wx-from), 0) rotate(6deg); opacity: 0; }
+  12%, 82% { opacity: 1; }
+  100% { transform: translate3d(calc(var(--wx-fall) * -0.1), calc(var(--wx-from) + var(--wx-fall)), 0) rotate(6deg); opacity: 0; }
 }
-.wx-fall { animation: wx-fall linear infinite; }
+.wx-fall { opacity: 0; animation: wx-fall linear infinite; will-change: transform, opacity; }
 @keyframes wx-snow {
-  0% { transform: translate(0, 0); opacity: 0; }
-  10%, 88% { opacity: 1; }
-  50% { transform: translate(var(--wx-sway), calc(var(--wx-fall) * 0.5)); }
-  100% { transform: translate(0, var(--wx-fall)); opacity: 0; }
+  0% { transform: translate3d(0, var(--wx-from), 0); opacity: 0; }
+  12%, 85% { opacity: 1; }
+  50% { transform: translate3d(var(--wx-sway), calc(var(--wx-from) + var(--wx-fall) * 0.5), 0); }
+  100% { transform: translate3d(0, calc(var(--wx-from) + var(--wx-fall)), 0); opacity: 0; }
 }
-.wx-snow { animation: wx-snow linear infinite; }
-@keyframes wx-haze { from { transform: translateX(-6%); } to { transform: translateX(6%); } }
-.wx-haze { animation: wx-haze ease-in-out infinite alternate; }
+.wx-snow { opacity: 0; animation: wx-snow ease-in-out infinite; will-change: transform, opacity; }
+@keyframes wx-haze { from { transform: translate3d(-5%, 0, 0); } to { transform: translate3d(5%, 0, 0); } }
+.wx-haze { animation: wx-haze ease-in-out infinite alternate; will-change: transform; }
 @keyframes wx-flash {
-  0%, 88% { opacity: 0; }
-  89% { opacity: 1; }
-  90% { opacity: 0.15; }
-  91.5% { opacity: 0.9; }
-  94%, 100% { opacity: 0; }
+  0%, 90% { opacity: 0; }
+  90.6% { opacity: 1; }
+  91.4% { opacity: 0.2; }
+  92.2% { opacity: 0.9; }
+  95%, 100% { opacity: 0; }
 }
 .wx-flash, .wx-bolt { opacity: 0; animation: wx-flash linear infinite; }
-.wx-bolt { filter: drop-shadow(0 0 6px rgb(255 236 170 / 0.8)); }
+.wx-bolt { filter: drop-shadow(0 0 5px rgb(255 240 190 / 0.9)); }
 @media (prefers-reduced-motion: reduce) {
   .wx-anim { animation: none !important; }
-  .wx-flash, .wx-bolt { display: none; }
+  .wx-flash, .wx-bolt, .wx-gust { display: none; }
+  .wx-fall, .wx-snow { opacity: 0.6; transform: translate3d(0, calc(var(--wx-from) + var(--wx-fall) * 0.5), 0); }
 }
-
-/* Home's sky visitors (HomeWeather): a plane, birds, a balloon (in a storm, struck and falling). */
-@keyframes wx-fly { from { transform: translate3d(-100px, 0, 0); } to { transform: translate3d(calc(var(--wx-w) + 10px), -30px, 0); } }
-.wx-fly { transform: translate3d(-100px, 0, 0); animation: wx-fly linear 1 forwards; will-change: transform; }
-.wx-fly-back { animation-direction: reverse; }
-@keyframes wx-flap { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(-0.5); } }
-.wx-flap { animation: wx-flap 0.8s ease-in-out infinite; }
-@keyframes wx-blink { 0%, 75%, 100% { opacity: 0; } 82% { opacity: 1; } }
-.wx-blink { animation: wx-blink 1.4s linear infinite; }
-@keyframes wx-balloon {
-  from { transform: translate3d(-60px, calc(var(--wx-h) * 0.6), 0); }
-  to { transform: translate3d(calc(var(--wx-w) + 10px), calc(var(--wx-h) * 0.08), 0); }
-}
-.wx-balloon { transform: translate3d(-60px, calc(var(--wx-h) * 0.6), 0); animation: wx-balloon linear 1 forwards; will-change: transform; }
-@keyframes wx-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
-.wx-bob { animation: wx-bob 5s ease-in-out infinite; }
-@keyframes wx-struck {
-  0% { transform: translate3d(-60px, calc(var(--wx-h) * 0.5), 0) rotate(0); }
-  50% { transform: translate3d(calc(var(--wx-w) * 0.4), calc(var(--wx-h) * 0.4), 0) rotate(0); animation-timing-function: ease-in; }
-  54% { transform: translate3d(calc(var(--wx-w) * 0.41), calc(var(--wx-h) * 0.38), 0) rotate(-12deg); }
-  100% { transform: translate3d(calc(var(--wx-w) * 0.48), calc(var(--wx-h) * 1.2), 0) rotate(170deg); }
-}
-.wx-struck { transform: translate3d(-60px, calc(var(--wx-h) * 0.5), 0); animation: wx-struck linear 1 forwards; will-change: transform; }
-@keyframes wx-strike { 0%, 49% { opacity: 0; } 50% { opacity: 1; } 51% { opacity: 0.2; } 52% { opacity: 1; } 56%, 100% { opacity: 0; } }
-.wx-strike { opacity: 0; animation: wx-strike linear 1 forwards; }
-@keyframes wx-scorch { 0%, 50% { opacity: 0; } 54%, 100% { opacity: 0.55; } }
-.wx-scorch { opacity: 0; animation: wx-scorch linear 1 forwards; }
 
 /* Wind (HomeWeather): gusts streak across, drawing in then fading; rain slants harder. */
 @keyframes wx-gust {
@@ -725,8 +701,8 @@ html[data-app="mbm"] [data-side-nav] { display: none !important; }
 .wx-gust { animation: wx-gust ease-in-out infinite; will-change: transform; }
 @media (prefers-reduced-motion: reduce) { .wx-gust { display: none; } }
 @keyframes wx-fall-wind {
-  0% { transform: translate(0, 0) rotate(24deg); opacity: 0; }
-  10%, 85% { opacity: 1; }
-  100% { transform: translate(calc(var(--wx-fall) * -0.45), var(--wx-fall)) rotate(24deg); opacity: 0; }
+  0% { transform: translate3d(0, var(--wx-from), 0) rotate(22deg); opacity: 0; }
+  12%, 82% { opacity: 1; }
+  100% { transform: translate3d(calc(var(--wx-fall) * -0.4), calc(var(--wx-from) + var(--wx-fall)), 0) rotate(22deg); opacity: 0; }
 }
-.wx-fall-wind { animation: wx-fall-wind linear infinite; }
+.wx-fall-wind { opacity: 0; animation: wx-fall-wind linear infinite; will-change: transform, opacity; }
