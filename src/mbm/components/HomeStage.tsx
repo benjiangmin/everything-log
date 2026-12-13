@@ -5,7 +5,7 @@ import { clock } from "@/mbm/time";
 import { sunTimes } from "@/mbm/sun";
 import { useNow } from "./useNow";
 import { rememberWhere } from "@/components/ui/theme";
-import type { Weather } from "@/mbm/weather";
+import type { Icon, Weather } from "@/mbm/weather";
 import HomeWeather from "./HomeWeather";
 
 // Home, laid out like the Day page: a framed scene filling the window (there, the map; here, the
@@ -94,7 +94,7 @@ export default function HomeStage({
   // The sun line sits at the arc's bottom left, unless the sun or moon is getting close to it (with
   // room to spare): then it moves to the bottom right. (Its width is estimated from its length.)
   const lineLeft = W / 2 - R + 18;
-  const lineW = (sunLine?.length ?? 0) * 8.5 * 0.56;
+  const lineW = (sunLine?.length ?? 0) * 7 * 0.56;
   const near = 16 + 12; // the body's glow, plus a gap
   const lineRight = !!sunLine && body.x - near < lineLeft + lineW && body.y + near > base - 18;
 
@@ -142,6 +142,7 @@ export default function HomeStage({
   }, [weather]);
 
   return (
+    <>
     <div ref={stage} className="relative flex min-h-[calc(100dvh-6rem)] flex-1 flex-col overflow-hidden rounded-card border-[1.5px] border-ink bg-paper lg:flex-row">
       {/* Where the arc sits; the colour spreads from the middle of its foot (its centre). */}
       <div aria-hidden="true" className="pointer-events-none absolute -bottom-1 right-3 aspect-[320/148] w-[min(37%,560px)] sm:right-6">
@@ -158,18 +159,6 @@ export default function HomeStage({
         <div className="pointer-events-none absolute hidden lg:block" style={{ left: room.left, top: room.top, width: room.width, height: room.height }}>
           <HomeWeather sky={weather.sky} dark={dark} width={room.width} height={room.height} />
         </div>
-      )}
-      {weather && room && room.height >= 90 && (
-        // (Open-Meteo's terms ask for a credit.)
-        <a
-          href="https://open-meteo.com/"
-          target="_blank"
-          rel="noreferrer"
-          className="absolute z-10 hidden text-[10px] lg:block"
-          style={{ left: room.left + 4, top: room.top + room.height - 14, color: dark ? "rgb(246 238 227 / 0.6)" : "rgb(62 40 27 / 0.55)" }}
-        >
-          Weather: Open-Meteo
-        </a>
       )}
 
       <svg ref={arcSvg} aria-hidden="true" viewBox={`0 0 ${W} ${base + 8}`} className="pointer-events-none absolute -bottom-1 right-3 w-[min(37%,560px)] overflow-visible sm:right-6">
@@ -211,7 +200,7 @@ export default function HomeStage({
             x={lineRight ? W / 2 + R - 18 : lineLeft}
             y={base - 9}
             textAnchor={lineRight ? "end" : "start"}
-            fontSize="8.5"
+            fontSize="7"
             fontWeight="600"
             fill={dark ? "#f6eee3" : "#3e281b"}
             style={{ fontFamily: "var(--font-sans, inherit)" }}
@@ -259,6 +248,16 @@ export default function HomeStage({
       {/* The column of panels, on the left. */}
       <div className="relative z-10 flex w-full flex-col gap-3 p-3 sm:p-4 lg:w-[60%]">{children}</div>
     </div>
+    {/* (Open-Meteo's data licence asks for a credit: under the whole scene, out of the way.) */}
+    {weather && (
+      <p className="mt-10 text-center text-[11px] text-muted">
+        Weather data by{" "}
+        <a href="https://open-meteo.com/" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-ink">
+          Open-Meteo.com
+        </a>
+      </p>
+    )}
+    </>
   );
 }
 
@@ -323,17 +322,21 @@ export function HomeGreeting({
     >
       <p className="text-sm font-semibold" style={{ color: "var(--home-muted, var(--muted))" }}>
         {dateLabel}
-        {weather && (
-          <>
-            {" · "}
-            {weather.temp}° {weather.label}
-          </>
-        )}
       </p>
       <h1 className="mt-1 font-display text-3xl font-semibold leading-[1.05] tracking-tight xl:text-4xl">
         {greeting}
         {name ? `, ${name}` : ""}
       </h1>
+      {/* The weather now: its picture, the temperature, and what it's doing. */}
+      {weather && (
+        <p className="mt-3 flex items-center gap-2">
+          <WeatherIcon icon={weather.icon} />
+          <span className="font-display text-xl font-semibold tabular-nums">{weather.temp}°</span>
+          <span className="text-base" style={{ color: "var(--home-muted, var(--muted))" }}>
+            {weather.label}
+          </span>
+        </p>
+      )}
     </section>
   );
 }
@@ -363,3 +366,106 @@ function rgb(hex: string) {
   return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16) || 0);
 }
 const luminance = ([r, g, b]: number[]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+
+// The weather's little picture: a sun, moon, clouds, and what's falling (colour for the sun, moon
+// and bolt; the rest in the greeting's own ink, so it reads on any sky).
+function WeatherIcon({ icon }: { icon: Icon }) {
+  const sun = <circle cx="9" cy="9" r="4.2" fill="#f2b950" />;
+  const rays = (
+    <g stroke="#f2b950" strokeWidth="1.6" strokeLinecap="round">
+      {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+        <line key={a} x1={9 + Math.cos((a * Math.PI) / 180) * 6.2} y1={9 + Math.sin((a * Math.PI) / 180) * 6.2} x2={9 + Math.cos((a * Math.PI) / 180) * 7.8} y2={9 + Math.sin((a * Math.PI) / 180) * 7.8} />
+      ))}
+    </g>
+  );
+  const moon = <path d="M12.5 3.2a6.2 6.2 0 1 0 4.3 9.8 5 5 0 0 1-4.3-9.8z" fill="#e9c46a" />;
+  const cloud = <path d="M8.5 21h11a4 4 0 0 0 .4-8 6 6 0 0 0-11.4-1.4A4.6 4.6 0 0 0 8.5 21z" fill="currentColor" />;
+  const drops = (n: number, len: number) => (
+    <g stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+      {Array.from({ length: n }, (_, i) => (
+        <line key={i} x1={10 + i * 4} y1={23.5} x2={9 + i * 4} y2={23.5 + len} />
+      ))}
+    </g>
+  );
+  const dots = (n: number, r: number) => (
+    <g fill="currentColor">
+      {Array.from({ length: n }, (_, i) => (
+        <circle key={i} cx={10 + i * 4} cy={25.5 + (i % 2) * 1.6} r={r} />
+      ))}
+    </g>
+  );
+  const parts: Record<Icon, ReactNode> = {
+    sun: (
+      <g transform="translate(5 5)">
+        {sun}
+        {rays}
+      </g>
+    ),
+    moon: <g transform="translate(5 5)">{moon}</g>,
+    "sun-cloud": (
+      <>
+        <g transform="translate(0 -1)">
+          {sun}
+          {rays}
+        </g>
+        <g transform="translate(3 2)">{cloud}</g>
+      </>
+    ),
+    "moon-cloud": (
+      <>
+        <g transform="translate(0 -1)">{moon}</g>
+        <g transform="translate(3 2)">{cloud}</g>
+      </>
+    ),
+    cloud: <g transform="translate(1 -3)">{cloud}</g>,
+    fog: (
+      <g stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+        <line x1="5" y1="11" x2="23" y2="11" />
+        <line x1="8" y1="16" x2="26" y2="16" />
+        <line x1="5" y1="21" x2="21" y2="21" />
+      </g>
+    ),
+    drizzle: (
+      <g transform="translate(1 -6)">
+        {cloud}
+        {drops(3, 2)}
+      </g>
+    ),
+    rain: (
+      <g transform="translate(1 -6)">
+        {cloud}
+        {drops(3, 4)}
+      </g>
+    ),
+    sleet: (
+      <g transform="translate(1 -6)">
+        {cloud}
+        {drops(2, 3.5)}
+        <circle cx="18" cy="26" r="1.3" fill="currentColor" />
+      </g>
+    ),
+    snow: (
+      <g transform="translate(1 -6)">
+        {cloud}
+        {dots(3, 1.4)}
+      </g>
+    ),
+    hail: (
+      <g transform="translate(1 -6)">
+        {cloud}
+        {dots(3, 1.8)}
+      </g>
+    ),
+    storm: (
+      <g transform="translate(1 -6)">
+        {cloud}
+        <path d="M15.5 21.5 12.5 26.5h3l-2 4.5 5-6h-3l2-3.5z" fill="#f2b950" />
+      </g>
+    ),
+  };
+  return (
+    <svg viewBox="0 0 28 28" width="30" height="30" aria-hidden="true" className="shrink-0">
+      {parts[icon]}
+    </svg>
+  );
+}

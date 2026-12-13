@@ -9,7 +9,23 @@ export type Sky = {
   thunder: boolean;
   fog: boolean;
 };
-export type Weather = { temp: number; label: string; sky: Sky };
+export type Icon = "sun" | "moon" | "sun-cloud" | "moon-cloud" | "cloud" | "fog" | "drizzle" | "rain" | "sleet" | "snow" | "hail" | "storm";
+export type Weather = { temp: number; label: string; sky: Sky; icon: Icon };
+
+// Its little picture (HomeGreeting): by kind, the sun or moon for clear skies by day or night.
+function iconFor(code: number, day: boolean): Icon {
+  if (code <= 1) return day ? "sun" : "moon";
+  if (code === 2) return day ? "sun-cloud" : "moon-cloud";
+  if (code === 3) return "cloud";
+  if (code === 45 || code === 48) return "fog";
+  if (code >= 51 && code <= 55) return "drizzle";
+  if (code === 56 || code === 57 || code === 66 || code === 67) return "sleet";
+  if ((code >= 61 && code <= 65) || (code >= 80 && code <= 82)) return "rain";
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "snow";
+  if (code === 96 || code === 99) return "hail";
+  if (code === 95) return "storm";
+  return "cloud";
+}
 
 const sky = (clouds: number, grey: number, precip: Precip[] = [], more: Partial<Sky> = {}): Sky => ({ clouds, grey, precip, thunder: false, fog: false, ...more });
 
@@ -48,15 +64,15 @@ const CODES: Record<number, [string, Sky]> = {
 export async function weatherAt(lat: number, lng: number): Promise<Weather | null> {
   try {
     // (Rounded: a few hundred metres is plenty for the weather, and says less about where you are.)
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(2)}&longitude=${lng.toFixed(2)}&current=temperature_2m,weather_code&temperature_unit=fahrenheit`;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(2)}&longitude=${lng.toFixed(2)}&current=temperature_2m,weather_code,is_day&temperature_unit=fahrenheit`;
     const res = await fetch(url, { signal: AbortSignal.timeout(2500), cache: "no-store" });
     if (!res.ok) return null;
-    const body = (await res.json()) as { current?: { temperature_2m?: number; weather_code?: number } };
+    const body = (await res.json()) as { current?: { temperature_2m?: number; weather_code?: number; is_day?: number } };
     const temp = body.current?.temperature_2m;
     const code = body.current?.weather_code;
     if (typeof temp !== "number" || typeof code !== "number") return null;
     const [label, s] = CODES[code] ?? [null, sky(0, 0)];
-    return label ? { temp: Math.round(temp), label, sky: s } : null;
+    return label ? { temp: Math.round(temp), label, sky: s, icon: iconFor(code, body.current?.is_day !== 0) } : null;
   } catch {
     return null;
   }
