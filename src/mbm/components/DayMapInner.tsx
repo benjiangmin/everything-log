@@ -88,6 +88,7 @@ function DayMapAll({
   dayKey,
   finished = false,
   locked = null,
+  lockedVersion,
   drawn = null,
   walk = null,
   follow = null,
@@ -101,6 +102,7 @@ function DayMapAll({
   dayKey?: string;
   finished?: boolean; // the day's over: once drawn, its routes are saved (034_locked_days.sql)
   locked?: LockedTrip[] | null; // its saved routes: drawn as they are, nothing worked out again
+  lockedVersion?: string | null; // (the way they were drawn; given: only used when it's the way drawn now)
   drawn?: Trip[] | null; // (143, someone's profile) their routes as their own Day page last drew them
   gestures?: "cooperative" | "greedy" | "none"; // none: just to watch (Reflect): nothing reacts to the pointer
   topCover?: number; // px at the top covered by something floating on the map: fit the day below it
@@ -167,7 +169,8 @@ function DayMapAll({
   // saved again once drawn.
   const stale = useMemo(() => !!locked && !lockFits(locked, visits), [locked, visits]);
   // (Trying Google's routes, ?routes=google: never the saved ones, drawn fresh, and not saved.)
-  const lockedNow = stale || googleOn() ? null : locked;
+  // (Saved another way than routes are drawn now: drawn again, and saved again.)
+  const lockedNow = stale || (lockedVersion !== undefined && lockedVersion !== PATH_ENGINE.slice(0, 24)) ? null : locked;
   const unlocked = useRef(false);
   useEffect(() => {
     if (!stale || !dayKey || unlocked.current) return;
@@ -175,14 +178,17 @@ function DayMapAll({
     unlockDay(dayKey).catch(() => undefined);
   }, [stale, dayKey]);
   const base = useMemo(() => (lockedNow ? [] : fitToEntries(buildTrips(visits, points), blocks)), [visits, points, blocks, lockedNow]);
-  // (143) Someone's profile: their routes as their own Day page drew them, when those cover every
-  // trip of the day as it is now (a trip since, or a stop that changed: drawn here instead).
+  // (143) Someone's profile: each trip as their own Day page drew it, when it's saved there and
+  // still the same trip (the same stops, its times within a couple of minutes: the trip they're on
+  // grows). Only the others are drawn here, from their dots. (Before, one trip missing meant every
+  // trip was drawn again here, a little differently each time.)
   const drawnNow = useMemo(() => {
     if (!drawn?.length || !base.length) return null;
-    const have = new Set(drawn.map((t) => t.key));
-    return base.every((t) => have.has(t.key)) ? drawn.filter((t) => base.some((b) => b.key === t.key)) : null;
+    const same = (b: Trip) => drawn.find((t) => t.key === b.key && Math.abs(t.start - b.start) <= 120_000 && Math.abs(t.end - b.end) <= 120_000);
+    const got = base.map(same).filter((t): t is Trip => !!t);
+    return got.length ? got : null;
   }, [drawn, base]);
-  const built = drawnNow ? NO_TRIPS : base;
+  const built = useMemo(() => (drawnNow ? base.filter((b) => !drawnNow.some((t) => t.key === b.key)) : base), [drawnNow, base]);
   const filled = useFilledTrips(built, points);
   // (Through your bus stops' dots, the way a line goes into a stop's: shown only, never saved.)
   // Your stops' buildings' doors (OpenStreetMap's, kept in this browser): routes go in and out
@@ -212,11 +218,12 @@ function DayMapAll({
     () => {
       // (Not moved onto the stops' spots with simpler routes: they end on the street, and toOutlines
       // joins them to the building, as when drawn.)
-      if (drawnNow) return drawnNow; // (as they were drawn: already joined to their stops)
       const raw = lockedNow ? (roadsOn() ? (lockedNow as unknown as Trip[]) : reattach(lockedNow as unknown as Trip[], visits)) : filled.trips;
       // (Simpler routes: each ends at its stop's building's outline, roads.ts. A finished day's saved
       // routes too: they're only used when drawn this same way (data.ts), saved before their ends.)
-      return throughBus(roadsOn() ? toPins(raw, visits) : toStops(raw, visits, doors, streets), busWaits);
+      const here = throughBus(roadsOn() ? toPins(raw, visits) : toStops(raw, visits, doors, streets), busWaits);
+      // (Someone's saved ones as they were drawn: already joined to their stops.)
+      return drawnNow ? [...drawnNow, ...here].sort((a, b) => a.start - b.start) : here;
     },
     [lockedNow, drawnNow, filled.trips, visits, busWaits, doors, streets],
   );
@@ -297,7 +304,7 @@ function DayMapAll({
   // A finished day, all drawn: save its routes, so it's never redrawn differently later.
   const saved = useRef(false);
   useEffect(() => {
-    if (lockedNow || googleOn() || !finished || !dayKey || !filled.settled || saved.current || !filled.trips.length) return;
+    if (lockedNow || !finished || !dayKey || !filled.settled || saved.current || !filled.trips.length) return;
     const t = setTimeout(() => {
       saved.current = true;
       const strip = (x: Trip): LockedTrip => ({
@@ -423,6 +430,10 @@ function DayMapAll({
     }
     return last ? { at: { lat: last.lat, lng: last.lng }, when: last.at, stop: null as string | null } : null;
   }, [liveColor, points, visits]);
+  const hereSpot = useMemo(() => {
+    const cur = here?.stop ? visits.find((v) => v.id === here.stop) : null;
+    return new Set(cur ? samePlace(visits, cur).map((v) => v.id) : []);
+  }, [here, visits]);
   const nothingLit = !pointed && lit !== null && lit.stops.size === 0 && lit.trip.size === 0;
   const dimming = (lit !== null && !nothingLit) || !!pin?.at;
   if (!KEY) {
@@ -534,13 +545,16 @@ function DayMapAll({
           </HtmlMarker>
         )}
         {pin?.at && <ShowSpot at={pin.at} />}
-        {here && liveColor && <MeHere at={here.at} color={liveColor} me={me} />}
+        {here && liveColor && <MeHere at={here.at} color={liveColor} me={me} onStop={!!here.stop} />}
         {visits.map((v) => {
           const name = v.place ?? v.auto_name;
           const on = lit?.stops.has(v.id) ?? false;
           const dim = dimming && !on;
           const hovered = !viewOnly && (pointed?.stops.includes(v.id) ?? false); // (its name hides under the bubble's "what you were doing")
-          const mine = !!(here && liveColor && here.stop === v.id); // (where you are now: your picture's on it, so its name goes under the dot)
+          // Where you are now: your picture's on it, so its name goes under the dot, once (other
+          // visits there today are drawn on the same spot, and their names would show above it).
+          const mine = !!(here && liveColor && here.stop === v.id);
+          const atMine = mine || hereSpot.has(v.id);
           return (
             <HtmlMarker key={v.id} position={{ lat: v.lat, lng: v.lng }} zIndex={on ? 3 : 1}>
               <button
@@ -557,7 +571,7 @@ function DayMapAll({
                 className={`relative flex cursor-pointer flex-col items-center transition-[opacity,transform] duration-150 ${dim ? "opacity-35" : ""} ${on ? "scale-125" : ""}`}
                 style={{ transformOrigin: "bottom center" }}
               >
-                {name && !mine && (
+                {name && !atMine && (
                   <span
                     className={`mb-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold shadow-sm ${
                       v.place ? "bg-[#3e281b] text-[#faf6f0]" : "bg-[#faf6f0] text-[#3e281b] ring-1 ring-[#3e281b]/30"
@@ -1143,7 +1157,6 @@ function PointerTrack({ trips, onHit }: { trips: Trip[]; onHit: (keys: string[],
 // stay dashed: a whole missed trip uses a walk you recorded before between the same two places,
 // otherwise Google's walking route. Answers are kept in this browser.
 // (useFilledTrips: what it reads and saves, yours; or nothing, for someone else's day.)
-const NO_TRIPS: Trip[] = [];
 const YOURS = { trailCells, savedDrawings, saveDrawing, trustedRoutes, pastDrawings, rememberedRoute };
 const LOOK_ONLY = {
   trailCells: (async () => []) as unknown as typeof trailCells,
@@ -1194,8 +1207,8 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
     // Lines already saved for these pieces (061): drawn exactly that way, on every reload and
     // device. Asked once for the lot.
     const fresh = trips.flatMap((t) => t.pieces.map((_, i) => ({ t, i }))).filter(({ t, i }) => !asked.current.has(pieceKey(t, i)));
-    // (Not in the new way's trial: drawn fresh every time, nothing saved read back.)
-    const savedP = fresh.length && !googleOn() ? io.savedDrawings(fresh.map(({ t, i }) => drawKey(t, i))).catch(() => ({}) as Awaited<ReturnType<typeof savedDrawings>>) : null;
+    // (Saved lines are kept per way of drawing (drawKey has it): another way's are never used.)
+    const savedP = fresh.length ? io.savedDrawings(fresh.map(({ t, i }) => drawKey(t, i))).catch(() => ({}) as Awaited<ReturnType<typeof savedDrawings>>) : null;
     for (const t of trips) {
       t.pieces.forEach(async (p, i) => {
         const key = pieceKey(t, i);
@@ -1273,7 +1286,7 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
           return;
         }
         keepPiece(key, path && path.length >= 2 ? path : null, guessedNow);
-        if (path && path.length >= 2 && !googleOn())
+        if (path && path.length >= 2)
           void io.saveDrawing({ key: dk, path, guess: guessedNow, fromId: t.fromId, toId: t.toId, dots: p.dots?.length ?? 0, spread: spreadOf(p.dots) }).catch(() => {});
         } finally {
           if (!retrying) setDoneKeys((d) => new Set(d).add(key));
@@ -1330,7 +1343,6 @@ function useFilledTrips(trips: Trip[], points: RoutePoint[]): { trips: Trip[]; s
 type KeptPiece = { path: Spot[] | null; guess: boolean };
 const keptId = (k: string) => `mbm-piece:${PATH_ENGINE}:${k}`;
 function keptPiece(k: string): KeptPiece | undefined {
-  if (googleOn()) return undefined; // (trying the new way: drawn fresh every time)
   try {
     const v = localStorage.getItem(keptId(k));
     if (!v) return undefined;
@@ -2820,20 +2832,28 @@ function coveredIn(box: HTMLElement | null) {
 // opens, or grows, e.g. search results), the map slides so it's all in view.
 // Where you are now, like Find My: your picture in a white bubble, its point on the spot, with a
 // dot there pulsing in the colour of what you're doing. (No picture: your initial.)
-function MeHere({ at, color, me }: { at: Spot; color: string; me: { avatar: string | null; name: string | null } | null }) {
+// At a stop, its point touches the stop's own dot (no second dot), which pulses.
+function MeHere({ at, color, me, onStop = false }: { at: Spot; color: string; me: { avatar: string | null; name: string | null } | null; onStop?: boolean }) {
   return (
     <HtmlMarker position={at} zIndex={7} passive>
-      <span className="pointer-events-none relative flex flex-col items-center" style={{ transform: "translateY(5px)" }}>
+      <span className="pointer-events-none relative flex flex-col items-center" style={onStop ? undefined : { transform: "translateY(5px)" }}>
         <span className="rounded-full bg-white p-[3px] shadow-[0_4px_14px_rgb(0_0_0/0.28)]">
           <Avatar src={me?.avatar} name={me?.name} size={38} />
         </span>
         <svg width="16" height="9" viewBox="0 0 16 9" aria-hidden="true" className="-mt-px drop-shadow-[0_2px_2px_rgb(0_0_0/0.18)]">
           <path d="M0 0h16L9.2 8.2a1.6 1.6 0 0 1-2.4 0z" fill="#fff" />
         </svg>
-        <span className="relative mt-0.5 grid size-2.5 place-items-center">
-          <span className="absolute inline-flex size-5 animate-ping rounded-full opacity-50" style={{ background: color }} />
-          <span className="relative size-2.5 rounded-full border-[1.5px] border-white shadow" style={{ background: color }} />
-        </span>
+        {onStop ? (
+          // (Over the stop's dot, 16 px: just the pulse.)
+          <span className="relative grid size-4 place-items-center">
+            <span className="absolute inline-flex size-6 animate-ping rounded-full opacity-50" style={{ background: color }} />
+          </span>
+        ) : (
+          <span className="relative mt-0.5 grid size-2.5 place-items-center">
+            <span className="absolute inline-flex size-5 animate-ping rounded-full opacity-50" style={{ background: color }} />
+            <span className="relative size-2.5 rounded-full border-[1.5px] border-white shadow" style={{ background: color }} />
+          </span>
+        )}
       </span>
     </HtmlMarker>
   );

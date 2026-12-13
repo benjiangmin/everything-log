@@ -2,7 +2,6 @@ import type { NamedPlace } from "./arrival";
 import "server-only";
 import type { Outline } from "./buildings";
 import { learnDoors, type Passage } from "./doors";
-import { PATH_ENGINE } from "./engine";
 import { mbm } from "./supabase";
 import { DEFAULT_TZ, dayRange } from "./time";
 
@@ -56,6 +55,7 @@ export type Day = {
   loadedAt: number; // when the server read it (the live clock starts from here)
   finished: boolean; // the day's over (a few hours past its midnight): its routes can be saved
   locked: LockedTrip[] | null; // its saved routes (034_locked_days.sql): drawn as they are
+  lockedVersion?: string | null; // (the way they were drawn: used only when it's the way the page draws now)
   named?: NamedPlace[]; // (not finished days) your places with a building, for arriving (arrival.ts)
   busStops?: BusStop[]; // (103) spots you said are bus stops: waiting there is part of the trip
   pointsLater?: boolean; // the dots aren't in here: the browser fetches them itself (useDayPoints)
@@ -94,8 +94,10 @@ export async function getDay(dayKey: string, opts: { points?: boolean } = {}): P
   const lock = lockRow?.data as { trips?: LockedTrip[]; version?: string } | null;
   // (Its routes, only when they were drawn the way routes are drawn now: else they're drawn again,
   // and saved again. Dec 6: every finished day kept its sidewalk lines after the simpler routes.
-  // The day itself (its stops, Commutes) stays as it was either way.)
-  const locked = lock?.trips && lock.version === PATH_ENGINE.slice(0, 24) ? lock.trips : null;
+  // The day itself (its stops, Commutes) stays as it was either way. Which way that is gets picked
+  // in the page (groutes.ts), so the page checks: lockedVersion.)
+  const locked = lock?.trips ?? null;
+  const lockedVersion = lock?.version ?? null;
   // Otherwise: rebuild the day from the dots first (stops, Commutes: see 014_rebuild_day.sql), so
   // it's right every time you look. Falls back to the older repair if 014 isn't run yet.
   if (!lock?.trips) {
@@ -243,6 +245,7 @@ export async function getDay(dayKey: string, opts: { points?: boolean } = {}): P
     loadedAt: Date.now(),
     finished,
     locked,
+    lockedVersion,
     named,
     busStops: busRows.error
       ? []

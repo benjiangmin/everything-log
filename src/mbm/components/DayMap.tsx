@@ -152,6 +152,7 @@ export default function DayMap({
                 dayKey={day.dayKey}
                 finished={day.finished}
                 locked={day.locked}
+                lockedVersion={day.lockedVersion ?? null}
                 busStops={day.busStops}
                 walk={walk}
                 follow={follow}

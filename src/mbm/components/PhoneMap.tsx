@@ -47,6 +47,7 @@ export default function PhoneMap({ day, top, bottom, look = null, route = null, 
         dayKey={shown.dayKey}
         finished={shown.finished}
         locked={shown.locked}
+        lockedVersion={shown.lockedVersion ?? null}
         busStops={shown.busStops}
         topCover={top + 46}
         bottomCover={overBar + 40}
