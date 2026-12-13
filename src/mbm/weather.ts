@@ -8,6 +8,7 @@ export type Sky = {
   precip: Precip[];
   thunder: boolean;
   fog: boolean;
+  windy: boolean; // (sustained 18 mph or more, or gusts of 28: clouds hurry, gusts streak by, rain slants)
 };
 export type Icon = "sun" | "moon" | "sun-cloud" | "moon-cloud" | "cloud" | "fog" | "drizzle" | "rain" | "sleet" | "snow" | "hail" | "storm";
 export type Weather = { temp: number; label: string; sky: Sky; icon: Icon };
@@ -27,7 +28,7 @@ function iconFor(code: number, day: boolean): Icon {
   return "cloud";
 }
 
-const sky = (clouds: number, grey: number, precip: Precip[] = [], more: Partial<Sky> = {}): Sky => ({ clouds, grey, precip, thunder: false, fog: false, ...more });
+const sky = (clouds: number, grey: number, precip: Precip[] = [], more: Partial<Sky> = {}): Sky => ({ clouds, grey, precip, thunder: false, fog: false, windy: false, ...more });
 
 // Every WMO weather code Open-Meteo gives: what it's called, and what the sky shows.
 const CODES: Record<number, [string, Sky]> = {
@@ -64,15 +65,17 @@ const CODES: Record<number, [string, Sky]> = {
 export async function weatherAt(lat: number, lng: number): Promise<Weather | null> {
   try {
     // (Rounded: a few hundred metres is plenty for the weather, and says less about where you are.)
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(2)}&longitude=${lng.toFixed(2)}&current=temperature_2m,weather_code,is_day&temperature_unit=fahrenheit`;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(2)}&longitude=${lng.toFixed(2)}&current=temperature_2m,weather_code,is_day,wind_speed_10m,wind_gusts_10m&temperature_unit=fahrenheit&wind_speed_unit=mph`;
     const res = await fetch(url, { signal: AbortSignal.timeout(2500), cache: "no-store" });
     if (!res.ok) return null;
-    const body = (await res.json()) as { current?: { temperature_2m?: number; weather_code?: number; is_day?: number } };
+    const body = (await res.json()) as { current?: { temperature_2m?: number; weather_code?: number; is_day?: number; wind_speed_10m?: number; wind_gusts_10m?: number } };
     const temp = body.current?.temperature_2m;
     const code = body.current?.weather_code;
     if (typeof temp !== "number" || typeof code !== "number") return null;
     const [label, s] = CODES[code] ?? [null, sky(0, 0)];
-    return label ? { temp: Math.round(temp), label, sky: s, icon: iconFor(code, body.current?.is_day !== 0) } : null;
+    if (!label) return null;
+    const windy = (body.current?.wind_speed_10m ?? 0) >= 18 || (body.current?.wind_gusts_10m ?? 0) >= 28;
+    return { temp: Math.round(temp), label: windy ? `${label}, windy` : label, sky: { ...s, windy }, icon: iconFor(code, body.current?.is_day !== 0) };
   } catch {
     return null;
   }

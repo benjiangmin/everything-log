@@ -157,7 +157,7 @@ export default function HomeStage({
       {p.stars > 0 && <Stars opacity={p.stars} />}
       {weather && room && (
         <div className="pointer-events-none absolute hidden lg:block" style={{ left: room.left, top: room.top, width: room.width, height: room.height }}>
-          <HomeWeather sky={weather.sky} dark={dark} width={room.width} height={room.height} />
+          <HomeWeather sky={weather.sky} dark={dark} night={phase === "night"} width={room.width} height={room.height} />
         </div>
       )}
 
@@ -320,6 +320,8 @@ export function HomeGreeting({
       className="flex h-full flex-col justify-center rounded-[28px] border-[1.5px] px-6 py-5"
       style={{ borderColor: "var(--home-line, var(--ink))", color: "var(--home-ink, var(--ink))" }}
     >
+      {/* The date and hello stay centred in the box; the weather hangs just under them. */}
+      <div className="relative">
       <p className="text-sm font-semibold" style={{ color: "var(--home-muted, var(--muted))" }}>
         {dateLabel}
       </p>
@@ -329,7 +331,7 @@ export function HomeGreeting({
       </h1>
       {/* The weather now: its picture, the temperature, and what it's doing. */}
       {weather && (
-        <p className="mt-3 flex items-center gap-2">
+        <p className="mt-3 flex items-center gap-2 lg:absolute lg:left-0 lg:top-full">
           <WeatherIcon icon={weather.icon} />
           <span className="font-display text-xl font-semibold tabular-nums">{weather.temp}°</span>
           <span className="text-base" style={{ color: "var(--home-muted, var(--muted))" }}>
@@ -337,6 +339,7 @@ export function HomeGreeting({
           </span>
         </p>
       )}
+      </div>
     </section>
   );
 }
