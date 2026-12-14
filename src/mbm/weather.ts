@@ -25,7 +25,8 @@ export async function weatherAt(lat: number, lng: number): Promise<Weather | nul
 
 // ---- The National Weather Service: the nearest station's latest report (US only) ----
 const NWS = { headers: { "User-Agent": "MinuteByMinute (https://minutexminute.com)", Accept: "application/geo+json" } };
-const stations = new Map<string, string[]>(); // (rounded spot → its nearest few stations' ids, while the server's up)
+// (Rounded spot → its nearest few stations' ids, and its hourly forecast's address, while the server's up.)
+const places = new Map<string, { stations: string[]; hourly: string | null }>();
 
 async function nws<T>(url: string, ms: number): Promise<T | null> {
   const res = await fetch(url, { ...NWS, signal: AbortSignal.timeout(ms), cache: "no-store" });
@@ -35,16 +36,20 @@ async function nws<T>(url: string, ms: number): Promise<T | null> {
 
 async function observed(lat: number, lng: number): Promise<Weather | null> {
   const spot = `${lat.toFixed(2)},${lng.toFixed(2)}`;
-  let near = stations.get(spot);
-  if (!near) {
-    const point = await nws<{ properties?: { observationStations?: string } }>(`https://api.weather.gov/points/${spot}`, 2500);
+  let place = places.get(spot);
+  if (!place) {
+    const point = await nws<{ properties?: { observationStations?: string; forecastHourly?: string } }>(`https://api.weather.gov/points/${spot}`, 2500);
     const list = point?.properties?.observationStations;
     if (!list) return miss(`no NWS point for ${spot}`); // (outside the US, or it didn't answer)
     const found = await nws<{ features?: { properties?: { stationIdentifier?: string } }[] }>(list, 2500);
-    near = (found?.features ?? []).map((f) => f.properties?.stationIdentifier).filter((id): id is string => !!id).slice(0, 3);
-    if (!near.length) return miss(`no stations near ${spot}`);
-    stations.set(spot, near);
+    const ids = (found?.features ?? []).map((f) => f.properties?.stationIdentifier).filter((id): id is string => !!id).slice(0, 3);
+    if (!ids.length) return miss(`no stations near ${spot}`);
+    place = { stations: ids, hourly: point?.properties?.forecastHourly ?? null };
+    places.set(spot, place);
   }
+  const near = place.stations;
+  // The forecast for this hour, asked alongside (for the clouds the station can't see).
+  const forecastP = place.hourly ? thisHour(place.hourly).catch(() => null) : Promise.resolve(null);
   // The nearest station with a fresh report (some report rarely, or leave out what they saw): the
   // next nearest otherwise.
   type Value = { value: number | null } | undefined;
@@ -60,16 +65,33 @@ async function observed(lat: number, lng: number): Promise<Weather | null> {
     const text = (o.textDescription ?? "").trim();
     const layers = o.cloudLayers ?? [];
     if (!text && !layers.length) continue; // (it didn't say what it saw)
-    const s = fromReport(text, layers);
+    let s = fromReport(text, layers);
+    // A station's cloud sensor only sees clouds up to 12,000 feet: "Clear" can be under a high
+    // cloud deck (Dec 13: "Clear" at the airport, mostly cloudy out). So the cloudier of it and
+    // the forecast for this hour. (What's falling: only what the station saw.)
+    const forecast = await forecastP;
+    if (forecast) {
+      const fc = fromReport(forecast, []).clouds;
+      if (fc > s.clouds) s = { ...s, clouds: fc, grey: fc >= 6 ? 0.55 : fc >= 5 ? 0.3 : 0.1 };
+    }
     const c = o.temperature?.value;
     // (km/h → mph)
     const windy = (o.windSpeed?.value ?? 0) * 0.621 >= 18 || (o.windGust?.value ?? 0) * 0.621 >= 28;
-    const label = text || "Cloudy";
+    const label = (forecast && fromReport(forecast, []).clouds > fromReport(text, layers).clouds ? forecast : text) || "Cloudy";
     // (For now: what it went with, in the server's log.)
-    console.info(`[weather] ${station} at ${o.timestamp}: "${text}", clouds ${layers.map((l) => l.amount).join(" ") || "none"} → ${s.clouds} clouds`);
+    console.info(`[weather] ${station} at ${o.timestamp}: "${text}", clouds ${layers.map((l) => l.amount).join(" ") || "none"}; forecast "${forecast ?? "?"}" → ${s.clouds} clouds`);
     return { temp: typeof c === "number" ? Math.round((c * 9) / 5 + 32) : 0, label: windy ? `${label}, windy` : label, sky: { ...s, windy } };
   }
   return miss(`no fresh report from ${near.join(", ")}`);
+}
+
+// The hourly forecast's words for now ("Mostly Cloudy", "Chance Light Snow"…).
+async function thisHour(url: string): Promise<string | null> {
+  const f = await nws<{ properties?: { periods?: { startTime: string; endTime: string; shortForecast?: string }[] } }>(url, 2500);
+  const now = Date.now();
+  const periods = f?.properties?.periods ?? [];
+  const p = periods.find((x) => +new Date(x.startTime) <= now && now < +new Date(x.endTime)) ?? periods[0];
+  return p?.shortForecast?.trim() || null;
 }
 
 // (Why there's no weather, in the server's log.)
