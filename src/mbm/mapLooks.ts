@@ -14,7 +14,7 @@ export const isMapLook = (v: unknown): v is MapLook => MAP_LOOKS.some((l) => l.l
 
 // Your routes and your places' buildings: the line, the line you're pointing at, a building's
 // edge and its fill.
-export type RouteColor = "mocha" | "black" | "white" | "red" | "orange" | "blue" | "green" | "purple";
+export type RouteColor = "mocha" | "black" | "white" | "red" | "orange" | "blue" | "green" | "purple" | "pink";
 export type Paint = { route: string; lit: string; edge: string; fill: string };
 export const ROUTE_COLORS: { id: RouteColor; label: string; paint: Paint }[] = [
   { id: "mocha", label: "Mocha", paint: { route: "#7f5539", lit: "#d4a373", edge: "#3e281b", fill: "#d4a373" } },
@@ -25,6 +25,7 @@ export const ROUTE_COLORS: { id: RouteColor; label: string; paint: Paint }[] = [
   { id: "blue", label: "Blue", paint: { route: "#2f6fb3", lit: "#6aa6e0", edge: "#1b4677", fill: "#6aa6e0" } },
   { id: "green", label: "Green", paint: { route: "#2f8a4c", lit: "#6cc08a", edge: "#1b5a2f", fill: "#6cc08a" } },
   { id: "purple", label: "Purple", paint: { route: "#7a4fb3", lit: "#ab88dd", edge: "#4b2d75", fill: "#ab88dd" } },
+  { id: "pink", label: "Pink", paint: { route: "#d6457f", lit: "#f08cb4", edge: "#8f1f4d", fill: "#f08cb4" } }, // (145)
 ];
 export const isRouteColor = (v: unknown): v is RouteColor => ROUTE_COLORS.some((c) => c.id === v);
 export const paintOf = (id: RouteColor | null | undefined): Paint => (ROUTE_COLORS.find((c) => c.id === id) ?? ROUTE_COLORS[0]).paint;

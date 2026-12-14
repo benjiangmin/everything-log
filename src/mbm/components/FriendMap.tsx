@@ -6,6 +6,7 @@ import type { Activity, Block, LockedTrip, RoutePoint, Visit } from "@/mbm/data"
 import type { Profile } from "@/app/mbm/social/actions";
 import { friendDrawn, friendVisits } from "@/mbm/friendDay";
 import type { How } from "./HowIcon";
+import { isRouteColor } from "@/mbm/mapLooks";
 
 // Someone's day on the map: the same map as their own Day page (each stop with its building, every
 // route dot, a finished day's saved routes), in your own map style. Just to look at: nothing to
@@ -23,7 +24,7 @@ export default function FriendMap({
   frameless = false,
   topCover = 0,
 }: {
-  profile: Pick<Profile, "stops" | "route" | "locked" | "drawn" | "day" | "today" | "avatar" | "name" | "now">;
+  profile: Pick<Profile, "stops" | "route" | "locked" | "drawn" | "day" | "today" | "avatar" | "name" | "now" | "routeColor">;
   tz: string;
   blocks: Block[];
   activities: Activity[];
@@ -59,6 +60,8 @@ export default function FriendMap({
           drawn={friendDrawn(p)}
           gestures="greedy"
           viewOnly
+          // (Their routes in their own colour, 145; without it, yours.)
+          route={isRouteColor(p.routeColor) ? p.routeColor : null}
           topCover={topCover}
           // Today: where they are now, their picture on it (in the colour of what they're doing).
           liveColor={p.today ? (p.now?.color ?? "#7f5539") : null}

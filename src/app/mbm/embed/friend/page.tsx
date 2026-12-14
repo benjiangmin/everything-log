@@ -31,9 +31,10 @@ async function Inner({ searchParams }: { searchParams: PageProps<"/mbm/embed/fri
   const day = typeof sp.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.day) ? sp.day : null;
   if (!id) return <p className="grid size-full place-items-center text-sm text-muted">Nobody to show.</p>;
   const client = await mbm();
-  const [{ data }, { data: prof }] = await Promise.all([
+  const [{ data }, { data: prof }, { data: theirs }] = await Promise.all([
     client.rpc("social_profile", { p_user: id, p_day: day, p_tz: mbmTz() }),
     client.from("profiles").select("map_look, map_route").eq("user_id", user.id).maybeSingle(),
+    client.rpc("social_route_color", { p_user: id }), // (145: their routes' colour; before it, yours)
   ]);
   let p = data as Profile | null;
   if (!p?.stops) return <p className="grid size-full place-items-center px-6 text-center text-sm text-muted">No map to show.</p>;
@@ -46,5 +47,5 @@ async function Inner({ searchParams }: { searchParams: PageProps<"/mbm/embed/fri
   // (cover: points at the bottom the app covers, its bar's card in the full-screen map.)
   const c = Number(sp.cover);
   const cover = Number.isFinite(c) && c > 0 && c < 400 ? c : 0;
-  return <PhoneFriendMap profile={p} tz={mbmTz()} look={isMapLook(look) ? look : null} route={isRouteColor(route) ? route : null} cover={cover} zoom={sp.zoom === "1"} />;
+  return <PhoneFriendMap profile={p} tz={mbmTz()} look={isMapLook(look) ? look : null} route={isRouteColor(theirs) ? theirs : isRouteColor(route) ? route : null} cover={cover} zoom={sp.zoom === "1"} />;
 }
