@@ -27,6 +27,7 @@ import { splitLegs } from "@/mbm/legs";
 import { makeTrails } from "@/mbm/trails";
 import { buildingAt, nearOutline } from "@/mbm/buildings";
 import { isMoving } from "@/mbm/moving";
+import { HowIcon, type How } from "./HowIcon";
 import { cantMoveTo, pickIsNear } from "@/mbm/nearcheck";
 
 // The stretch you're hovering on the day bar. moving: light up the route (Commute); still: the
@@ -80,6 +81,7 @@ function DayMapAll({
   blocks = [],
   activities = [],
   onPointer,
+  onHows,
   gestures = "cooperative",
   topCover = 0,
   bottomCover = 0,
@@ -114,6 +116,7 @@ function DayMapAll({
   blocks?: Block[];
   activities?: Activity[];
   onPointer?: (spans: { start: number; end: number }[] | null) => void; // what you're pointing at, for the day bar
+  onHows?: (hows: { start: number; end: number; how: How }[]) => void; // how each trip went, for the day bar's names
   tz: string;
   focus: Focus | null;
   pin?: Pin | null;
@@ -227,6 +230,12 @@ function DayMapAll({
     },
     [lockedNow, drawnNow, filled.trips, visits, busWaits, doors, streets],
   );
+  // (How each trip went, to the day bar: its names for commutes are their way of getting there.)
+  const howKey = trips.map((t) => `${t.key}:${t.start}:${t.end}:${t.pieces.reduce((n, p) => n + (p.dots?.length ?? 0), 0)}`).join("|");
+  useEffect(() => {
+    onHows?.(trips.map((t) => ({ start: t.start, end: t.end, how: howOf(t) })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- (when the trips change, not each render)
+  }, [howKey]);
   // (143) Your own day, all drawn: the routes as drawn here, saved for your profile, so it shows
   // them the same (each time they change, once they've settled).
   const lastDrawn = useRef<string | null>(null);
@@ -848,7 +857,6 @@ type Row = { key: string; color: string; title: string; detail: string; untracke
 
 // How a trip went: the way it spent the most time moving (walk, bike, or a ride), a ride that
 // waited at a bus stop being a bus. No dots: by its overall pace.
-type How = "walk" | "bike" | "bus" | "car";
 function howOf(t: Trip): How {
   const time = { walk: 0, bike: 0, ride: 0 };
   for (const p of t.pieces) for (const l of p.dots ? splitLegs(p.dots) : []) if (l.mode in time) time[l.mode as keyof typeof time] += l.end - l.start;
@@ -858,41 +866,6 @@ function howOf(t: Trip): How {
   return time[top] ? (top as How) : (t.pace ?? 0) > 2.5 ? "bike" : "walk";
 }
 
-// Small line icons for how a trip went.
-function HowIcon({ how }: { how: How }) {
-  const d: Record<How, ReactNode> = {
-    walk: (
-      <>
-        <circle cx="13" cy="4" r="1.6" />
-        <path d="M10 21l2.5-6 2.5 2v4M12.5 15l-1-5 3 1 2 2.5M11.5 10l-3 2.5v3" />
-      </>
-    ),
-    bike: (
-      <>
-        <circle cx="5.5" cy="16.5" r="3.5" />
-        <circle cx="18.5" cy="16.5" r="3.5" />
-        <path d="M5.5 16.5l4-7h6l3 7M9.5 9.5l3 7h-7M14 6h3" />
-      </>
-    ),
-    bus: (
-      <>
-        <rect x="5" y="3" width="14" height="15" rx="2.5" />
-        <path d="M5 11h14M8 18v2.5M16 18v2.5M8.5 14.5h.01M15.5 14.5h.01" />
-      </>
-    ),
-    car: (
-      <>
-        <path d="M4 16v-3.5L6.5 7h11l2.5 5.5V16z" />
-        <path d="M4 12.5h16M7 16v2.5M17 16v2.5" />
-      </>
-    ),
-  };
-  return (
-    <svg viewBox="0 0 24 24" aria-label={how} className="size-5 shrink-0 text-paper/80" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      {d[how]}
-    </svg>
-  );
-}
 
 // A trip, named after the moving entry during it (Commute, or later Running…). Never after a
 // still one like a class: if no moving entry covers it, it's just a trip nothing was tracked for.
@@ -1064,7 +1037,7 @@ function Tip({ x, y, rows: all, heading, cover = 0, under, gap = 14 }: { x: numb
       <ul className="flex flex-col gap-2">
         {rows.map((r) => (
           <li key={r.key} className="flex items-center gap-2.5 leading-tight">
-            {r.how && <HowIcon how={r.how} />}
+            {r.how && <HowIcon how={r.how} className="size-5 text-paper/80" />}
             <div>
               <p className={`flex items-center gap-1.5 text-sm font-semibold ${r.hint ? "whitespace-nowrap" : ""}`}>
                 <span className="size-2 shrink-0 rounded-full ring-1 ring-paper/40" style={{ background: r.color }} />

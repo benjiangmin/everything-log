@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
 import { useSaving } from "./saving";
+import { HowIcon, type How } from "./HowIcon";
 import type { Activity, Block, PhoneUse } from "@/mbm/data";
 import { clock, span, zonedTime } from "@/mbm/time";
 import type { Placed } from "./segments";
@@ -48,9 +49,11 @@ export default function DayBar({
   onSelectPlan,
   onHoverPlan,
   resting = false,
+  hows = [],
   quiet = false,
 }: {
   resting?: boolean; // (the day box, big: names over and under the entries while you're not in it)
+  hows?: { start: number; end: number; how: How }[]; // (how each trip went: a commute's name is its icon)
   quiet?: boolean; // (the pointer's in the day box: those names fade out)
   plans?: DayPlan[];
   onTuck?: (b: Block) => Promise<string | null>; // (a problem, or null) a sandwiched entry (Work, Coffee, Work): under one joined Work
@@ -606,22 +609,35 @@ export default function DayBar({
     const inner = barWidth - 6;
     const fromMap = markArrows && marks?.length ? marks : null;
     const taken: Record<"up" | "down", [number, number][]> = { up: [], down: [] };
-    const out: { id: string; name: string; color: string; x: number; left: number; w: number; side: "up" | "down" }[] = [];
+    const out: { id: string; name: string; color: string; x: number; left: number; w: number; side: "up" | "down"; how: How | null }[] = [];
+    // A commute's way of getting there: the trip that overlaps it most (none known: its name).
+    const howFor = (p: { start: number; end: number }) => {
+      let best: How | null = null;
+      let most = 0;
+      for (const h of hows) {
+        const o = Math.min(h.end, p.end) - Math.max(h.start, p.start);
+        if (o > most) [best, most] = [h.how, o];
+      }
+      return best;
+    };
     const seen = main
       .filter((p) => p.end > from && p.start < to)
       .map((p) => ({ p, a: nameOf(p.block) }))
-      // (Pointing at a place or a trip on the map: just the entries there, a commute too.)
-      .filter(({ p, a }) => a && (fromMap ? fromMap.some((m) => m.start < p.end && m.end > p.start) : !isMoving(a.name)))
+      // (Pointing at a place or a trip on the map: just the entries there. Commutes too, shown by
+      // how they went: see below.)
+      .filter(({ p, a }) => a && (fromMap ? fromMap.some((m) => m.start < p.end && m.end > p.start) : true))
       .sort((x, y) => Math.min(y.p.end, to) - Math.max(y.p.start, from) - (Math.min(x.p.end, to) - Math.max(x.p.start, from)));
     for (const { p, a } of seen) {
       const x = 3 + (inner * mid(p)) / 100;
-      const w = Math.ceil(ctx.measureText(a!.name).width) + 12 * 2 + 8 + 6; // (padding, the dot, the gap after it)
+      const how = isMoving(a!.name) ? howFor(p) : null;
+      // (A commute with a known way: just its icon, in a small round tag.)
+      const w = how ? REST_PILL : Math.ceil(ctx.measureText(a!.name).width) + 12 * 2 + 8 + 6; // (padding, the dot, the gap after it)
       const left = Math.max(0, Math.min(barWidth - w, x - w / 2));
       const free = (side: "up" | "down") => taken[side].every(([l, r]) => left + w + REST_GAP <= l || left >= r + REST_GAP);
       const side = free("up") ? "up" : free("down") ? "down" : null;
       if (!side) continue;
       taken[side].push([left, left + w]);
-      out.push({ id: p.block.id, name: a!.name, color: a!.color ?? "#a98467", x, left, w, side });
+      out.push({ id: p.block.id, name: a!.name, color: a!.color ?? "#a98467", x, left, w, side, how });
     }
     return out;
   })();
@@ -750,13 +766,23 @@ export default function DayBar({
             <div key={`rest-${l.id}`} aria-hidden="true" className={`pointer-events-none ${fade}`}>
               <span className="absolute z-10 w-px -translate-x-1/2 bg-muted/60" style={{ left: l.x, top: y0, height: Math.max(0, y1 - y0) }} />
               <span className="absolute z-20 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-muted ring-[1.5px] ring-paper" style={{ left: l.x, top: edgeY }} />
-              <div
-                className="absolute z-20 flex items-center gap-1.5 whitespace-nowrap rounded-full bg-surface/70 px-3 text-[13px] font-semibold text-ink ring-1 ring-line"
-                style={{ left: l.left, width: l.w, top: pillTop, height: REST_PILL }}
-              >
-                <span className="size-2 shrink-0 rounded-full ring-1 ring-ink/25" style={{ background: l.color }} />
-                {l.name}
-              </div>
+              {l.how ? (
+                <div
+                  title={l.name}
+                  className="absolute z-20 grid place-items-center rounded-full bg-surface/70 text-ink ring-1 ring-line"
+                  style={{ left: l.left, width: l.w, top: pillTop, height: REST_PILL }}
+                >
+                  <HowIcon how={l.how} className="size-4" />
+                </div>
+              ) : (
+                <div
+                  className="absolute z-20 flex items-center gap-1.5 whitespace-nowrap rounded-full bg-surface/70 px-3 text-[13px] font-semibold text-ink ring-1 ring-line"
+                  style={{ left: l.left, width: l.w, top: pillTop, height: REST_PILL }}
+                >
+                  <span className="size-2 shrink-0 rounded-full ring-1 ring-ink/25" style={{ background: l.color }} />
+                  {l.name}
+                </div>
+              )}
             </div>
           );
         })}
@@ -1136,6 +1162,13 @@ export default function DayBar({
             };
             const colorOf = (x: typeof m) => byId.get(x.block.activity_id ?? "")?.color ?? "#a98467";
             const ink = Math.max(...[b, m, af].map((x) => lum(colorOf(x)))) <= 0.183 ? "#fff" : "#000";
+            // (The pair only where there's room for both: if either arc would rise higher than it
+            // runs across, it's a tall hook over a sliver, so neither is drawn.)
+            const arrows = [
+              [sx, mid - 12],
+              [ex, mid + 12],
+            ];
+            if (arrows.some(([x0, x1]) => Math.abs(x1 - x0) < lift * 1.2)) return null;
             return (
               <svg aria-hidden="true" className="tuck-arrows pointer-events-none absolute inset-0 z-30 overflow-visible" width={barWidth - 6} height={height}>
                 <defs>
@@ -1144,9 +1177,8 @@ export default function DayBar({
                   </marker>
                 </defs>
                 {/* (Heads a little apart, either side of the middle.) */}
-                {[arc(sx, mid - 12), arc(ex, mid + 12)].map((d) => (
+                {arrows.map(([x0, x1]) => arc(x0, x1)).map((d) => (
                   <g key={d}>
-                    {/* (A soft edge under it, so it reads over any color.) */}
                     <path d={d} fill="none" stroke={ink} strokeWidth="2" strokeLinecap="round" markerEnd="url(#tuck-head)" />
                     <circle cx={d.split(/[ ,MC]/).filter(Boolean).map(Number)[0]} cy={y} r="2.5" fill={ink} />
                   </g>

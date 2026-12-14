@@ -1,5 +1,6 @@
 "use client";
 
+import type { How } from "./HowIcon";
 import dynamic from "next/dynamic";
 import { useState, useTransition } from "react";
 import { unlockDay } from "@/app/mbm/actions";
@@ -20,6 +21,7 @@ export default function DayMap({
   liveColor = null,
   me = null,
   onPointer,
+  onHows,
   gestures = "cooperative",
   bare = false,
   walk = null,
@@ -38,6 +40,7 @@ export default function DayMap({
   liveColor?: string | null;
   me?: { avatar: string | null; name: string | null } | null; // (your picture: where you are now)
   onPointer?: (spans: { start: number; end: number }[] | null) => void;
+  onHows?: (hows: { start: number; end: number; how: How }[]) => void; // (how each trip went: the day bar's names)
   dots?: boolean; // (the day page's bubble has its own "Show dots": it says)
 }) {
   const empty =
@@ -147,6 +150,7 @@ export default function DayMap({
                 liveColor={liveColor}
                 me={me}
                 onPointer={onPointer}
+                onHows={onHows}
                 gestures={gestures}
                 topCover={bare ? 150 : 0}
                 dayKey={day.dayKey}

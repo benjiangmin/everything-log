@@ -10,6 +10,7 @@ import { undoable } from "@/mbm/undo";
 import UndoButtons from "./UndoButtons";
 import DayBar, { type DayPlan } from "./DayBar";
 import DayMap from "./DayMap";
+import type { How } from "./HowIcon";
 import type { Focus } from "./DayMapInner";
 import NowChip from "./NowChip";
 import PlanPrompt from "./PlanPrompt";
@@ -70,7 +71,8 @@ export default function DayView({
   const folded = useSyncExternalStore(subscribe, readFolded, () => false);
   const router = useRouter();
   const [marks, setMarks] = useState<{ start: number; end: number }[] | null>(null); // hovering the map → outlined on the bar
-  const [marksFromMap, setMarksFromMap] = useState(false); // (the "v" over them only then: the bar's own hover has its bubble)
+  const [marksFromMap, setMarksFromMap] = useState(false);
+  const [hows, setHows] = useState<{ start: number; end: number; how: How }[]>([]); // (how each trip went, from the map: the bar's names for commutes) // (the "v" over them only then: the bar's own hover has its bubble)
   useNoPageZoom();
 
   // Arriving from a stats tile: what it's about, flashed on the bar and lit on the map, then gone
@@ -119,6 +121,7 @@ export default function DayView({
       onSelect={(b) => openMbm({ kind: "edit", dayKey: day.dayKey, blockId: b.id })}
       marks={marks}
       markArrows={marksFromMap}
+      hows={hows}
       spotlight={spotlight?.bar ?? null}
       plans={plans}
       onLift={async (b) => {
@@ -181,6 +184,7 @@ export default function DayView({
           day={day}
           focus={focus ?? spotFocus}
           pin={pin}
+          onHows={setHows}
           onPointer={(m) => {
             setMarksFromMap(true);
             setMarks(m);

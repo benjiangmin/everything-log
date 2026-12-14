@@ -6,7 +6,22 @@ import { createPortal } from "react-dom";
 // A popup (dropdown list, calendar, time picker) drawn over the whole page, so a box it sits in
 // can't cut it off. It opens below what it belongs to, or above when there's no room below,
 // and follows it when the page scrolls.
-export default function Floating({ anchor, popRef, children, className = "", match = true }: { anchor: RefObject<HTMLElement | null>; popRef: RefObject<HTMLDivElement | null>; children: ReactNode; className?: string; match?: boolean }) {
+// end: line its right edge up with the anchor's (for a small button near the right of the screen).
+export default function Floating({
+  anchor,
+  popRef,
+  children,
+  className = "",
+  match = true,
+  end = false,
+}: {
+  anchor: RefObject<HTMLElement | null>;
+  popRef: RefObject<HTMLDivElement | null>;
+  children: ReactNode;
+  className?: string;
+  match?: boolean;
+  end?: boolean;
+}) {
   useLayoutEffect(() => {
     const place = () => {
       const a = anchor.current;
@@ -20,7 +35,8 @@ export default function Floating({ anchor, popRef, children, className = "", mat
       const fitsBelow = r.bottom + gap + h <= window.innerHeight - 8;
       const fitsAbove = r.top - gap - h >= 8;
       p.style.top = `${fitsBelow || !fitsAbove ? r.bottom + gap : r.top - gap - h}px`;
-      p.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8))}px`;
+      // (At least 16 px clear of the window's sides.)
+      p.style.left = `${Math.max(16, Math.min(end ? r.right - w : r.left, window.innerWidth - w - 16))}px`;
       p.style.visibility = "visible";
     };
     place();

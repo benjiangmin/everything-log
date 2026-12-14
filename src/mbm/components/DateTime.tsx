@@ -232,7 +232,7 @@ export function DatePicker({
       )}
       {bad && <p className="mt-1.5 text-sm text-danger">That date doesn&apos;t look right. Try MM/DD/YYYY.</p>}
       {open && (
-        <Floating anchor={field} popRef={pop} match={false}>
+        <Floating anchor={field} popRef={pop} match={false} end={compact}>
         <div role="dialog" aria-label={label ?? "Pick a day"} onMouseDown={(e) => e.preventDefault()} className="w-72 rounded-card bg-paper p-4 font-sans text-base font-normal shadow-xl shadow-ink/15 ring-1 ring-line">
           <div className="mb-3 flex items-center justify-between">
             <Step dir={-1} disabled={!canPrev} onClick={() => step(-1)} />
