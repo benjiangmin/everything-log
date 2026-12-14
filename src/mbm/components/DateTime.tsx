@@ -87,6 +87,7 @@ export function DatePicker({
   className = "w-full",
   big = false,
   disabled = false,
+  compact = false,
 }: {
   value?: string;
   defaultValue?: string;
@@ -99,6 +100,7 @@ export function DatePicker({
   className?: string;
   big?: boolean; // the setup's large underlined look
   disabled?: boolean;
+  compact?: boolean; // just the calendar button, no field (the Day page's "go to a day")
 }) {
   const [own, setOwn] = useState(defaultValue ?? "");
   const current = value ?? own;
@@ -166,6 +168,25 @@ export function DatePicker({
   return (
     <div ref={box} className={`relative ${className}`}>
       {name && <input type="hidden" name={name} value={current} />}
+      {compact && (
+        <div ref={field} className="flex">
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={toggle}
+            aria-label={label ?? "Pick a day"}
+            title={label ?? "Pick a day"}
+            aria-expanded={open}
+            className={`grid size-8 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-surface hover:text-ink ${open ? "bg-surface text-ink" : ""}`}
+          >
+            <Icon>
+              <rect x="3.5" y="5" width="17" height="15" rx="3" />
+              <path d="M3.5 10h17M8 3v4M16 3v4" />
+            </Icon>
+          </button>
+        </div>
+      )}
+      {!compact && (
       <div
         ref={field}
         className={
@@ -208,6 +229,7 @@ export function DatePicker({
           </Icon>
         </button>
       </div>
+      )}
       {bad && <p className="mt-1.5 text-sm text-danger">That date doesn&apos;t look right. Try MM/DD/YYYY.</p>}
       {open && (
         <Floating anchor={field} popRef={pop} match={false}>
@@ -270,7 +292,7 @@ export function DatePicker({
               </div>
             </>
           )}
-          {current && !name && onChange && (
+          {current && !name && onChange && !compact && (
             <button type="button" onClick={() => pick("")} className="mt-2 text-xs font-semibold text-muted hover:text-ink">
               Clear
             </button>

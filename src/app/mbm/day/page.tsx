@@ -10,6 +10,7 @@ import type { DayPlan } from "@/mbm/components/DayBar";
 import { dayKeyOf, dayRange, dayTitle, isDayKey, shiftDay } from "@/mbm/time";
 import DayView from "@/mbm/components/DayView";
 import NoPhoneHint from "@/mbm/components/NoPhoneHint";
+import DayJump from "@/mbm/components/DayJump";
 
 export const metadata = { title: "Day" };
 
@@ -83,6 +84,8 @@ async function MbmDay({ day: asked, show, showAt }: { day?: string; show: "unmar
                 <path d="M15 5l-7 7 7 7" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </Link>
+            {/* Any day, from the app's own calendar. */}
+            <DayJump dayKey={dayKey} today={today} />
             {!isToday && (
               <Link href="/day" className="rounded-control px-3 py-2 text-sm font-semibold transition-colors hover:bg-surface">
                 Today

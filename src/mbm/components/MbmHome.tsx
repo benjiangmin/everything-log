@@ -192,6 +192,7 @@ export default function MbmHome({ day, renderedAt, pins, here = null }: { day: D
                 <button
                   type="button"
                   onClick={() => setPinPicking((x) => !x)}
+                  data-pin-toggle
                   aria-label="Pin a job"
                   className="grid min-h-[106px] w-full place-items-center rounded-[18px] border-[1.5px] border-dashed border-ink/50 text-muted transition-colors hover:border-ink hover:text-ink"
                 >
@@ -424,8 +425,19 @@ function SwitchIcon() {
 function PinPicker({ jobs, onPick, onClose }: { jobs: Activity[]; onPick: (id: string) => void; onClose: () => void }) {
   const [q, setQ] = useState("");
   const shown = jobs.filter((a) => a.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 30);
+  // A click or tap anywhere else closes it (but not the + that opens it: that toggles it itself).
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const away = (e: PointerEvent) => {
+      const t = e.target as Element | null;
+      if (box.current?.contains(t) || t?.closest("[data-pin-toggle]")) return;
+      onClose();
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [onClose]);
   return (
-    <div className="absolute left-0 top-full z-30 mt-2 w-64 rounded-[16px] bg-paper p-2 shadow-xl ring-1 ring-line">
+    <div ref={box} className="absolute left-0 top-full z-30 mt-2 w-64 rounded-[16px] bg-paper p-2 shadow-xl ring-1 ring-line">
       <input
         autoFocus
         value={q}

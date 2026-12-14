@@ -1124,10 +1124,18 @@ export default function DayBar({
               const back = Math.min(22, Math.abs(x1 - x0) * 0.4);
               return `M${x0},${y} C${x0 + dir * Math.abs(x1 - x0) * 0.1},${y - lift} ${x1 - dir * back},${y - lift} ${x1},${y - 2}`;
             };
-            // (Black, or white on dark entries: by how light the one going under is.)
-            const hex = (byId.get(m.block.activity_id ?? "")?.color ?? "#a98467").replace("#", "");
-            const [r, g, bl] = [0, 2, 4].map((k) => parseInt(hex.slice(k, k + 2), 16) / 255);
-            const ink = 0.2126 * r + 0.7152 * g + 0.0722 * bl < 0.45 ? "#fff" : "#000";
+            // (Black; white only when every entry they cross is truly dark: white reads on each one
+            // as clearly as body text, a 4.5:1 contrast. No outline either way.)
+            const lum = (color: string) => {
+              const hex = color.replace("#", "");
+              const [r, g, bl] = [0, 2, 4].map((k) => {
+                const c = parseInt(hex.slice(k, k + 2), 16) / 255;
+                return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+              });
+              return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+            };
+            const colorOf = (x: typeof m) => byId.get(x.block.activity_id ?? "")?.color ?? "#a98467";
+            const ink = Math.max(...[b, m, af].map((x) => lum(colorOf(x)))) <= 0.183 ? "#fff" : "#000";
             return (
               <svg aria-hidden="true" className="tuck-arrows pointer-events-none absolute inset-0 z-30 overflow-visible" width={barWidth - 6} height={height}>
                 <defs>
@@ -1139,7 +1147,6 @@ export default function DayBar({
                 {[arc(sx, mid - 12), arc(ex, mid + 12)].map((d) => (
                   <g key={d}>
                     {/* (A soft edge under it, so it reads over any color.) */}
-                    <path d={d} fill="none" stroke={ink === "#000" ? "#fff" : "#000"} strokeOpacity="0.35" strokeWidth="4.5" strokeLinecap="round" />
                     <path d={d} fill="none" stroke={ink} strokeWidth="2" strokeLinecap="round" markerEnd="url(#tuck-head)" />
                     <circle cx={d.split(/[ ,MC]/).filter(Boolean).map(Number)[0]} cy={y} r="2.5" fill={ink} />
                   </g>

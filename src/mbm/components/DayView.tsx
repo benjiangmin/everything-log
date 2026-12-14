@@ -202,11 +202,14 @@ export default function DayView({
             className="pointer-events-auto rounded-card bg-paper/85 px-4 pb-3 pt-3 shadow-xl shadow-ink/15 ring-1 ring-ink/10 backdrop-blur-md sm:px-5"
           >
             <div className={`${folded ? "mb-2.5" : "mb-1"} flex items-center gap-3`}>
-              <h1 className={`${folded ? "min-w-0 flex-1" : "shrink-0"} truncate font-display text-lg font-semibold tracking-tight`}>
+              <h1 className={`${folded ? "min-w-0" : "shrink-0"} truncate font-display text-lg font-semibold tracking-tight`}>
                 {title}
                 {subtitle && <span className="ml-2 text-sm font-normal text-muted">{subtitle}</span>}
                 {folded && <span ref={setNoteSlot} className="ml-3 inline-flex align-middle font-sans" />}
               </h1>
+              {/* (Folded: the zoom buttons stay on the left, by the day, where they are when it's open.) */}
+              {folded && <div ref={setZoomSlot} className="flex shrink-0 items-center gap-1" />}
+              {folded && <div className="flex-1" />}
               {!folded && <div ref={setRangeSlot} className="min-w-0 flex-1 text-xs text-muted" />}
               {day.points.length > 0 && (
                 <button
@@ -219,7 +222,6 @@ export default function DayView({
                 </button>
               )}
               <UndoButtons />
-              {folded && <div ref={setZoomSlot} className="flex items-center gap-1" />}
               {nav}
               <button
                 type="button"
