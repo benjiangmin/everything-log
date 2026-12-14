@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import type { Sky } from "@/mbm/weather";
 
 // The weather, drawn quietly into home's open sky (computer screens only): white clouds drifting
@@ -28,16 +28,24 @@ const CLOUD_H = 90;
 // height: all the way down (rain, snow and lightning come down to the bottom, over the arc);
 // cloudHeight: how far down the clouds may go (above the arc).
 export default function HomeWeather({ sky, dark, width, height, cloudHeight = height }: { sky: Sky; dark: boolean; width: number; height: number; cloudHeight?: number }) {
+  // (A new sky each time the page loads: where the clouds are, their sizes and shapes. The same
+  // while it's open.)
+  const [seed] = useState(() => 1 + Math.floor(Math.random() * 2_000_000_000));
   if (width < 200 || cloudHeight < 80) return null;
-  return <Scene sky={sky} dark={dark} width={width} height={height} cloudHeight={cloudHeight} />;
+  return <Scene sky={sky} dark={dark} width={width} height={height} cloudHeight={cloudHeight} seed={seed} />;
 }
 
-function Scene({ sky, dark, width, height, cloudHeight }: { sky: Sky; dark: boolean; width: number; height: number; cloudHeight: number }) {
-  const r = rand(11);
+// How many clouds per 1,000 px of sky, by how cloudy it is (Sky.clouds: 1 mostly clear, 3 partly
+// cloudy, 5 mostly cloudy, 6 overcast; in between, in between).
+const DENSITY = [0, 2, 3, 4.5, 6.5, 8.5, 11];
+
+function Scene({ sky, dark, width, height, cloudHeight, seed }: { sky: Sky; dark: boolean; width: number; height: number; cloudHeight: number; seed: number }) {
+  const r = rand(seed);
   const line = dark ? "transparent" : "rgb(62 40 27 / 0.22)"; // (white on a light sky: a soft outline)
   // Clouds: solid (nothing shows through them), all sizes, anywhere from the top of the sky down
   // to just above the arc, spread out across it to start with, each crossing in four to six minutes.
-  const n = sky.clouds;
+  const level = Math.min(Math.max(Math.round(sky.clouds), 0), 6);
+  const n = level ? Math.max(1, Math.round((DENSITY[level] * width) / 1000)) : 0;
   // (Which height each one takes, shuffled, so they don't line up corner to corner.)
   const lanes = Array.from({ length: n }, (_, i) => ({ i, k: r() }))
     .sort((x, y) => x.k - y.k)
@@ -46,7 +54,7 @@ function Scene({ sky, dark, width, height, cloudHeight }: { sky: Sky; dark: bool
   const scale = Math.min(1, Math.max(0.45, cloudHeight / 440));
   const clouds = Array.from({ length: n }, (_, i) => {
     const dur = (240 + r() * 120) * (sky.windy ? 0.45 : 1);
-    const size = ((n >= 6 ? 0.6 : 0.4) + r() * 0.85) * scale; // (of 200 px: 80 px to 290 px wide on a tall screen)
+    const size = ((level >= 6 ? 0.6 : 0.4) + r() * 0.85) * scale; // (of 200 px: 80 px to 290 px wide on a tall screen)
     const lane = (lanes[i] + r() * 0.8) / n; // (spread down the sky, a little jumbled)
     const top = lane * Math.max(cloudHeight - CLOUD_H * size, 0);
     const shape = cloudShape(r);
@@ -56,7 +64,8 @@ function Scene({ sky, dark, width, height, cloudHeight }: { sky: Sky; dark: bool
     const long = height - (top + CLOUD_H * size * 0.8) - 4;
     const strikes = sky.thunder && long >= 40;
     const bolt = strikes ? { every: 11 + r() * 10, delay: -r() * 20, path: lightning(r), long } : null;
-    return { top, size, dur, delay: -((i + r() * 0.5) / n) * dur, shape, bolt };
+    // (Spread out across the sky to start with, each a little off its even spot.)
+    return { top, size, dur, delay: -((i + r() * 0.7) / n) * dur, shape, bolt };
   });
   // What falls: from the top of the sky to the bottom (behind the clouds, which are solid).
   const from = 0.02;
