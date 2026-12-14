@@ -1551,22 +1551,59 @@ function Building({ outline, bare = false }: { outline: [number, number][]; bare
 }
 
 // Every recorded dot, small, with its time on hover (one map layer, so thousands are fine).
+// "Show dots": the recorded dots, but only those in view, and at most one per few pixels of
+// screen (thousands of dots on top of each other drew slowly and told you nothing more). Worked
+// out again each time the map settles after a move or zoom; zoomed in, you see them all.
 function Dots({ points, tz }: { points: RoutePoint[]; tz: string }) {
   const map = useMap();
   const maps = useMapsLibrary("maps");
   useEffect(() => {
     if (!map || !maps) return;
     const layer = new maps.Data({ map });
-    for (const p of points) {
-      const acc = p.accuracy_m != null ? ` · ±${Math.round(p.accuracy_m)} m` : "";
-      layer.add({ geometry: { lat: p.lat, lng: p.lng }, properties: { title: `${clock(p.at, tz)}${acc}` } });
-    }
     layer.setStyle((f) => ({
       title: String(f.getProperty("title")),
       icon: { path: google.maps.SymbolPath.CIRCLE, scale: 3, fillColor: "#3e281b", fillOpacity: 0.9, strokeColor: "#faf6f0", strokeWeight: 1 },
       zIndex: 3,
     }));
-    return () => layer.setMap(null);
+    const CELL = 7; // (px: one dot per this much screen)
+    const MAX = 4000;
+    const draw = () => {
+      const bounds = map.getBounds();
+      const zoom = map.getZoom();
+      if (!bounds || zoom == null) return;
+      const scale = 256 * 2 ** zoom;
+      const sw = bounds.getSouthWest();
+      const ne = bounds.getNorthEast();
+      // (A little past the edges, so panning a bit doesn't show an empty margin first.)
+      const padLat = (ne.lat() - sw.lat()) * 0.15;
+      const padLng = (ne.lng() - sw.lng()) * 0.15;
+      const seen = new Set<string>();
+      const keep: RoutePoint[] = [];
+      for (const p of points) {
+        if (p.lat < sw.lat() - padLat || p.lat > ne.lat() + padLat || p.lng < sw.lng() - padLng || p.lng > ne.lng() + padLng) continue;
+        const x = ((p.lng + 180) / 360) * scale;
+        const s = Math.sin((p.lat * Math.PI) / 180);
+        const y = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * scale;
+        const cell = `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
+        if (seen.has(cell)) continue;
+        seen.add(cell);
+        keep.push(p);
+        if (keep.length >= MAX) break;
+      }
+      const old: google.maps.Data.Feature[] = [];
+      layer.forEach((f) => old.push(f));
+      for (const f of old) layer.remove(f);
+      for (const p of keep) {
+        const acc = p.accuracy_m != null ? ` · ±${Math.round(p.accuracy_m)} m` : "";
+        layer.add({ geometry: { lat: p.lat, lng: p.lng }, properties: { title: `${clock(p.at, tz)}${acc}` } });
+      }
+    };
+    draw();
+    const idle = map.addListener("idle", draw);
+    return () => {
+      idle.remove();
+      layer.setMap(null);
+    };
   }, [map, maps, points, tz]);
   return null;
 }
