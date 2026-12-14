@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { mbm } from "@/mbm/supabase";
 import { mbmTz } from "@/mbm/data";
+import { dayKeyOf } from "@/mbm/time";
 
 // Social (070_social.sql). Every call goes through the database's own functions, which check
 // following, blocks and what each person shares before anything comes back.
@@ -43,7 +44,7 @@ export type Slice = { start: string; end: string; name: string; color: string };
 // buckets: the same, hour by hour / day by day / month by month, for a little chart.
 export type StatKind = "job" | "category" | "place_visits" | "place_time" | "screen" | "app_time"; // (screen, app_time: 101)
 export type StatSpan = "day" | "week" | "month" | "year" | "all";
-export type PinnedStat = { id: string; kind: StatKind; ref: string | null; app?: string | null; span: StatSpan; name: string; color: string | null; outline: [number, number][] | null; value: number; buckets: number[] };
+export type PinnedStat = { id: string; kind: StatKind; ref: string | null; app?: string | null; span: StatSpan; on?: string | null; name: string; color: string | null; outline: [number, number][] | null; value: number; buckets: number[] };
 
 export type Profile = Person & {
   banner?: string | null; // (098) the background behind their picture and name
@@ -97,15 +98,26 @@ export async function loadProfile(username: string, day?: string): Promise<Profi
   const same = (p: { username: string | null }) => p.username?.toLowerCase() === username.toLowerCase();
   const id = person?.id ?? [...(mine?.following ?? []), ...(mine?.followers ?? [])].find(same)?.id ?? (mine?.me && same(mine.me) ? mine.me.id : undefined);
   if (!id) return null;
+  const pDay = day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
   const [{ data }, banner, stats, route] = await Promise.all([
-    client.rpc("social_profile", { p_user: id, p_day: day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null, p_tz: mbmTz() }),
+    client.rpc("social_profile", { p_user: id, p_day: pDay, p_tz: mbmTz() }),
     client.rpc("social_banner", { p_user: id }), // (098; before it: none)
-    client.rpc("social_pinned_stats", { p_user: id, p_tz: mbmTz() }), // (100; before it: none)
+    pinnedStatsFor(client, id, pDay && pDay !== dayKeyOf(new Date(), mbmTz()) ? pDay : null), // (100; before it: none)
     client.rpc("social_route_color", { p_user: id }), // (145; before it: none, so yours)
   ]);
   return data
     ? { ...(data as Profile), banner: (banner.data as string | null) ?? null, pinnedStats: (stats.data as PinnedStat[] | null) ?? null, routeColor: (route.data as string | null) ?? null }
     : null;
+}
+
+// Their pinned stats; on a day of theirs, counted for just that day (146). (Before 146: as for
+// today, rather than none.)
+async function pinnedStatsFor(client: Awaited<ReturnType<typeof mbm>>, id: string, day: string | null) {
+  if (day) {
+    const r = await client.rpc("social_pinned_stats", { p_user: id, p_tz: mbmTz(), p_day: day });
+    if (!r.error) return r;
+  }
+  return client.rpc("social_pinned_stats", { p_user: id, p_tz: mbmTz() });
 }
 
 // Your own profile, everything on it (for What others see's preview, which takes away what each

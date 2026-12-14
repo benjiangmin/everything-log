@@ -191,6 +191,7 @@ function Stacked({ profile: p, tz, renderedAt, preview = false }: { profile: Pro
         <Section title={p.today ? "Today" : dayTitle(p.day)}>
           {p.bar && (
             <FriendBar
+              key={p.day} // (a new day: its own whole-day view, not the last day's)
               slices={p.bar}
               day={p.day}
               tz={tz}
@@ -546,6 +547,7 @@ function Wide({ p, tz, renderedAt, pinnedBars }: { p: Profile; tz: string; rende
           </Blurred>
         ) : p.bar && p.bar.length ? (
           <FriendBar
+            key={p.day} // (a new day: its own whole-day view, not the last day's)
             slices={p.bar}
             day={p.day}
             tz={tz}

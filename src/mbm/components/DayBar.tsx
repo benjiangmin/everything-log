@@ -549,8 +549,12 @@ export default function DayBar({
     } ${lit ? "z-[16] brightness-110" : hover?.block?.id === p.block.id ? "shadow-md brightness-110" : ""} ${
       settling?.has(p.block.id) && p.block.id !== tucking?.from ? (tucking?.kind === "lift" ? "lift-in" : p.lane > 0 ? "tuck-in" : "") : ""
     }`;
+    // (Corners no rounder than a third of its width: a narrow entry (a short one, or the whole day
+    // shown) stays a rounded block like the rest, rather than turning into a pill.)
+    const widePx = ((at(p.end) - at(p.start)) / 100) * barWidth;
     const look: CSSProperties = {
       ...style,
+      ...(!chip && round === "rounded-[9px]" ? { borderRadius: Math.max(3, Math.min(9, widePx / 3)) } : {}),
       background: a?.color ?? "#a98467",
       // (The one being joined: grows across, smoothly, once the day comes back.)
       ...(tucking && (tucking.ids.includes(p.block.id) || p.block.id === tucking.from) ? { transition: "left 550ms cubic-bezier(0.22,1,0.36,1), width 550ms cubic-bezier(0.22,1,0.36,1)" } : {}),

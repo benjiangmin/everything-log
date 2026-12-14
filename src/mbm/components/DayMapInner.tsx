@@ -1726,8 +1726,18 @@ function FitTo({ spots, top = 0, bottom = 0, again = 0 }: { spots: Spot[]; top?:
     map.fitBounds(bounds, over || bottom ? { top: over + 40, right: 48, bottom: bottom + 48, left: 48 } : 48);
     // Stops all in one place (the same building all day): don't zoom in past the building and
     // its neighbours.
+    // (Zooming out keeps the map's middle still, and with a cover the day's middle isn't the map's
+    // middle: zoomed about that, it slid up under the cover. So the centre is set to match.)
     const once = core.event.addListenerOnce(map, "idle", () => {
-      if ((map.getZoom() ?? 0) > 17) map.setZoom(17);
+      if ((map.getZoom() ?? 0) <= 17) return;
+      const proj = map.getProjection();
+      const mid = bounds.getCenter();
+      const p = proj?.fromLatLngToPoint(mid);
+      map.setZoom(17);
+      if (!proj || !p) return map.setCenter(mid);
+      // Where the day's middle should sit: the middle of what's left in view, below the cover.
+      const shift = over || bottom ? (over + 40 - bottom - 48) / 2 : 0; // px from the map's middle (down)
+      map.setCenter(proj.fromPointToLatLng(new core.Point(p.x, p.y - shift / 2 ** 17)) ?? mid);
     });
     return () => once.remove();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only for a new day (or a new cover)

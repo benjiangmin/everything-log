@@ -17,8 +17,9 @@ export const hm = (seconds: number) => {
 };
 
 // What a stat says: its title, the big number, and what's under it.
-export function statText(s: Pick<PinnedStat, "kind" | "name" | "span" | "value">) {
-  const span = SPAN_TEXT[s.span];
+export function statText(s: Pick<PinnedStat, "kind" | "name" | "span" | "value" | "on">) {
+  // (A pinned day being viewed (146): that day, "on Dec 13", rather than "today".)
+  const span = s.on ? `on ${new Date(`${s.on}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : SPAN_TEXT[s.span];
   switch (s.kind) {
     case "place_visits":
       return { title: s.name, big: s.value.toLocaleString(), under: `${s.value === 1 ? "visit" : "visits"} ${span}` };
