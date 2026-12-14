@@ -271,7 +271,8 @@ export default function HomeStage({
         }
       >
         {greeting && (
-          <div ref={greet} className="lg:h-[12.5rem]">
+          // (Its box: the sky's colour for the hour at 35%, the rest the page's own: flat, no gradient.)
+          <div ref={greet} className="lg:h-[12.5rem]" style={{ "--home-box": `color-mix(in srgb, ${p.center} 35%, var(--paper))` } as CSSProperties}>
             {greeting}
           </div>
         )}
@@ -348,8 +349,10 @@ export function HomeGreeting({
   return (
     <section
       aria-label="Greeting"
-      // (On the panels' own background, so its words are always the page's ink.)
-      className="flex h-full flex-col justify-center rounded-[28px] border-[1.5px] border-ink bg-paper px-6 py-5 text-ink"
+      // (Its background: the sky's colour, faint (HomeStage sets --home-box); light enough at any
+      // hour for the page's ink.)
+      className="flex h-full flex-col justify-center rounded-[28px] border-[1.5px] border-ink px-6 py-5 text-ink"
+      style={{ background: "var(--home-box, var(--paper))" }}
     >
       <div>
       <p className="text-sm font-semibold text-muted">

@@ -1,5 +1,10 @@
-// The weather right now where you are, for home's sky (HomeWeather). From Open-Meteo
-// (free, no key; its terms ask for a credit, shown under the sky). null: couldn't get it just now.
+// The weather right now where you are, for home's sky (HomeWeather). null: couldn't get it.
+//
+// In the US, from what the nearest National Weather Service station actually saw (api.weather.gov:
+// free, no key): its latest report, if it's from the last two hours. Elsewhere, or if that can't be
+// had, Open-Meteo (free, no key; its terms ask for a credit, shown under the sky). Open-Meteo's
+// "weather code" isn't an observation: it's worked out from a weather model's forecast cloud cover,
+// so it can say Clear under a mostly cloudy sky (Dec 13).
 
 export type Precip = { type: "drizzle" | "rain" | "sleet" | "snow" | "grains" | "hail"; amount: 1 | 2 | 3 };
 export type Sky = {
@@ -48,6 +53,75 @@ const CODES: Record<number, [string, Sky]> = {
 };
 
 export async function weatherAt(lat: number, lng: number): Promise<Weather | null> {
+  return (await observed(lat, lng).catch(() => null)) ?? (await modelled(lat, lng));
+}
+
+// ---- The National Weather Service: the nearest station's latest report (US only) ----
+const NWS = { headers: { "User-Agent": "MinuteByMinute (https://minutexminute.com)", Accept: "application/geo+json" } };
+const stations = new Map<string, string>(); // (rounded spot → nearest station's id, while the server's up)
+
+async function nws<T>(url: string, ms: number): Promise<T | null> {
+  const res = await fetch(url, { ...NWS, signal: AbortSignal.timeout(ms), cache: "no-store" });
+  return res.ok ? ((await res.json()) as T) : null;
+}
+
+async function observed(lat: number, lng: number): Promise<Weather | null> {
+  const spot = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+  let station = stations.get(spot);
+  if (!station) {
+    const point = await nws<{ properties?: { observationStations?: string } }>(`https://api.weather.gov/points/${spot}`, 2000);
+    const list = point?.properties?.observationStations;
+    if (!list) return null; // (outside the US)
+    const near = await nws<{ features?: { properties?: { stationIdentifier?: string } }[] }>(list, 2000);
+    station = near?.features?.[0]?.properties?.stationIdentifier;
+    if (!station) return null;
+    stations.set(spot, station);
+  }
+  type Value = { value: number | null } | undefined;
+  const ob = await nws<{
+    properties?: { timestamp?: string; textDescription?: string; temperature?: Value; windSpeed?: Value; windGust?: Value; cloudLayers?: { amount?: string }[] };
+  }>(`https://api.weather.gov/stations/${station}/observations/latest`, 2000);
+  const o = ob?.properties;
+  if (!o?.timestamp || Date.now() - +new Date(o.timestamp) > 2 * 3600_000) return null; // (too old)
+  const c = o.temperature?.value;
+  const text = (o.textDescription ?? "").trim();
+  if (typeof c !== "number" || !text) return null;
+  const s = fromReport(text, o.cloudLayers ?? []);
+  // (km/h → mph)
+  const windy = (o.windSpeed?.value ?? 0) * 0.621 >= 18 || (o.windGust?.value ?? 0) * 0.621 >= 28;
+  return { temp: Math.round((c * 9) / 5 + 32), label: windy ? `${text}, windy` : text, sky: { ...s, windy } };
+}
+
+// What a station's report means for the sky: what's falling from its words ("Light Rain", "Snow
+// and Fog/Mist", "Thunderstorms and Rain"…); how cloudy from its cloud layers (the most covered
+// one: FEW, SCT, BKN, OVC), or else its words ("Mostly Cloudy").
+function fromReport(text: string, layers: { amount?: string }[]): Sky {
+  const t = text.toLowerCase();
+  const amount = (t.includes("heavy") ? 3 : t.includes("light") ? 1 : 2) as 1 | 2 | 3;
+  const precip: Precip[] = [];
+  if (/freezing|sleet|ice pellets/.test(t)) precip.push({ type: "sleet", amount });
+  else if (/snow grains/.test(t)) precip.push({ type: "grains", amount });
+  else if (/snow/.test(t)) precip.push({ type: "snow", amount });
+  if (/hail/.test(t)) precip.push({ type: "hail", amount: 1 });
+  if (!/freezing/.test(t) && /drizzle/.test(t)) precip.push({ type: "drizzle", amount });
+  else if (!/freezing/.test(t) && /rain|shower/.test(t)) precip.push({ type: "rain", amount });
+  const thunder = /thunder|t-storm|tstorm/.test(t);
+  const fog = /fog|mist|haze|smoke/.test(t);
+  const cover = Math.max(-1, ...layers.map((l) => ["CLR", "SKC", "FEW", "SCT", "BKN", "OVC", "VV"].indexOf(l.amount ?? "")));
+  let clouds: number;
+  if (cover >= 0) clouds = [0, 0, 1, 3, 5, 6, 6][cover];
+  else if (/overcast|^cloudy/.test(t)) clouds = 6;
+  else if (/mostly cloudy/.test(t)) clouds = 5;
+  else if (/partly/.test(t)) clouds = 3;
+  else if (/mostly clear|mostly sunny|fair/.test(t)) clouds = 1;
+  else clouds = 0;
+  if (precip.length || thunder) clouds = Math.max(clouds, thunder ? 6 : 4); // (it's falling from somewhere)
+  const grey = thunder ? 0.75 : precip.length ? 0.5 : clouds >= 6 ? 0.55 : clouds >= 5 ? 0.3 : 0.1;
+  return sky(clouds, grey, precip, { thunder, fog });
+}
+
+// ---- Open-Meteo: a weather model's idea of now (anywhere) ----
+async function modelled(lat: number, lng: number): Promise<Weather | null> {
   try {
     // (Rounded: a few hundred metres is plenty for the weather, and says less about where you are.)
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(2)}&longitude=${lng.toFixed(2)}&current=temperature_2m,weather_code,is_day,wind_speed_10m,wind_gusts_10m&temperature_unit=fahrenheit&wind_speed_unit=mph`;
