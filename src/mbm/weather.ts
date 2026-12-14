@@ -47,10 +47,6 @@ const CODES: Record<number, [string, Sky]> = {
   99: ["Thunderstorm with heavy hail", sky(6, 0.8, [{ type: "rain", amount: 2 }, { type: "hail", amount: 2 }], { thunder: true })],
 };
 
-// Every kind, for trying them out (HomeWeather's trial panel), and one kind's sky.
-export const CONDITIONS = Object.entries(CODES).map(([code, [label]]) => [Number(code), label] as const);
-export const skyFor = (code: number, windy = false): Sky => ({ ...(CODES[code]?.[1] ?? sky(0, 0)), windy });
-
 export async function weatherAt(lat: number, lng: number): Promise<Weather | null> {
   try {
     // (Rounded: a few hundred metres is plenty for the weather, and says less about where you are.)

@@ -13,7 +13,6 @@ import GoogleCard from "@/mbm/components/GoogleCard";
 import PhoneNote from "@/mbm/components/PhoneNote";
 import HomeStage, { HomeGreeting, HomePanel } from "@/mbm/components/HomeStage";
 import { weatherAt } from "@/mbm/weather";
-import { isEverythingLogOwner } from "@/mbm/owner";
 import { googleStatus } from "@/mbm/google";
 
 export const metadata = { title: "Minute by Minute" };
@@ -78,7 +77,6 @@ async function Home({ day: asked, google }: { day?: string; google?: string }) {
   return (
     <HomeStage
       weather={weather}
-      tryWeather={await isEverythingLogOwner()}
       tz={tz}
       lat={day.visits.at(-1)?.lat ?? 43.073}
       lng={day.visits.at(-1)?.lng ?? -89.401}

@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
-import { CONDITIONS, skyFor, type Sky } from "@/mbm/weather";
+import type { CSSProperties } from "react";
+import type { Sky } from "@/mbm/weather";
 
 // The weather, drawn quietly into home's open sky (computer screens only): white clouds drifting
 // slowly across, rain, drizzle, sleet, hail or snow falling, wind
@@ -149,51 +149,6 @@ function Scene({ sky, dark, width, height, cloudHeight }: { sky: Sky; dark: bool
   );
 }
 
-// For now: a panel to try every kind of weather, by night or day, windy or not (only for the
-// site's owner: HomeStage).
-export type Trial = { code: number; windy: boolean; night: boolean } | null;
-export function WeatherTrial({ trial, onTrial }: { trial: Trial; onTrial: (t: Trial) => void }) {
-  const [open, setOpen] = useState(false);
-  const t = trial ?? { code: 0, windy: false, night: false };
-  return (
-    <div className="absolute bottom-3 left-[calc(60%+1rem)] z-30 hidden text-xs lg:block">
-      {open && (
-        <div className="mb-2 flex w-64 flex-col gap-2 rounded-card bg-paper p-3 text-ink shadow-xl ring-1 ring-ink/10">
-          <label className="flex flex-col gap-1 font-semibold">
-            Weather
-            <select
-              value={trial ? t.code : "real"}
-              onChange={(e) => onTrial(e.target.value === "real" ? null : { ...t, code: Number(e.target.value) })}
-              className="rounded-control border border-line bg-surface px-2 py-1.5 font-normal"
-            >
-              <option value="real">The real weather</option>
-              {CONDITIONS.map(([code, label]) => (
-                <option key={code} value={code}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="flex gap-4">
-            <label className="flex items-center gap-1.5">
-              <input type="checkbox" checked={t.windy} disabled={!trial} onChange={(e) => onTrial({ ...t, windy: e.target.checked })} />
-              Windy
-            </label>
-            <label className="flex items-center gap-1.5">
-              <input type="checkbox" checked={t.night} disabled={!trial} onChange={(e) => onTrial({ ...t, night: e.target.checked })} />
-              Night
-            </label>
-          </div>
-        </div>
-      )}
-      <button type="button" onClick={() => setOpen((o) => !o)} className="rounded-full bg-paper/90 px-3 py-1.5 font-semibold text-ink shadow ring-1 ring-ink/10 hover:bg-paper">
-        {open ? "Close" : "Try weather"}
-      </button>
-    </div>
-  );
-}
-
-export const trialSky = (t: NonNullable<Trial>) => skyFor(t.code, t.windy);
 
 // A lightning bolt: a jagged line down from (30, 0), with a fork or two off it. (Seeded, so the
 // same each time; each cloud has its own.)

@@ -6,7 +6,7 @@ import { sunTimes } from "@/mbm/sun";
 import { useNow } from "./useNow";
 import { rememberWhere } from "@/components/ui/theme";
 import type { Weather } from "@/mbm/weather";
-import HomeWeather, { WeatherTrial, trialSky, type Trial } from "./HomeWeather";
+import HomeWeather from "./HomeWeather";
 
 // Home, laid out like the Day page: a framed scene filling the window (there, the map; here, the
 // sky outside right now), with panels floating on it. The sky's colour for the hour (dawn, day,
@@ -41,11 +41,9 @@ export default function HomeStage({
   greeting,
   notifications,
   weather = null,
-  tryWeather = false,
   children,
 }: {
   weather?: Weather | null; // (the weather now, drawn into the open sky: HomeWeather)
-  tryWeather?: boolean; // (for now: the owner's panel to try every kind of weather)
   tz: string;
   lat: number;
   lng: number;
@@ -149,8 +147,7 @@ export default function HomeStage({
 
   // The open sky for the weather (computer screens): under the greeting and notes, as wide as the
   // greeting, down to a little above the arc. Measured, since the notes come and go.
-  const [trial, setTrial] = useState<Trial>(null);
-  const sky = trial ? trialSky(trial) : (weather?.sky ?? (tryWeather ? trialSky({ code: 0, windy: false, night: false }) : null));
+  const sky = weather?.sky ?? null;
   const stage = useRef<HTMLDivElement>(null);
   const stack = useRef<HTMLDivElement>(null);
   const arcSvg = useRef<SVGSVGElement>(null);
@@ -193,10 +190,9 @@ export default function HomeStage({
       {p.stars > 0 && <Stars opacity={p.stars} />}
       {sky && room && (
         <div className="pointer-events-none absolute hidden lg:block" style={{ left: room.left, top: room.top, width: room.width, height: room.height }}>
-          <HomeWeather sky={sky} dark={trial ? trial.night || dark : dark} width={room.width} height={room.height} cloudHeight={room.clouds} />
+          <HomeWeather sky={sky} dark={dark} width={room.width} height={room.height} cloudHeight={room.clouds} />
         </div>
       )}
-      {tryWeather && <WeatherTrial trial={trial} onTrial={setTrial} />}
 
       <svg ref={arcSvg} aria-hidden="true" viewBox={`0 0 ${W} ${base + 8}`} className="pointer-events-none absolute -bottom-1 right-3 w-[min(37%,560px)] overflow-visible sm:right-6">
         {/* (The moon's bite, cut out, so it's the sky behind that shows, whatever its colour.) */}
