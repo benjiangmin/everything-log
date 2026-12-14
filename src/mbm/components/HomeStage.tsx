@@ -19,7 +19,7 @@ import HomeWeather, { WeatherTrial, trialSky, type Trial } from "./HomeWeather";
 type Phase = { center: string; mid: string; arc: string; ping: string; stars: number };
 const PHASES: Record<"night" | "dawn" | "day" | "dusk", Phase> = {
   // (The old greeting card's colours, as they were.)
-  night: { center: "#2b1d15", mid: "#46301f", arc: "#f6eee366", ping: "#fff6e8", stars: 0.7 },
+  night: { center: "#101219", mid: "#22252e", arc: "#f6eee366", ping: "#fff6e8", stars: 0.7 },
   dawn: { center: "#eab896", mid: "#f6dcc0", arc: "#3e281b4d", ping: "#7a4a2a", stars: 0.12 },
   day: { center: "#e9d8bb", mid: "#f4ead9", arc: "#3e281b45", ping: "#7a5a3a", stars: 0 },
   dusk: { center: "#9b7690", mid: "#e7c2ad", arc: "#2d1d144d", ping: "#fff1e6", stars: 0.3 },

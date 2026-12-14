@@ -50,12 +50,12 @@ function Scene({ sky, dark, width, height, cloudHeight }: { sky: Sky; dark: bool
     const lane = (lanes[i] + r() * 0.8) / n; // (spread down the sky, a little jumbled)
     const top = lane * Math.max(cloudHeight - CLOUD_H * size, 0);
     const shape = cloudShape(r);
-    // In a storm, now and then a bolt from one end of it (its own rhythm, 11 to 21 s), as long as
+    // In a storm, now and then a bolt from the middle of it (its own rhythm, 11 to 21 s), as long as
     // there's sky under it for one: it reaches no lower than the bottom of the room.
     // (Down to the bottom of the frame, over the arc.)
     const long = height - (top + CLOUD_H * size * 0.8) - 4;
     const strikes = sky.thunder && long >= 40;
-    const bolt = strikes ? { every: 11 + r() * 10, delay: -r() * 20, right: r() < 0.5, path: lightning(r), long } : null;
+    const bolt = strikes ? { every: 11 + r() * 10, delay: -r() * 20, path: lightning(r), long } : null;
     return { top, size, dur, delay: -((i + r() * 0.5) / n) * dur, shape, bolt };
   });
   // What falls: from the top of the sky to the bottom (behind the clouds, which are solid).
@@ -119,7 +119,7 @@ function Scene({ sky, dark, width, height, cloudHeight }: { sky: Sky; dark: bool
       {clouds.map((c, i) => (
         <div key={`c${i}`} className="wx-anim wx-drift absolute left-0" style={{ top: c.top, animationDuration: `${c.dur}s`, animationDelay: `${c.delay}s` }}>
           {c.bolt && (
-            // (From under one end of the cloud: a jagged white line that forks, there for a blink.)
+            // (From under the middle of the cloud: a jagged white line that forks, there for a blink.)
             <svg
               viewBox="0 0 60 120"
               width={Math.min(Math.max(c.bolt.long * 0.35, 40), 90)}
@@ -127,7 +127,7 @@ function Scene({ sky, dark, width, height, cloudHeight }: { sky: Sky; dark: bool
               height={c.bolt.long}
               className="wx-anim wx-bolt absolute overflow-visible"
               style={{
-                left: CLOUD_W * c.size * (c.bolt.right ? 0.74 : 0.26) - Math.min(Math.max(c.bolt.long * 0.35, 40), 90) / 2,
+                left: CLOUD_W * c.size * 0.5 - Math.min(Math.max(c.bolt.long * 0.35, 40), 90) / 2, // (from the middle of the cloud)
                 top: CLOUD_H * c.size * 0.8,
                 animationDuration: `${c.bolt.every}s`,
                 animationDelay: `${c.bolt.delay}s`,

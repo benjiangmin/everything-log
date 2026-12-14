@@ -673,7 +673,7 @@ html[data-app="mbm"] [data-side-nav] { display: none !important; }
   50% { transform: translate3d(var(--wx-sway), calc(var(--wx-from) + var(--wx-fall) * 0.5), 0); }
   100% { transform: translate3d(0, calc(var(--wx-from) + var(--wx-fall)), 0); opacity: 0; }
 }
-.wx-snow { opacity: 0; animation: wx-snow ease-in-out infinite; will-change: transform, opacity; }
+.wx-snow { opacity: 0; animation: wx-snow linear infinite; will-change: transform, opacity; } /* (steady: each flake falls at one speed) */
 @keyframes wx-flash {
   0%, 96% { opacity: 0; }
   96.4% { opacity: 1; }
