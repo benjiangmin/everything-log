@@ -45,12 +45,17 @@ export function useSocialNews(on = true): Record<SocialTab, boolean> {
         })
         .catch(() => undefined);
     load();
-    const every = setInterval(load, 60_000);
+    // (Every 5 minutes, and when you come back to the tab: each check is a call to the website's
+    // server, and new followers are rare. It was every minute, from every open tab.)
+    const every = setInterval(load, 5 * 60_000);
+    const back = () => void load();
+    window.addEventListener("focus", back);
     const seen = () => setTick((x) => x + 1);
     window.addEventListener(SEEN, seen);
     return () => {
       live = false;
       clearInterval(every);
+      window.removeEventListener("focus", back);
       window.removeEventListener(SEEN, seen);
     };
   }, [on]);
