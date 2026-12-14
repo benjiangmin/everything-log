@@ -1,7 +1,7 @@
 // The weather right now where you are, for home's sky (HomeWeather). null: couldn't get it.
 //
 // From what the nearest National Weather Service station actually saw (api.weather.gov: free, no
-// key): its latest report, if it's from the last two hours. US only: elsewhere, no weather. (Before,
+// key): its latest report, if it's from the last three hours, or else this hour's forecast. US only: elsewhere, no weather. (Before,
 // Open-Meteo: its "weather code" isn't an observation but worked out from a model's forecast cloud
 // cover, so it said Clear under a mostly cloudy sky, Dec 13; and its terms ask for a credit.)
 
@@ -22,12 +22,19 @@ const sky = (clouds: number, grey: number, precip: Precip[] = [], more: Partial<
 // (Kept for 10 minutes per spot while the server's up: the home page is drawn again each time the
 // phone sends something, and each time it asked weather.gov two or three things again. Stations
 // report about hourly anyway.)
+// There's always weather: when nothing answers, the last weather found there (up to 6 hours old).
 const recent = new Map<string, { at: number; w: Weather | null }>();
+const lastGood = new Map<string, { at: number; w: Weather }>();
 export async function weatherAt(lat: number, lng: number): Promise<Weather | null> {
   const spot = `${lat.toFixed(2)},${lng.toFixed(2)}`;
   const kept = recent.get(spot);
-  if (kept && Date.now() - kept.at < (kept.w ? 10 : 2) * 60_000) return kept.w;
-  const w = await observed(lat, lng).catch((e: Error) => miss(`lookup failed: ${e?.name ?? ""} ${e?.message ?? e}`));
+  if (kept && Date.now() - kept.at < (kept.w ? 10 : 1) * 60_000) return kept.w;
+  let w = await observed(lat, lng).catch((e: Error) => miss(`lookup failed: ${e?.name ?? ""} ${e?.message ?? e}`));
+  if (w) lastGood.set(spot, { at: Date.now(), w });
+  else {
+    const old = lastGood.get(spot);
+    if (old && Date.now() - old.at < 6 * 3600_000) w = old.w;
+  }
   recent.set(spot, { at: Date.now(), w });
   return w;
 }
@@ -57,16 +64,18 @@ async function observed(lat: number, lng: number): Promise<Weather | null> {
     places.set(spot, place);
   }
   const near = place.stations;
-  // The forecast for this hour, asked alongside (for the clouds the station can't see).
+  // The forecast for this hour, asked alongside (for the clouds the station can't see, a
+  // temperature when the station leaves it out, and all of it when no station has a fresh report).
   const forecastP = place.hourly ? thisHour(place.hourly).catch(() => null) : Promise.resolve(null);
   // The nearest station with a fresh report (some report rarely, or leave out what they saw): the
-  // next nearest otherwise.
+  // next nearest otherwise. (All asked at once: one after another, a slow one used up the time.)
   type Value = { value: number | null } | undefined;
-  for (const station of near) {
-    const ob = await nws<{
-      properties?: { timestamp?: string; textDescription?: string; temperature?: Value; windSpeed?: Value; windGust?: Value; cloudLayers?: { amount?: string }[] | null };
-    }>(`https://api.weather.gov/stations/${station}/observations/latest`, 2500).catch((e: Error) => miss(`${station}: ${e?.name ?? ""} ${e?.message ?? e}`));
-    const o = ob?.properties;
+  type Report = { properties?: { timestamp?: string; textDescription?: string; temperature?: Value; windSpeed?: Value; windGust?: Value; cloudLayers?: { amount?: string }[] | null } };
+  const reports = await Promise.all(
+    near.map((station) => nws<Report>(`https://api.weather.gov/stations/${station}/observations/latest`, 4000).catch((e: Error) => miss(`${station}: ${e?.name ?? ""} ${e?.message ?? e}`))),
+  );
+  for (const [i, station] of near.entries()) {
+    const o = reports[i]?.properties;
     if (!o?.timestamp || Date.now() - +new Date(o.timestamp) > 3 * 3600_000) {
       console.warn(`[weather] ${station}: report too old (${o?.timestamp ?? "none"})`);
       continue;
@@ -78,7 +87,8 @@ async function observed(lat: number, lng: number): Promise<Weather | null> {
     // A station's cloud sensor only sees clouds up to 12,000 feet: "Clear" can be under a high
     // cloud deck (Dec 13: "Clear" at the airport, mostly cloudy out). So the cloudier of it and
     // the forecast for this hour. (What's falling: only what the station saw.)
-    const forecast = await forecastP;
+    const hour = await forecastP;
+    const forecast = hour?.text ?? null;
     if (forecast) {
       const fc = fromReport(forecast, []).clouds;
       if (fc > s.clouds) s = { ...s, clouds: fc, grey: fc >= 6 ? 0.55 : fc >= 5 ? 0.3 : 0.1 };
@@ -89,18 +99,33 @@ async function observed(lat: number, lng: number): Promise<Weather | null> {
     const label = (forecast && fromReport(forecast, []).clouds > fromReport(text, layers).clouds ? forecast : text) || "Cloudy";
     // (For now: what it went with, in the server's log.)
     console.info(`[weather] ${station} at ${o.timestamp}: "${text}", clouds ${layers.map((l) => l.amount).join(" ") || "none"}; forecast "${forecast ?? "?"}" → ${s.clouds} clouds`);
-    return { temp: typeof c === "number" ? Math.round((c * 9) / 5 + 32) : 0, label: windy ? `${label}, windy` : label, sky: { ...s, windy } };
+    // (No temperature in the report (it was shown as 0°): the forecast's for this hour.)
+    const temp = typeof c === "number" ? Math.round((c * 9) / 5 + 32) : hour?.temp;
+    if (temp == null) continue;
+    return { temp, label: windy ? `${label}, windy` : label, sky: { ...s, windy } };
   }
-  return miss(`no fresh report from ${near.join(", ")}`);
+  // No station with a fresh, whole report: the forecast for this hour alone.
+  const hour = await forecastP;
+  if (hour?.text && hour.temp != null) {
+    console.warn(`[weather] no fresh report from ${near.join(", ")}: the forecast, "${hour.text}" ${hour.temp}°`);
+    const windy = hour.windMph >= 18;
+    return { temp: hour.temp, label: windy ? `${hour.text}, windy` : hour.text, sky: { ...fromReport(hour.text, []), windy } };
+  }
+  return miss(`no fresh report from ${near.join(", ")}, and no forecast`);
 }
 
-// The hourly forecast's words for now ("Mostly Cloudy", "Chance Light Snow"…).
-async function thisHour(url: string): Promise<string | null> {
-  const f = await nws<{ properties?: { periods?: { startTime: string; endTime: string; shortForecast?: string }[] } }>(url, 2500);
+// The hourly forecast for now: its words ("Mostly Cloudy", "Chance Light Snow"…), temperature (°F)
+// and wind (mph).
+type Period = { startTime: string; endTime: string; shortForecast?: string; temperature?: number | null; temperatureUnit?: string; windSpeed?: string };
+async function thisHour(url: string): Promise<{ text: string | null; temp: number | null; windMph: number } | null> {
+  const f = await nws<{ properties?: { periods?: Period[] } }>(url, 4000);
   const now = Date.now();
   const periods = f?.properties?.periods ?? [];
   const p = periods.find((x) => +new Date(x.startTime) <= now && now < +new Date(x.endTime)) ?? periods[0];
-  return p?.shortForecast?.trim() || null;
+  if (!p) return null;
+  const t = typeof p.temperature === "number" ? (p.temperatureUnit === "C" ? (p.temperature * 9) / 5 + 32 : p.temperature) : null;
+  const wind = Math.max(0, ...(p.windSpeed ?? "").split(/\D+/).filter(Boolean).map(Number)); // ("10 mph", "5 to 10 mph")
+  return { text: p.shortForecast?.trim() || null, temp: t == null ? null : Math.round(t), windMph: wind };
 }
 
 // (Why there's no weather, in the server's log.)
