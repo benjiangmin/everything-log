@@ -89,6 +89,7 @@ async function Home({ day: asked, google }: { day?: string; google?: string }) {
           lng={day.visits.at(-1)?.lng ?? -89.401}
           renderedAt={+new Date(day.loadedAt)}
           dateLabel={dayTitle(today)}
+          weather={weather}
         />
       }
       notifications={

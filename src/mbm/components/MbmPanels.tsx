@@ -48,7 +48,10 @@ function Panel() {
   }, []);
 
   if (!panel) return null;
-  const close = () => setPanel(null);
+  const close = () => {
+    setPanel(null);
+    window.dispatchEvent(new Event("mbm:panel-closed")); // (home's pinned signs: let go)
+  };
   if (panel.kind === "now") return <NowPanel key={panel.name ?? ""} switching={Boolean(panel.switch)} initial={panel.name} onClose={close} />;
   // Adding: on the day you're looking at (?day=…), otherwise today.
   const viewing = new URLSearchParams(window.location.search).get("day");

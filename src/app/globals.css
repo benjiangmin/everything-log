@@ -704,3 +704,31 @@ html[data-app="mbm"] [data-side-nav] { display: none !important; }
   100% { transform: translate3d(calc(var(--wx-fall) * -0.4), calc(var(--wx-from) + var(--wx-fall)), 0) rotate(22deg); opacity: 0; }
 }
 .wx-fall-wind { opacity: 0; animation: wx-fall-wind linear infinite; will-change: transform, opacity; }
+
+/* Home's pinned jobs, hanging on strings (MbmHome). --len: the string's own length. Pointed at:
+   pulled down a little; held (its panel's open): stays down; let go: springs back, overshooting
+   and settling, while the sign sways on its string. */
+.pin-string { height: var(--len); transition: height 0.25s cubic-bezier(0.3, 0.7, 0.4, 1); }
+.group:hover .pin-string, .pin-string.pin-held { height: calc(var(--len) + 10px); }
+.pin-swing { transform-origin: 50% 0; }
+@keyframes pin-spring {
+  0% { height: calc(var(--len) + 10px); }
+  28% { height: calc(var(--len) - 6px); }
+  52% { height: calc(var(--len) + 3px); }
+  74% { height: calc(var(--len) - 1px); }
+  100% { height: var(--len); }
+}
+.pin-string.pin-spring { animation: pin-spring 0.85s cubic-bezier(0.25, 0.6, 0.35, 1); }
+@keyframes pin-sway {
+  0% { rotate: 0deg; }
+  22% { rotate: -4deg; }
+  46% { rotate: 3deg; }
+  68% { rotate: -1.5deg; }
+  86% { rotate: 0.6deg; }
+  100% { rotate: 0deg; }
+}
+.pin-swing.pin-sway { animation: pin-sway 1s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .pin-string { transition: none; }
+  .pin-string.pin-spring, .pin-swing.pin-sway { animation: none; }
+}

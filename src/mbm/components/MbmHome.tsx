@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { keepGoingOn, nudges, setPinnedJobs, stopEntry } from "@/app/mbm/actions";
 import type { Nudge } from "@/mbm/smart";
@@ -11,7 +11,7 @@ import { undo, undoable } from "@/mbm/undo";
 import { isMoving } from "@/mbm/moving";
 import { openMbm } from "./open";
 import { useSeconds } from "./useSeconds";
-import { rememberDay, useSaving } from "./saving";
+import { rememberDay, savingNow, useSaving } from "./saving";
 
 // Home's "Right now", in the phone app's spirit: what's running as a big card in its own color
 // (a ticking stopwatch and a round Stop), or a "Start something" card when nothing is; then your
@@ -29,6 +29,26 @@ export default function MbmHome({ day, renderedAt, pins, here = null }: { day: D
   const [stopped, setStopped] = useState<{ name: string; ms: number; color: string } | null>(null);
   const [pinned, setPinned] = useState<string[]>(pins);
   const [pinPicking, setPinPicking] = useState(false);
+  // A pinned job you clicked stays pulled down while its panel's open; when you start it, it's
+  // let go and springs back with a jiggle (closed without starting: it just eases back up).
+  const [held, setHeld] = useState<string | null>(null);
+  const [springing, setSpringing] = useState<string | null>(null);
+  useEffect(() => {
+    if (!held) return;
+    const closed = () => {
+      if (savingNow()) setSpringing(held);
+      setHeld(null);
+    };
+    window.addEventListener("mbm:panel-closed", closed);
+    return () => window.removeEventListener("mbm:panel-closed", closed);
+  }, [held]);
+  // How far down each one hangs: anywhere from short to long, new each time the page loads.
+  const hang = (i: number) => {
+    let x = (Math.floor(renderedAt / 1000) ^ (i * 2654435761)) >>> 0;
+    x = Math.imul(x ^ (x >>> 15), 2246822507) >>> 0;
+    x = Math.imul(x ^ (x >>> 13), 3266489909) >>> 0;
+    return 8 + (((x ^ (x >>> 16)) >>> 0) % 1000) / 1000 * 52; // (8 to 60 px of string)
+  };
   const pin = (id: string, on: boolean) => {
     const next = on ? [...pinned.filter((x) => x !== id), id] : pinned.filter((x) => x !== id);
     setPinned(next);
@@ -74,61 +94,85 @@ export default function MbmHome({ day, renderedAt, pins, here = null }: { day: D
         })}
       </div>
 
-      <div>
-        <ul aria-label="Pinned" className="grid grid-cols-3 gap-3 sm:grid-cols-6">
+      {/* Pinned jobs hang like signs from a line under what you're doing, each on its own string
+          (its own length, new each load), tied to the line with a little ring. Point at one and it
+          pulls down a touch; click it and it stays down while you start it, then springs back. */}
+      <div className="relative">
+        <div aria-hidden="true" className="h-[1.5px] w-full rounded-full bg-ink" />
+        <ul aria-label="Pinned" className="grid grid-cols-3 gap-x-3 sm:grid-cols-6">
           {pinnedJobs.map((a, i) => (
-            <li key={a.id} className="home-pop group relative" style={{ animationDelay: `${i * 40}ms` }}>
-              <button
-                type="button"
-                onClick={() => start(a.name)}
-                title={running.length ? `Switch to ${a.name}` : `Start ${a.name}`}
-                className="flex h-full w-full min-w-0 flex-col items-center gap-2 rounded-[22px] bg-surface px-2.5 pb-2.5 pt-3.5 transition-[transform,background-color] hover:-translate-y-0.5 hover:bg-line/60 active:scale-[0.97]"
+            <li key={a.id} className="group relative flex flex-col items-center">
+              <span aria-hidden="true" className="-mt-[5px] size-2 shrink-0 rounded-full border-[1.5px] border-ink bg-paper" />
+              <div
+                className={`pin-swing flex w-full flex-col items-center ${springing === a.id ? "pin-sway" : ""}`}
+                onAnimationEnd={(e) => e.target === e.currentTarget && setSpringing(null)}
               >
-                {/* (Where its icon will go: for now, its first letter on a square in the job's colour.) */}
                 <span
                   aria-hidden="true"
-                  className="grid size-[50px] shrink-0 place-items-center rounded-[15px] font-display text-xl font-bold"
-                  style={{ background: a.color, color: isLight(a.color) ? "#2b1c14" : "#fff" }}
-                >
-                  {(a.name.trim()[0] ?? "?").toUpperCase()}
-                </span>
-                <span className="line-clamp-2 min-h-9 w-full break-words text-center font-display text-sm font-bold leading-tight text-ink">{a.name}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => pin(a.id, false)}
-                aria-label={`Unpin ${a.name}`}
-                title="Unpin"
-                className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-paper text-muted opacity-0 shadow-sm transition-opacity hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
-              >
-                <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
-                  <path d="M6 6l12 12M18 6L6 18" />
-                </svg>
-              </button>
+                  className={`pin-string w-[1.5px] bg-ink ${held === a.id ? "pin-held" : ""} ${springing === a.id ? "pin-spring" : ""}`}
+                  style={{ "--len": `${hang(i)}px` } as CSSProperties}
+                />
+                <div className="relative w-full">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeld(a.id);
+                      start(a.name);
+                    }}
+                    title={running.length ? `Switch to ${a.name}` : `Start ${a.name}`}
+                    className="flex w-full min-w-0 flex-col items-center gap-2 rounded-[18px] border-[1.5px] border-ink px-2 pb-2.5 pt-3 transition-colors hover:bg-ink/[0.04]"
+                  >
+                    {/* (Where its icon will go: for now, its first letter on a square in the job's colour.) */}
+                    <span
+                      aria-hidden="true"
+                      className="grid size-11 shrink-0 place-items-center rounded-[13px] font-display text-lg font-bold"
+                      style={{ background: a.color, color: isLight(a.color) ? "#2b1c14" : "#fff" }}
+                    >
+                      {(a.name.trim()[0] ?? "?").toUpperCase()}
+                    </span>
+                    <span className="line-clamp-2 min-h-9 w-full break-words text-center font-display text-sm font-bold leading-tight text-ink">{a.name}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => pin(a.id, false)}
+                    aria-label={`Unpin ${a.name}`}
+                    title="Unpin"
+                    className="absolute -right-1.5 -top-1.5 grid size-6 place-items-center rounded-full border-[1.5px] border-ink bg-paper text-ink opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+                  >
+                    <svg viewBox="0 0 24 24" className="size-3" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
+                      <path d="M6 6l12 12M18 6L6 18" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
             </li>
           ))}
           {pinned.length < 6 && (
-            <li className="relative">
-              <button
-                type="button"
-                onClick={() => setPinPicking((x) => !x)}
-                aria-label="Pin a job"
-                className="grid h-full min-h-[118px] w-full place-items-center rounded-[22px] border-2 border-dashed border-line text-muted transition-colors hover:border-muted hover:text-ink"
-              >
-                <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                  <path d="M12 5v14M5 12h14" />
-                </svg>
-              </button>
-              {pinPicking && (
-                <PinPicker
-                  jobs={day.activities.filter((a) => !pinned.includes(a.id) && !isMoving(a.name))}
-                  onPick={(id) => {
-                    pin(id, true);
-                    setPinPicking(false);
-                  }}
-                  onClose={() => setPinPicking(false)}
-                />
-              )}
+            <li className="group relative flex flex-col items-center">
+              <span aria-hidden="true" className="-mt-[5px] size-2 shrink-0 rounded-full border-[1.5px] border-ink bg-paper" />
+              <span aria-hidden="true" className="pin-string w-[1.5px] bg-ink" style={{ "--len": `${hang(pinnedJobs.length)}px` } as CSSProperties} />
+              <div className="relative w-full">
+                <button
+                  type="button"
+                  onClick={() => setPinPicking((x) => !x)}
+                  aria-label="Pin a job"
+                  className="grid min-h-[106px] w-full place-items-center rounded-[18px] border-[1.5px] border-dashed border-ink/50 text-muted transition-colors hover:border-ink hover:text-ink"
+                >
+                  <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                </button>
+                {pinPicking && (
+                  <PinPicker
+                    jobs={day.activities.filter((a) => !pinned.includes(a.id) && !isMoving(a.name))}
+                    onPick={(id) => {
+                      pin(id, true);
+                      setPinPicking(false);
+                    }}
+                    onClose={() => setPinPicking(false)}
+                  />
+                )}
+              </div>
             </li>
           )}
         </ul>
@@ -189,7 +233,7 @@ function Hero({
     <div
       data-home-top // (home's greeting lines up with it: HomeStage)
       className="home-rise relative flex min-h-[12.5rem] flex-col justify-between overflow-hidden rounded-[28px] p-5 sm:p-6 lg:h-[12.5rem]"
-      style={{ background: `linear-gradient(135deg, ${color}, color-mix(in srgb, ${color} 78%, #000 8%))`, color: fg, boxShadow: `0 18px 40px -16px color-mix(in srgb, ${color} 70%, transparent)` }}
+      style={{ background: `linear-gradient(135deg, ${color}, color-mix(in srgb, ${color} 78%, #000 8%))`, color: fg }}
     >
       {/* A slow glow drifting across, so it feels alive. */}
       <span aria-hidden="true" className="home-sheen pointer-events-none absolute -inset-1/2" />

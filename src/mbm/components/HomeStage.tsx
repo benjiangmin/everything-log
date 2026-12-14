@@ -330,8 +330,11 @@ function Stars({ opacity }: { opacity: number }) {
 export function HomeGreeting({
   name,
   tz,
+  lat,
+  lng,
   renderedAt,
   dateLabel,
+  weather = null,
 }: {
   name: string | null;
   tz: string;
@@ -339,28 +342,166 @@ export function HomeGreeting({
   lng?: number;
   renderedAt: number;
   dateLabel: string;
+  weather?: Weather | null; // (beside the greeting: its picture, the temperature, what it's doing)
 }) {
   const now = useNow(renderedAt);
   const hour = Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: tz }).format(now));
   const greeting = hour < 5 ? "Up late" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : hour < 22 ? "Good evening" : "Good night";
+  const sun = lat != null && lng != null ? sunTimes(now, lat, lng) : null;
+  const night = sun ? now < sun.rise || now > sun.set : hour < 7 || hour >= 17;
   return (
     <section
       aria-label="Greeting"
       // (See-through, straight on the sky: its words and outline take a colour that reads on the sky
-      // behind them, HomeStage's --home-ink, --home-muted, --home-line.)
-      className="flex h-full flex-col justify-center rounded-[28px] border-[1.5px] px-6 py-5"
+      // behind them, HomeStage's --home-ink, --home-muted, --home-line.) A container, so the greeting
+      // can size itself to the box: smaller, and the name on its own line, in a narrow one.
+      className="@container flex h-full flex-col justify-center rounded-[28px] border-[1.5px] px-6 py-5"
       style={{ borderColor: "var(--home-line, var(--ink))", color: "var(--home-ink, var(--ink))" }}
     >
-      <div>
-      <p className="text-sm font-semibold" style={{ color: "var(--home-muted, var(--muted))" }}>
-        {dateLabel}
-      </p>
-      <h1 className="mt-1 font-display text-3xl font-semibold leading-[1.05] tracking-tight xl:text-4xl">
-        {greeting}
-        {name ? `, ${name}` : ""}
-      </h1>
+      <div className="flex items-center justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold" style={{ color: "var(--home-muted, var(--muted))" }}>
+            {dateLabel}
+          </p>
+          <h1 className="mt-1 font-display text-2xl font-semibold leading-[1.05] tracking-tight @[30rem]:text-3xl @[44rem]:text-4xl">
+            {greeting}
+            {name ? "," : ""}
+            {name && <span className="block @[34rem]:inline"> {name}</span>}
+          </h1>
+        </div>
+        {/* The weather now, beside it. */}
+        {weather && (
+          <div className="flex shrink-0 items-center gap-2.5 @[30rem]:gap-3">
+            <WeatherIcon icon={iconFor(weather.sky, night)} />
+            <div className="flex flex-col items-start">
+              <span className="font-display text-2xl font-semibold leading-none tabular-nums @[30rem]:text-3xl">{weather.temp}°</span>
+              <span className="mt-1 max-w-[9rem] text-xs font-medium leading-tight @[30rem]:text-sm" style={{ color: "var(--home-muted, var(--muted))" }}>
+                {weather.label}
+              </span>
+            </div>
+          </div>
+        )}
       </div>
     </section>
+  );
+}
+
+type Icon = "sun" | "moon" | "sun-cloud" | "moon-cloud" | "cloud" | "fog" | "drizzle" | "rain" | "sleet" | "snow" | "hail" | "storm";
+// Which picture, from what the sky's doing (and the sun or the moon, by day or night).
+function iconFor(sky: Weather["sky"], night: boolean): Icon {
+  const falling = new Set(sky.precip.map((p) => p.type));
+  if (sky.thunder) return "storm";
+  if (falling.has("hail")) return "hail";
+  if (falling.has("sleet")) return "sleet";
+  if (falling.has("snow") || falling.has("grains")) return "snow";
+  if (falling.has("rain")) return "rain";
+  if (falling.has("drizzle")) return "drizzle";
+  if (sky.fog) return "fog";
+  if (sky.clouds >= 5) return "cloud";
+  if (sky.clouds >= 2) return night ? "moon-cloud" : "sun-cloud";
+  return night ? "moon" : "sun";
+}
+
+// The weather's little picture: a sun, moon, clouds, and what's falling (colour for the sun, moon
+// and bolt; the rest in the greeting's own ink, so it reads on any sky).
+function WeatherIcon({ icon }: { icon: Icon }) {
+  const sun = <circle cx="9" cy="9" r="4.2" fill="#f2b950" />;
+  const rays = (
+    <g stroke="#f2b950" strokeWidth="1.6" strokeLinecap="round">
+      {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+        <line key={a} x1={9 + Math.cos((a * Math.PI) / 180) * 6.2} y1={9 + Math.sin((a * Math.PI) / 180) * 6.2} x2={9 + Math.cos((a * Math.PI) / 180) * 7.8} y2={9 + Math.sin((a * Math.PI) / 180) * 7.8} />
+      ))}
+    </g>
+  );
+  const moon = <path d="M12.5 3.2a6.2 6.2 0 1 0 4.3 9.8 5 5 0 0 1-4.3-9.8z" fill="#e9c46a" />;
+  const cloud = <path d="M8.5 21h11a4 4 0 0 0 .4-8 6 6 0 0 0-11.4-1.4A4.6 4.6 0 0 0 8.5 21z" fill="currentColor" />;
+  const drops = (n: number, len: number) => (
+    <g stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+      {Array.from({ length: n }, (_, i) => (
+        <line key={i} x1={10 + i * 4} y1={23.5} x2={9 + i * 4} y2={23.5 + len} />
+      ))}
+    </g>
+  );
+  const dots = (n: number, r: number) => (
+    <g fill="currentColor">
+      {Array.from({ length: n }, (_, i) => (
+        <circle key={i} cx={10 + i * 4} cy={25.5 + (i % 2) * 1.6} r={r} />
+      ))}
+    </g>
+  );
+  const parts: Record<Icon, ReactNode> = {
+    sun: (
+      <g transform="translate(5 5)">
+        {sun}
+        {rays}
+      </g>
+    ),
+    moon: <g transform="translate(5 5)">{moon}</g>,
+    "sun-cloud": (
+      <>
+        <g transform="translate(0 -1)">
+          {sun}
+          {rays}
+        </g>
+        <g transform="translate(3 2)">{cloud}</g>
+      </>
+    ),
+    "moon-cloud": (
+      <>
+        <g transform="translate(0 -1)">{moon}</g>
+        <g transform="translate(3 2)">{cloud}</g>
+      </>
+    ),
+    cloud: <g transform="translate(1 -3)">{cloud}</g>,
+    fog: (
+      <g stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+        <line x1="5" y1="11" x2="23" y2="11" />
+        <line x1="8" y1="16" x2="26" y2="16" />
+        <line x1="5" y1="21" x2="21" y2="21" />
+      </g>
+    ),
+    drizzle: (
+      <g transform="translate(1 -6)">
+        {cloud}
+        {drops(3, 2)}
+      </g>
+    ),
+    rain: (
+      <g transform="translate(1 -6)">
+        {cloud}
+        {drops(3, 4)}
+      </g>
+    ),
+    sleet: (
+      <g transform="translate(1 -6)">
+        {cloud}
+        {drops(2, 3.5)}
+        <circle cx="18" cy="26" r="1.3" fill="currentColor" />
+      </g>
+    ),
+    snow: (
+      <g transform="translate(1 -6)">
+        {cloud}
+        {dots(3, 1.4)}
+      </g>
+    ),
+    hail: (
+      <g transform="translate(1 -6)">
+        {cloud}
+        {dots(3, 1.8)}
+      </g>
+    ),
+    storm: (
+      <g transform="translate(1 -6)">
+        {cloud}
+        <path d="M15.5 21.5 12.5 26.5h3l-2 4.5 5-6h-3l2-3.5z" fill="#f2b950" />
+      </g>
+    ),
+  };
+  return (
+    <svg viewBox="0 0 28 28" aria-hidden="true" className="size-10 shrink-0 @[30rem]:size-12">
+      {parts[icon]}
+    </svg>
   );
 }
 

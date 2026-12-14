@@ -34,6 +34,9 @@ export function inBackground(what: Omit<Saving, "id">, work: () => Promise<Resul
     });
 }
 
+// Something just started from the panel, still being saved (the panel's just closed).
+export const savingNow = () => saving.some((s) => s.kind === "now");
+
 export function dismissFailed(id: number) {
   failed = failed.filter((f) => f.id !== id);
   emit();
