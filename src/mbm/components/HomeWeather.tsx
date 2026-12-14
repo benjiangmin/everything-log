@@ -20,9 +20,8 @@ function rand(seed: number) {
   };
 }
 
-// A cloud: a flat bottom, three soft bumps (the middle one tallest). Its box has room all round,
+// A cloud's box (each is drawn in it, its flat bottom at y = 78; see cloudShape). Room all round,
 // so nothing of it is ever clipped.
-const CLOUD = "M44 78h112a22 22 0 0 0 4-43.6 34 34 0 0 0-64.6-9.8A26 26 0 0 0 50 42.4 18 18 0 0 0 44 78z";
 const CLOUD_W = 200;
 const CLOUD_H = 90;
 
@@ -41,18 +40,21 @@ function Scene({ sky, dark, width, height }: { sky: Sky; dark: boolean; width: n
   const lanes = Array.from({ length: n }, (_, i) => ({ i, k: r() }))
     .sort((x, y) => x.k - y.k)
     .map((x) => x.i);
+  // Sized to the sky there is: on a short screen, smaller clouds (and shorter bolts).
+  const scale = Math.min(1, Math.max(0.45, height / 440));
   const clouds = Array.from({ length: n }, (_, i) => {
     const dur = (240 + r() * 120) * (sky.windy ? 0.45 : 1);
-    const size = (n >= 6 ? 0.6 : 0.4) + r() * 0.85; // (of 200 px: 80 px to 290 px wide)
+    const size = ((n >= 6 ? 0.6 : 0.4) + r() * 0.85) * scale; // (of 200 px: 80 px to 290 px wide on a tall screen)
     const lane = (lanes[i] + r() * 0.8) / n; // (spread down the sky, a little jumbled)
-    return {
-      top: lane * Math.max(height - CLOUD_H * size, 0),
-      size,
-      dur,
-      delay: -((i + r() * 0.5) / n) * dur,
-      // In a storm, now and then a bolt from one end of it (its own rhythm, 11 to 21 s).
-      bolt: sky.thunder ? { every: 11 + r() * 10, delay: -r() * 20, right: r() < 0.5, path: lightning(r) } : null,
-    };
+    const top = lane * Math.max(height - CLOUD_H * size, 0);
+    const shape = cloudShape(r);
+    // In a storm, now and then a bolt from one end of it (its own rhythm, 11 to 21 s), as long as
+    // there's sky under it for one: it reaches no lower than the bottom of the room.
+    const room = height - (top + CLOUD_H * size * 0.8) - 6;
+    const long = Math.min(120 * scale, room);
+    const strikes = sky.thunder && long >= 36;
+    const bolt = strikes ? { every: 11 + r() * 10, delay: -r() * 20, right: r() < 0.5, path: lightning(r), long } : null;
+    return { top, size, dur, delay: -((i + r() * 0.5) / n) * dur, shape, bolt };
   });
   // What falls: from the top of the sky to the bottom (behind the clouds, which are solid).
   const from = 0.02;
@@ -131,11 +133,11 @@ function Scene({ sky, dark, width, height }: { sky: Sky; dark: boolean; width: n
             // (From under one end of the cloud: a jagged white line that forks, there for a blink.)
             <svg
               viewBox="0 0 60 120"
-              width={60}
-              height={120}
+              width={c.bolt.long / 2}
+              height={c.bolt.long}
               className="wx-anim wx-bolt absolute overflow-visible"
               style={{
-                left: CLOUD_W * c.size * (c.bolt.right ? 0.74 : 0.26) - 30,
+                left: CLOUD_W * c.size * (c.bolt.right ? 0.74 : 0.26) - c.bolt.long / 4,
                 top: CLOUD_H * c.size * 0.8,
                 animationDuration: `${c.bolt.every}s`,
                 animationDelay: `${c.bolt.delay}s`,
@@ -147,7 +149,9 @@ function Scene({ sky, dark, width, height }: { sky: Sky; dark: boolean; width: n
             </svg>
           )}
           <svg viewBox={`0 0 ${CLOUD_W} ${CLOUD_H}`} width={CLOUD_W * c.size} height={CLOUD_H * c.size} className="relative block overflow-visible">
-            <path d={CLOUD} fill={dark ? "#ece5dd" : "#fff"} stroke={line} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+            {/* (Its outline first, a little wider, then the cloud over it: only the outside edge shows.) */}
+            {!dark && <Puffs shape={c.shape} fill={line} stroke={line} />}
+            <Puffs shape={c.shape} fill={dark ? "#ece5dd" : "#fff"} />
           </svg>
         </div>
       ))}
@@ -225,4 +229,40 @@ function lightning(r: () => number) {
     return line(pts);
   });
   return [line(trunk), ...forks].join(" ");
+}
+
+// A cloud's shape: two to five round bumps of different sizes, overlapping in a row (the middle
+// ones bigger), on a flat-bottomed base that runs under them. Fitted into the box, whatever it
+// came to. (Seeded, so each cloud keeps its own shape.)
+type Shape = { base: { x: number; w: number; h: number }; bumps: { x: number; y: number; r: number }[] };
+function cloudShape(r: () => number): Shape {
+  const k = 2 + Math.floor(r() * 4);
+  const middles = Array.from({ length: k }, (_, i) => (k === 1 ? 1 : 1 - Math.abs(i / (k - 1) - 0.5) * 2)); // (1 in the middle, 0 at the ends)
+  const radii = middles.map((m) => 13 + m * 15 + r() * 9);
+  // (The middle ones sit a little higher, so it rounds up into a hump rather than a row of beads.)
+  const lifts = middles.map((m) => m * (4 + r() * 8));
+  // In a row, each overlapping the last (centres 0.75 of their radii apart).
+  const xs = [0];
+  for (let i = 1; i < k; i++) xs.push(xs[i - 1] + (radii[i - 1] + radii[i]) * (0.72 + r() * 0.12));
+  const left = xs[0] - radii[0] * 0.9;
+  const right = xs[k - 1] + radii[k - 1] * 0.9;
+  // (Too wide or too tall for the box: all of it smaller.)
+  const tallest = Math.max(...radii.map((rad, i) => 2 * rad + lifts[i]));
+  const fit = Math.min(1, 184 / (right - left), 74 / tallest);
+  const off = (CLOUD_W - (right - left) * fit) / 2 - left * fit;
+  const bumps = xs.map((x, i) => ({ x: off + x * fit, y: 78 - (radii[i] + lifts[i]) * fit, r: radii[i] * fit }));
+  const h = Math.max(...radii) * fit * 0.75; // (the base, filling in under the bumps)
+  return { base: { x: off + left * fit, w: (right - left) * fit, h }, bumps };
+}
+
+function Puffs({ shape, fill, stroke }: { shape: Shape; fill: string; stroke?: string }) {
+  const outline = stroke ? { stroke, strokeWidth: 3, vectorEffect: "non-scaling-stroke" as const } : {};
+  return (
+    <g fill={fill} {...outline}>
+      <rect x={shape.base.x} y={78 - shape.base.h} width={shape.base.w} height={shape.base.h} rx={shape.base.h / 2} />
+      {shape.bumps.map((b, i) => (
+        <circle key={i} cx={b.x} cy={b.y} r={b.r} />
+      ))}
+    </g>
+  );
 }

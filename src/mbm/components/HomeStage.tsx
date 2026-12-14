@@ -27,6 +27,9 @@ const PHASES: Record<"night" | "dawn" | "day" | "dusk", Phase> = {
 // The glow's stops: its centre colour, then the mid one, then mixed into the page, then the page.
 // (Kept here so the greeting can work out what colour is behind it: see inkFor.)
 const STOPS = [0, 0.22, 0.55, 0.97] as const;
+// Where along the glow (0 its centre, 1 its edge) it's at 60% strength: between the second stop
+// (the mid colour, taken as 75%) and the third (35% of the mid colour mixed with the page, ~26%).
+const AT_60 = STOPS[1] + ((0.75 - 0.6) / (0.75 - 0.26)) * (STOPS[2] - STOPS[1]);
 
 const DASHES = 48; // (one per half hour)
 
@@ -105,6 +108,30 @@ export default function HomeStage({
   const glow = useRef<HTMLDivElement>(null);
   const greet = useRef<HTMLDivElement>(null);
   const [lightInk, setLightInk] = useState(false);
+  // How far the glow reaches, sized to the screen: at the greeting box's bottom edge it's at about
+  // 60% strength, however big or small the window (null: not measured yet, the default size).
+  const [reach, setReach] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const size = () => {
+      const box = glow.current?.parentElement?.getBoundingClientRect();
+      const g = greet.current?.getBoundingClientRect();
+      if (!box || !g) return;
+      const cx = box.left + box.width / 2;
+      const cy = box.bottom - box.height * 0.05;
+      // (The middle of the box's bottom edge, how far from the glow's centre.)
+      const d = Math.hypot(g.left + g.width / 2 - cx, g.bottom - cy);
+      setReach(d / AT_60);
+    };
+    size();
+    const ro = new ResizeObserver(size);
+    if (glow.current?.parentElement) ro.observe(glow.current.parentElement);
+    if (greet.current) ro.observe(greet.current);
+    window.addEventListener("resize", size);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", size);
+    };
+  }, []);
   useLayoutEffect(() => {
     const measure = () => {
       if (!glow.current || !greet.current) return;
@@ -118,7 +145,7 @@ export default function HomeStage({
     const ro = new ResizeObserver(measure);
     if (glow.current) ro.observe(glow.current);
     return () => ro.disconnect();
-  }, [p.center, p.mid]);
+  }, [p.center, p.mid, reach]);
 
   // The open sky for the weather (computer screens): under the greeting and notes, as wide as the
   // greeting, down to a little above the arc. Measured, since the notes come and go.
@@ -155,8 +182,9 @@ export default function HomeStage({
       <div aria-hidden="true" className="pointer-events-none absolute -bottom-1 right-3 aspect-[320/148] w-[min(37%,560px)] sm:right-6">
         <div
           ref={glow}
-          className="absolute bottom-[5%] left-1/2 aspect-square w-[620%] -translate-x-1/2 translate-y-1/2 rounded-full"
+          className={`absolute bottom-[5%] left-1/2 aspect-square -translate-x-1/2 translate-y-1/2 rounded-full ${reach ? "" : "w-[620%]"}`}
           style={{
+            width: reach ? reach * 2 : undefined,
             background: `radial-gradient(closest-side, ${p.center} ${STOPS[0] * 100}%, ${p.mid} ${STOPS[1] * 100}%, color-mix(in srgb, ${p.mid} 35%, var(--paper)) ${STOPS[2] * 100}%, var(--paper) ${STOPS[3] * 100}%)`,
           }}
         />
