@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { keepGoingOn, nudges, setPinnedJobs, stopEntry } from "@/app/mbm/actions";
 import type { Nudge } from "@/mbm/smart";
@@ -17,6 +17,9 @@ import { rememberDay, savingNow, useSaving } from "./saving";
 // (a ticking stopwatch and a round Stop), or a "Start something" card when nothing is; then your
 // usual jobs as tiles and the best guesses for right now as rows. Every start opens the side
 // panel (filled in), where you say when it started.
+// (The pinned strings' lengths for this visit: see MbmHome.)
+let hung: { seed: number; left: number } | null = null;
+
 export default function MbmHome({ day, renderedAt, pins, here = null }: { day: Day; renderedAt: number; pins: string[]; here?: Outline | null }) {
   const router = useRouter();
   const byId = new Map(day.activities.map((a) => [a.id, a]));
@@ -42,9 +45,41 @@ export default function MbmHome({ day, renderedAt, pins, here = null }: { day: D
     window.addEventListener("mbm:panel-closed", closed);
     return () => window.removeEventListener("mbm:panel-closed", closed);
   }, [held]);
-  // How far down each one hangs: anywhere from short to long, new each time the page loads.
-  const hang = (i: number) => {
-    let x = (Math.floor(renderedAt / 1000) ^ (i * 2654435761)) >>> 0;
+  // How far down each one hangs: anywhere from short to long, its own (by job, not by place in the
+  // row), new each time you come to the page, the same while you're on it (the page catching up
+  // after a start or stop doesn't reshuffle them).
+  // (Kept even if the page catching up puts the row back together: only a fresh visit, more than a
+  // moment since it was last on screen, picks new ones.)
+  const [seed] = useState(() => (hung && Date.now() - hung.left < 2000 ? hung.seed : Math.floor(renderedAt / 1000)));
+  useEffect(() => {
+    hung = { seed, left: Infinity };
+    return () => {
+      if (hung) hung.left = Date.now();
+    };
+  }, [seed]);
+  // Lined up with whole screen pixels, so every string's as thin and sharp as the next (on a
+  // half-pixel, a 1 px line blurs over two and looks thicker).
+  const row = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    const ul = row.current;
+    if (!ul) return;
+    const snap = () => {
+      const dpr = window.devicePixelRatio || 1;
+      ul.querySelectorAll<HTMLElement>(".pin-string").forEach((el) => {
+        el.style.translate = "";
+        const x = el.getBoundingClientRect().left * dpr;
+        el.style.translate = `${(Math.round(x) - x) / dpr}px 0`;
+      });
+    };
+    snap();
+    const ro = new ResizeObserver(snap);
+    ro.observe(ul);
+    return () => ro.disconnect();
+  }, [pinned.length]);
+  const hang = (key: string) => {
+    let h = 0;
+    for (const ch of key) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
+    let x = (seed ^ h) >>> 0;
     x = Math.imul(x ^ (x >>> 15), 2246822507) >>> 0;
     x = Math.imul(x ^ (x >>> 13), 3266489909) >>> 0;
     return 8 + (((x ^ (x >>> 16)) >>> 0) % 1000) / 1000 * 52; // (8 to 60 px of string)
@@ -72,8 +107,9 @@ export default function MbmHome({ day, renderedAt, pins, here = null }: { day: D
   const start = (name?: string) => openMbm({ kind: "now", switch: running.length > 0, name });
 
   const runningIds = new Set(running.map((b) => b.activity_id));
-  // Pinned (yours, the same on the phone): up to 6, not what's running.
-  const pinnedJobs = pinned.map((id) => byId.get(id)).filter((a): a is Activity => !!a && !runningIds.has(a.id)).slice(0, 6);
+  // Pinned (yours, the same on the phone): up to 6, in your order, always all of them (what's
+  // running stays where it is: before, it left the row and the rest shuffled along).
+  const pinnedJobs = pinned.map((id) => byId.get(id)).filter((a): a is Activity => !!a).slice(0, 6);
 
   return (
     <section aria-label="Right now" className="flex flex-col gap-6">
@@ -98,19 +134,20 @@ export default function MbmHome({ day, renderedAt, pins, here = null }: { day: D
           (its own length, new each load), tied to the line with a little ring. Point at one and it
           pulls down a touch; click it and it stays down while you start it, then springs back. */}
       <div className="relative">
-        <div aria-hidden="true" className="h-[1.5px] w-full rounded-full bg-ink" />
-        <ul aria-label="Pinned" className="grid grid-cols-3 gap-x-3 sm:grid-cols-6">
-          {pinnedJobs.map((a, i) => (
+        {/* (The line: as long as the card's straight bottom edge, between its rounded corners.) */}
+        <div aria-hidden="true" className="mx-[28px] h-px bg-ink" />
+        <ul ref={row} aria-label="Pinned" className="grid grid-cols-3 gap-x-3 sm:grid-cols-6">
+          {pinnedJobs.map((a) => (
             <li key={a.id} className="group relative flex flex-col items-center">
-              <span aria-hidden="true" className="-mt-[5px] size-2 shrink-0 rounded-full border-[1.5px] border-ink bg-paper" />
+              <span aria-hidden="true" className="-mt-[4px] size-[7px] shrink-0 rounded-full border border-ink bg-paper" />
               <div
                 className={`pin-swing flex w-full flex-col items-center ${springing === a.id ? "pin-sway" : ""}`}
                 onAnimationEnd={(e) => e.target === e.currentTarget && setSpringing(null)}
               >
                 <span
                   aria-hidden="true"
-                  className={`pin-string w-[1.5px] bg-ink ${held === a.id ? "pin-held" : ""} ${springing === a.id ? "pin-spring" : ""}`}
-                  style={{ "--len": `${hang(i)}px` } as CSSProperties}
+                  className={`pin-string w-px bg-ink ${held === a.id ? "pin-held" : ""} ${springing === a.id ? "pin-spring" : ""}`}
+                  style={{ "--len": `${hang(a.id)}px` } as CSSProperties}
                 />
                 <div className="relative w-full">
                   <button
@@ -119,7 +156,7 @@ export default function MbmHome({ day, renderedAt, pins, here = null }: { day: D
                       setHeld(a.id);
                       start(a.name);
                     }}
-                    title={running.length ? `Switch to ${a.name}` : `Start ${a.name}`}
+                    title={runningIds.has(a.id) ? `${a.name}: going now` : running.length ? `Switch to ${a.name}` : `Start ${a.name}`}
                     className="flex w-full min-w-0 flex-col items-center gap-2 rounded-[18px] border-[1.5px] border-ink px-2 pb-2.5 pt-3 transition-colors hover:bg-ink/[0.04]"
                   >
                     {/* (Where its icon will go: for now, its first letter on a square in the job's colour.) */}
@@ -149,8 +186,8 @@ export default function MbmHome({ day, renderedAt, pins, here = null }: { day: D
           ))}
           {pinned.length < 6 && (
             <li className="group relative flex flex-col items-center">
-              <span aria-hidden="true" className="-mt-[5px] size-2 shrink-0 rounded-full border-[1.5px] border-ink bg-paper" />
-              <span aria-hidden="true" className="pin-string w-[1.5px] bg-ink" style={{ "--len": `${hang(pinnedJobs.length)}px` } as CSSProperties} />
+              <span aria-hidden="true" className="-mt-[4px] size-[7px] shrink-0 rounded-full border border-ink bg-paper" />
+              <span aria-hidden="true" className="pin-string w-px bg-ink" style={{ "--len": `${hang("+")}px` } as CSSProperties} />
               <div className="relative w-full">
                 <button
                   type="button"
