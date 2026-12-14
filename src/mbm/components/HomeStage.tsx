@@ -154,7 +154,7 @@ export default function HomeStage({
   const stage = useRef<HTMLDivElement>(null);
   const stack = useRef<HTMLDivElement>(null);
   const arcSvg = useRef<SVGSVGElement>(null);
-  const [room, setRoom] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const [room, setRoom] = useState<{ left: number; top: number; width: number; height: number; clouds: number } | null>(null);
   useLayoutEffect(() => {
     if (!sky) return;
     const measure = () => {
@@ -167,7 +167,8 @@ export default function HomeStage({
       // (Side to side: from just under the panels' edge, so clouds slide out from behind them,
       // to the frame's own edge, where they leave.)
       const left = g.left - s.left - 48;
-      setRoom({ left, top, width: s.width - left, height: Math.max(bottom - top, 0) });
+      // (Clouds keep above the arc; rain, snow and lightning come down to the frame's bottom.)
+      setRoom({ left, top, width: s.width - left, height: Math.max(s.height - top, 0), clouds: Math.max(bottom - top, 0) });
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -192,7 +193,7 @@ export default function HomeStage({
       {p.stars > 0 && <Stars opacity={p.stars} />}
       {sky && room && (
         <div className="pointer-events-none absolute hidden lg:block" style={{ left: room.left, top: room.top, width: room.width, height: room.height }}>
-          <HomeWeather sky={sky} dark={trial ? trial.night || dark : dark} width={room.width} height={room.height} />
+          <HomeWeather sky={sky} dark={trial ? trial.night || dark : dark} width={room.width} height={room.height} cloudHeight={room.clouds} />
         </div>
       )}
       {tryWeather && <WeatherTrial trial={trial} onTrial={setTrial} />}

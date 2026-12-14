@@ -4,7 +4,7 @@ import { useState, type CSSProperties } from "react";
 import { CONDITIONS, skyFor, type Sky } from "@/mbm/weather";
 
 // The weather, drawn quietly into home's open sky (computer screens only): white clouds drifting
-// slowly across, rain, drizzle, sleet, hail or snow falling from under them, fog drifting, wind
+// slowly across, rain, drizzle, sleet, hail or snow falling, wind
 // gusts, and in a storm the odd lightning bolt. It fills the room it's given (HomeStage keeps it
 // clear of the greeting and the arc, and runs from behind the panels to the frame's edge, so
 // clouds come straight in and out). Everything moves by transform, in pixels of that room
@@ -25,12 +25,14 @@ function rand(seed: number) {
 const CLOUD_W = 200;
 const CLOUD_H = 90;
 
-export default function HomeWeather({ sky, dark, width, height }: { sky: Sky; dark: boolean; width: number; height: number }) {
-  if (width < 200 || height < 110) return null;
-  return <Scene sky={sky} dark={dark} width={width} height={height} />;
+// height: all the way down (rain, snow and lightning come down to the bottom, over the arc);
+// cloudHeight: how far down the clouds may go (above the arc).
+export default function HomeWeather({ sky, dark, width, height, cloudHeight = height }: { sky: Sky; dark: boolean; width: number; height: number; cloudHeight?: number }) {
+  if (width < 200 || cloudHeight < 80) return null;
+  return <Scene sky={sky} dark={dark} width={width} height={height} cloudHeight={cloudHeight} />;
 }
 
-function Scene({ sky, dark, width, height }: { sky: Sky; dark: boolean; width: number; height: number }) {
+function Scene({ sky, dark, width, height, cloudHeight }: { sky: Sky; dark: boolean; width: number; height: number; cloudHeight: number }) {
   const r = rand(11);
   const line = dark ? "transparent" : "rgb(62 40 27 / 0.22)"; // (white on a light sky: a soft outline)
   // Clouds: solid (nothing shows through them), all sizes, anywhere from the top of the sky down
@@ -41,18 +43,18 @@ function Scene({ sky, dark, width, height }: { sky: Sky; dark: boolean; width: n
     .sort((x, y) => x.k - y.k)
     .map((x) => x.i);
   // Sized to the sky there is: on a short screen, smaller clouds (and shorter bolts).
-  const scale = Math.min(1, Math.max(0.45, height / 440));
+  const scale = Math.min(1, Math.max(0.45, cloudHeight / 440));
   const clouds = Array.from({ length: n }, (_, i) => {
     const dur = (240 + r() * 120) * (sky.windy ? 0.45 : 1);
     const size = ((n >= 6 ? 0.6 : 0.4) + r() * 0.85) * scale; // (of 200 px: 80 px to 290 px wide on a tall screen)
     const lane = (lanes[i] + r() * 0.8) / n; // (spread down the sky, a little jumbled)
-    const top = lane * Math.max(height - CLOUD_H * size, 0);
+    const top = lane * Math.max(cloudHeight - CLOUD_H * size, 0);
     const shape = cloudShape(r);
     // In a storm, now and then a bolt from one end of it (its own rhythm, 11 to 21 s), as long as
     // there's sky under it for one: it reaches no lower than the bottom of the room.
-    const room = height - (top + CLOUD_H * size * 0.8) - 6;
-    const long = Math.min(120 * scale, room);
-    const strikes = sky.thunder && long >= 36;
+    // (Down to the bottom of the frame, over the arc.)
+    const long = height - (top + CLOUD_H * size * 0.8) - 4;
+    const strikes = sky.thunder && long >= 40;
     const bolt = strikes ? { every: 11 + r() * 10, delay: -r() * 20, right: r() < 0.5, path: lightning(r), long } : null;
     return { top, size, dur, delay: -((i + r() * 0.5) / n) * dur, shape, bolt };
   });
@@ -74,19 +76,6 @@ function Scene({ sky, dark, width, height }: { sky: Sky; dark: boolean; width: n
       className="pointer-events-none absolute inset-0 overflow-hidden"
       style={{ "--wx-w": `${width}px`, "--wx-h": `${height}px` } as CSSProperties}
     >
-      {sky.fog &&
-        [0, 1, 2].map((i) => (
-          <div
-            key={`f${i}`}
-            className="wx-anim wx-haze absolute left-[-25%] h-[30%] w-[150%] rounded-[50%]"
-            style={{
-              top: `${14 + i * 26}%`,
-              background: `radial-gradient(closest-side, ${dark ? "rgb(235 228 220 / 0.3)" : "rgb(255 255 255 / 0.7)"}, transparent)`,
-              animationDuration: `${50 + i * 14}s`,
-              animationDelay: `${-i * 17}s`,
-            }}
-          />
-        ))}
       {/* A storm: the sky lights up a touch with each bolt (the bolts are with their clouds). The
           glow fades out before the edges of the room, so it's never cut off there. */}
       {clouds.map((c, i) =>
@@ -133,11 +122,12 @@ function Scene({ sky, dark, width, height }: { sky: Sky; dark: boolean; width: n
             // (From under one end of the cloud: a jagged white line that forks, there for a blink.)
             <svg
               viewBox="0 0 60 120"
-              width={c.bolt.long / 2}
+              width={Math.min(Math.max(c.bolt.long * 0.35, 40), 90)}
+              preserveAspectRatio="none"
               height={c.bolt.long}
               className="wx-anim wx-bolt absolute overflow-visible"
               style={{
-                left: CLOUD_W * c.size * (c.bolt.right ? 0.74 : 0.26) - c.bolt.long / 4,
+                left: CLOUD_W * c.size * (c.bolt.right ? 0.74 : 0.26) - Math.min(Math.max(c.bolt.long * 0.35, 40), 90) / 2,
                 top: CLOUD_H * c.size * 0.8,
                 animationDuration: `${c.bolt.every}s`,
                 animationDelay: `${c.bolt.delay}s`,
@@ -145,7 +135,7 @@ function Scene({ sky, dark, width, height }: { sky: Sky; dark: boolean; width: n
                 filter: dark ? undefined : "drop-shadow(0 0 1.5px rgb(62 40 27 / 0.55)) drop-shadow(0 0 6px rgb(255 255 255 / 0.9))",
               }}
             >
-              <path d={c.bolt.path} fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              <path d={c.bolt.path} fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
             </svg>
           )}
           <svg viewBox={`0 0 ${CLOUD_W} ${CLOUD_H}`} width={CLOUD_W * c.size} height={CLOUD_H * c.size} className="relative block overflow-visible">

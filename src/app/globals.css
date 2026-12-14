@@ -674,8 +674,6 @@ html[data-app="mbm"] [data-side-nav] { display: none !important; }
   100% { transform: translate3d(0, calc(var(--wx-from) + var(--wx-fall)), 0); opacity: 0; }
 }
 .wx-snow { opacity: 0; animation: wx-snow ease-in-out infinite; will-change: transform, opacity; }
-@keyframes wx-haze { from { transform: translate3d(-5%, 0, 0); } to { transform: translate3d(5%, 0, 0); } }
-.wx-haze { animation: wx-haze ease-in-out infinite alternate; will-change: transform; }
 @keyframes wx-flash {
   0%, 96% { opacity: 0; }
   96.4% { opacity: 1; }
