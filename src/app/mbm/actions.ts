@@ -1207,7 +1207,8 @@ export async function saveMapPrefs(p: { look?: string; route?: string }): Promis
     row.map_route = p.route;
   }
   const { error } = await (await mbm()).from("profiles").upsert(row, { onConflict: "user_id" });
-  if (error) return fail(/map_(look|route)/.test(error.message) ? "Run supabase/minute-by-minute/093_map_prefs.sql in Supabase first." : error.message);
+  // (A colour newer than the database's list (pink): 145 isn't run. It said to run 093 instead.)
+  if (error) return fail(/map_route_check/.test(error.message) ? "Run supabase/minute-by-minute/145_route_colors_on_profiles.sql in Supabase first." : /map_(look|route)/.test(error.message) ? "Run supabase/minute-by-minute/093_map_prefs.sql in Supabase first." : error.message);
   return { ok: true };
 }
 
