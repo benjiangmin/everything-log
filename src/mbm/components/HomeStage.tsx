@@ -135,9 +135,16 @@ export default function HomeStage({
       if (!glow.current || !greet.current) return;
       const g = glow.current.getBoundingClientRect();
       const t = greet.current.getBoundingClientRect();
-      const d = Math.hypot(t.left + t.width / 2 - (g.left + g.width / 2), t.top + t.height / 2 - (g.top + g.height / 2)) / (g.width / 2);
       const paper = getComputedStyle(document.documentElement).getPropertyValue("--paper").trim() || "#faf6f0";
-      setLightInk(luminance(colorAt(d, p.center, p.mid, paper)) < 0.45);
+      // The sky behind where its words are (the left two-thirds of the box, top to bottom of its
+      // middle), sampled, averaged: light words if that's dark, dark words if it's light. (So
+      // they're always against the sky they're on, wherever the glow's edge falls across the box.)
+      const at = (fx: number, fy: number) => {
+        const d = Math.hypot(t.left + t.width * fx - (g.left + g.width / 2), t.top + t.height * fy - (g.top + g.height / 2)) / (g.width / 2);
+        return luminance(colorAt(d, p.center, p.mid, paper));
+      };
+      const points = [0.1, 0.35, 0.6].flatMap((fx) => [0.3, 0.5, 0.7].map((fy) => at(fx, fy)));
+      setLightInk(points.reduce((a, b) => a + b, 0) / points.length < 0.5);
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -271,8 +278,7 @@ export default function HomeStage({
         }
       >
         {greeting && (
-          // (Its box: the sky's colour for the hour at 35%, the rest the page's own: flat, no gradient.)
-          <div ref={greet} className="lg:h-[12.5rem]" style={{ "--home-box": `color-mix(in srgb, ${p.center} 35%, var(--paper))` } as CSSProperties}>
+          <div ref={greet} className="lg:h-[12.5rem]">
             {greeting}
           </div>
         )}
@@ -340,13 +346,13 @@ export function HomeGreeting({
   return (
     <section
       aria-label="Greeting"
-      // (Its background: the sky's colour, faint (HomeStage sets --home-box); light enough at any
-      // hour for the page's ink.)
-      className="flex h-full flex-col justify-center rounded-[28px] border-[1.5px] border-ink px-6 py-5 text-ink"
-      style={{ background: "var(--home-box, var(--paper))" }}
+      // (See-through, straight on the sky: its words and outline take a colour that reads on the sky
+      // behind them, HomeStage's --home-ink, --home-muted, --home-line.)
+      className="flex h-full flex-col justify-center rounded-[28px] border-[1.5px] px-6 py-5"
+      style={{ borderColor: "var(--home-line, var(--ink))", color: "var(--home-ink, var(--ink))" }}
     >
       <div>
-      <p className="text-sm font-semibold text-muted">
+      <p className="text-sm font-semibold" style={{ color: "var(--home-muted, var(--muted))" }}>
         {dateLabel}
       </p>
       <h1 className="mt-1 font-display text-3xl font-semibold leading-[1.05] tracking-tight xl:text-4xl">

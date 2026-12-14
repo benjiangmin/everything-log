@@ -25,7 +25,7 @@ export async function weatherAt(lat: number, lng: number): Promise<Weather | nul
 
 // ---- The National Weather Service: the nearest station's latest report (US only) ----
 const NWS = { headers: { "User-Agent": "MinuteByMinute (https://minutexminute.com)", Accept: "application/geo+json" } };
-const stations = new Map<string, string>(); // (rounded spot → nearest station's id, while the server's up)
+const stations = new Map<string, string[]>(); // (rounded spot → its nearest few stations' ids, while the server's up)
 
 async function nws<T>(url: string, ms: number): Promise<T | null> {
   const res = await fetch(url, { ...NWS, signal: AbortSignal.timeout(ms), cache: "no-store" });
@@ -34,29 +34,42 @@ async function nws<T>(url: string, ms: number): Promise<T | null> {
 
 async function observed(lat: number, lng: number): Promise<Weather | null> {
   const spot = `${lat.toFixed(2)},${lng.toFixed(2)}`;
-  let station = stations.get(spot);
-  if (!station) {
-    const point = await nws<{ properties?: { observationStations?: string } }>(`https://api.weather.gov/points/${spot}`, 2000);
+  let near = stations.get(spot);
+  if (!near) {
+    const point = await nws<{ properties?: { observationStations?: string } }>(`https://api.weather.gov/points/${spot}`, 2500);
     const list = point?.properties?.observationStations;
-    if (!list) return null; // (outside the US)
-    const near = await nws<{ features?: { properties?: { stationIdentifier?: string } }[] }>(list, 2000);
-    station = near?.features?.[0]?.properties?.stationIdentifier;
-    if (!station) return null;
-    stations.set(spot, station);
+    if (!list) return miss(`no NWS point for ${spot}`); // (outside the US, or it didn't answer)
+    const found = await nws<{ features?: { properties?: { stationIdentifier?: string } }[] }>(list, 2500);
+    near = (found?.features ?? []).map((f) => f.properties?.stationIdentifier).filter((id): id is string => !!id).slice(0, 3);
+    if (!near.length) return miss(`no stations near ${spot}`);
+    stations.set(spot, near);
   }
+  // The nearest station with a fresh report (some report rarely, or leave out what they saw): the
+  // next nearest otherwise.
   type Value = { value: number | null } | undefined;
-  const ob = await nws<{
-    properties?: { timestamp?: string; textDescription?: string; temperature?: Value; windSpeed?: Value; windGust?: Value; cloudLayers?: { amount?: string }[] };
-  }>(`https://api.weather.gov/stations/${station}/observations/latest`, 2000);
-  const o = ob?.properties;
-  if (!o?.timestamp || Date.now() - +new Date(o.timestamp) > 2 * 3600_000) return null; // (too old)
-  const c = o.temperature?.value;
-  const text = (o.textDescription ?? "").trim();
-  if (typeof c !== "number" || !text) return null;
-  const s = fromReport(text, o.cloudLayers ?? []);
-  // (km/h → mph)
-  const windy = (o.windSpeed?.value ?? 0) * 0.621 >= 18 || (o.windGust?.value ?? 0) * 0.621 >= 28;
-  return { temp: Math.round((c * 9) / 5 + 32), label: windy ? `${text}, windy` : text, sky: { ...s, windy } };
+  for (const station of near) {
+    const ob = await nws<{
+      properties?: { timestamp?: string; textDescription?: string; temperature?: Value; windSpeed?: Value; windGust?: Value; cloudLayers?: { amount?: string }[] | null };
+    }>(`https://api.weather.gov/stations/${station}/observations/latest`, 2500).catch(() => null);
+    const o = ob?.properties;
+    if (!o?.timestamp || Date.now() - +new Date(o.timestamp) > 3 * 3600_000) continue; // (too old)
+    const text = (o.textDescription ?? "").trim();
+    const layers = o.cloudLayers ?? [];
+    if (!text && !layers.length) continue; // (it didn't say what it saw)
+    const s = fromReport(text, layers);
+    const c = o.temperature?.value;
+    // (km/h → mph)
+    const windy = (o.windSpeed?.value ?? 0) * 0.621 >= 18 || (o.windGust?.value ?? 0) * 0.621 >= 28;
+    const label = text || "Cloudy";
+    return { temp: typeof c === "number" ? Math.round((c * 9) / 5 + 32) : 0, label: windy ? `${label}, windy` : label, sky: { ...s, windy } };
+  }
+  return miss(`no fresh report from ${near.join(", ")}`);
+}
+
+// (Why there's no weather, in the server's log.)
+function miss(why: string): null {
+  console.warn(`[weather] ${why}`);
+  return null;
 }
 
 // What a station's report means for the sky: what's falling from its words ("Light Rain", "Snow
