@@ -422,7 +422,7 @@ function Wide({ p, tz, renderedAt, pinnedBars }: { p: Profile; tz: string; rende
     <div ref={head} className="flex flex-col overflow-hidden rounded-card ring-1 ring-line">
       {/* Their banner (098) behind their picture, name and counts; a plain top without one. */}
       <div
-        className={`relative flex flex-1 flex-col justify-end gap-3 px-5 pb-5 ${p.banner ? "pt-20 text-white" : "bg-surface pt-6"}`}
+        className={`relative flex flex-1 flex-col justify-end gap-3 px-5 pb-5 ${p.banner ? "min-h-[17rem] pt-28 text-white" : "min-h-[12rem] bg-surface pt-16"}`}
         style={p.banner ? { backgroundImage: `linear-gradient(to bottom, rgb(0 0 0 / 0) 15%, rgb(0 0 0 / 0.62)), url(${p.banner})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
       >
         <div className="flex items-end gap-4">
@@ -588,15 +588,26 @@ function Wide({ p, tz, renderedAt, pinnedBars }: { p: Profile; tz: string; rende
 
   return (
     <div>
-      <p className="text-sm font-semibold text-muted">
-        <Link href="/social" className="hover:text-ink">
-          Social
-        </Link>
-      </p>
+      {/* Back: where you came from (or Social, if you came straight here). */}
+      <button
+        type="button"
+        onClick={() => {
+          const fromHere = typeof document !== "undefined" && document.referrer.startsWith(location.origin);
+          if (fromHere && window.history.length > 1) router.back();
+          else router.push("/social");
+        }}
+        aria-label="Back"
+        className="inline-flex items-center gap-1.5 rounded-full py-1.5 pl-2 pr-3.5 text-sm font-semibold text-muted ring-1 ring-line transition-colors hover:bg-surface hover:text-ink"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M15 5l-7 7 7 7" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        Back
+      </button>
       <StickyWho p={p} watch={head} />
       <div className="mt-3 flex flex-col gap-5 lg:grid lg:grid-cols-[35fr_65fr] lg:items-start lg:gap-6">
         {/* The left column: their profile, a line, their pins. */}
-        <aside className="flex flex-col gap-5 lg:pt-4">
+        <aside className="flex flex-col gap-5">
           {profile}
           <div aria-hidden="true" className="h-px bg-ink/80" />
           {pins}
