@@ -209,11 +209,11 @@ export default function DayView({
               <h1 className={`${folded ? "min-w-0" : "shrink-0"} truncate font-display text-lg font-semibold tracking-tight`}>
                 {title}
                 {subtitle && <span className="ml-2 text-sm font-normal text-muted">{subtitle}</span>}
-                {folded && <span ref={setNoteSlot} className="ml-3 inline-flex align-middle font-sans" />}
               </h1>
               {/* (Folded: the zoom buttons stay on the left, by the day, where they are when it's open.) */}
               {folded && <div ref={setZoomSlot} className="flex shrink-0 items-center gap-1" />}
-              {folded && <div className="flex-1" />}
+              {/* (Then any note, like the one while merging: after the zoom, so the zoom stays by the day.) */}
+              {folded && <span ref={setNoteSlot} className="inline-flex min-w-0 flex-1 items-center font-sans" />}
               {!folded && <div ref={setRangeSlot} className="min-w-0 flex-1 text-xs text-muted" />}
               {day.points.length > 0 && (
                 <button

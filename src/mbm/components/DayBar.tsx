@@ -1148,7 +1148,23 @@ export default function DayBar({
               // (The far control point never crosses back past the start: a short arrow was an
               // up-and-back spike.)
               const back = Math.min(22, Math.abs(x1 - x0) * 0.4);
-              return `M${x0},${y} C${x0 + dir * Math.abs(x1 - x0) * 0.1},${y - lift} ${x1 - dir * back},${y - lift} ${x1},${y - 2}`;
+              const pts = [
+                [x0, y],
+                [x0 + dir * Math.abs(x1 - x0) * 0.1, y - lift],
+                [x1 - dir * back, y - lift],
+                [x1, y - 2],
+              ];
+              const d = `M${pts[0].join(",")} C${pts[1].join(",")} ${pts[2].join(",")} ${pts[3].join(",")}`;
+              // Its head: two equal strokes back from the tip, aimed along the tail's last stretch
+              // (where the curve is a few pixels before the tip, to the tip), not along the curve's
+              // direction at the very tip: it's still bending there, so a head aimed that way sat
+              // crooked on the tail, one side hugging it, the other splayed out.
+              const t = 0.85;
+              const bez = (k: 0 | 1) => (1 - t) ** 3 * pts[0][k] + 3 * (1 - t) ** 2 * t * pts[1][k] + 3 * (1 - t) * t ** 2 * pts[2][k] + t ** 3 * pts[3][k];
+              const angle = Math.atan2(pts[3][1] - bez(1), pts[3][0] - bez(0));
+              const wing = (turn: number) => `${pts[3][0] - 6 * Math.cos(angle + turn)},${pts[3][1] - 6 * Math.sin(angle + turn)}`;
+              const head = `M${wing(0.55)} L${pts[3].join(",")} L${wing(-0.55)}`;
+              return { d, head };
             };
             // (Black; white only when every entry they cross is truly dark: white reads on each one
             // as clearly as body text, a 4.5:1 contrast. No outline either way.)
@@ -1171,16 +1187,12 @@ export default function DayBar({
             if (arrows.some(([x0, x1]) => Math.abs(x1 - x0) < lift * 1.2)) return null;
             return (
               <svg aria-hidden="true" className="tuck-arrows pointer-events-none absolute inset-0 z-30 overflow-visible" width={barWidth - 6} height={height}>
-                <defs>
-                  <marker id="tuck-head" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
-                    <path d="M1,1 L8,5 L1,9" fill="none" stroke={ink} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  </marker>
-                </defs>
                 {/* (Heads a little apart, either side of the middle.) */}
-                {arrows.map(([x0, x1]) => arc(x0, x1)).map((d) => (
+                {arrows.map(([x0, x1]) => ({ x0, ...arc(x0, x1) })).map(({ x0, d, head }) => (
                   <g key={d}>
-                    <path d={d} fill="none" stroke={ink} strokeWidth="2" strokeLinecap="round" markerEnd="url(#tuck-head)" />
-                    <circle cx={d.split(/[ ,MC]/).filter(Boolean).map(Number)[0]} cy={y} r="2.5" fill={ink} />
+                    <path d={d} fill="none" stroke={ink} strokeWidth="2" strokeLinecap="round" />
+                    <path d={head} fill="none" stroke={ink} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    <circle cx={x0} cy={y} r="2.5" fill={ink} />
                   </g>
                 ))}
               </svg>
