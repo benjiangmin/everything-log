@@ -336,7 +336,7 @@ function FriendBar({
   const { blocks, activities } = asBlocks(slices);
   const { placed, gaps } = layOut(blocks, dayStart, dayEnd, now);
   const lanes = Math.max(1, ...placed.map((x) => x.lane + 1));
-  return <DayBar placed={placed} lanes={lanes} gaps={gaps} dayKey={day} dayStart={dayStart} dayEnd={dayEnd} now={now} tz={tz} byId={new Map(activities.map((a) => [a.id, a]))} marks={marks} onHover={onHover} slim={slim} resting={resting} quiet={quiet} zoomSlot={zoomSlot} rangeSlot={rangeSlot} hows={hows} />;
+  return <DayBar placed={placed} lanes={lanes} gaps={gaps} dayKey={day} dayStart={dayStart} dayEnd={dayEnd} now={now} tz={tz} byId={new Map(activities.map((a) => [a.id, a]))} marks={marks} onHover={onHover} slim={slim} resting={resting} quiet={quiet} zoomSlot={zoomSlot} rangeSlot={rangeSlot} hows={hows} wholeDay />;
 }
 
 
@@ -408,9 +408,9 @@ function Wide({ p, tz, renderedAt, pinnedBars }: { p: Profile; tz: string; rende
       window.removeEventListener("resize", measure);
     };
   }, []);
-  // The bar, as the Day page's: folded up (to start with), or full with its names over and under
-  // it; the zoom and the times shown go in its header.
-  const [folded, setFolded] = useState(true); // (folded up to start with)
+  // The bar, as the Day page's: full with its names over and under it (to start with, showing the
+  // whole day), or folded up; the zoom and the times shown go in its header.
+  const [folded, setFolded] = useState(false); // (full, with its names, to start with)
   const [inBox, setInBox] = useState(false);
   const [zoomSlot, setZoomSlot] = useState<HTMLElement | null>(null);
   const [rangeSlot, setRangeSlot] = useState<HTMLElement | null>(null);

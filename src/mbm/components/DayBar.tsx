@@ -42,6 +42,7 @@ export default function DayBar({
   compact = false,
   slim = false,
   zoomSlot = null,
+  wholeDay = false,
   rangeSlot = null,
   plans = [],
   onTuck,
@@ -84,6 +85,7 @@ export default function DayBar({
   compact?: boolean; // the home page's smaller version
   slim?: boolean; // the day page with the map opened up: a shorter bar, no zoom row
   zoomSlot?: HTMLElement | null; // where the zoom icons go: the box's header, by undo / redo
+  wholeDay?: boolean; // (open on the whole day, even today: someone's profile)
   rangeSlot?: HTMLElement | null; // where the zoomed-in times (or the pinch hint) go: the box's header
 }) {
   // Just left the row under: the hover clears in half a second, unless you point at something
@@ -146,7 +148,7 @@ export default function DayBar({
   // zooming or dragging of your own stops it following.
   // (Today opens zoomed in on now; another day, on the whole day.)
   const live = now > dayStart && now < dayEnd;
-  const [follow, setFollow] = useState(live);
+  const [follow, setFollow] = useState(live && !wholeDay);
   const followed: [number, number] = (() => {
     const len = Math.min(dayEnd - dayStart, 3 * 3600_000);
     const start = Math.min(dayEnd - len, Math.max(dayStart, now - 2 * 3600_000));
