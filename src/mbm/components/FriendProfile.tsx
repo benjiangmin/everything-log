@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, useTransition, type RefObject } from "react";
+import { Suspense, use, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, type ReactNode, type RefObject } from "react";
 import type { Focus } from "./DayMapInner";
 import PinnedStatCards from "./PinnedStatCards";
 import { isMoving } from "@/mbm/moving";
@@ -13,7 +13,7 @@ import { dayRange, dayTitle, span } from "@/mbm/time";
 import DayBar from "./DayBar";
 import { layOut } from "./segments";
 import type { Activity, Block } from "@/mbm/data";
-import { answerRequest, cancelRequest, follow, unfollow, type Profile } from "@/app/mbm/social/actions";
+import { answerRequest, cancelRequest, follow, unfollow, type Profile, type Slice } from "@/app/mbm/social/actions";
 
 const FriendMap = dynamic(() => import("./FriendMap"), { ssr: false, loading: () => <div className="h-[28rem] animate-pulse rounded-card bg-surface" /> });
 
@@ -21,7 +21,25 @@ const FriendMap = dynamic(() => import("./FriendMap"), { ssr: false, loading: ()
 // with you: what they're doing, their day bar, their map, and days they pinned. Pointing at the
 // bar lights up the map, and the other way round. preview: your own, as someone else would see it
 // (Settings → What others see): nothing to click.
-export default function FriendProfile({ profile: p, tz, renderedAt, preview = false }: { profile: Profile; tz: string; renderedAt: number; preview?: boolean }) {
+export default function FriendProfile({
+  profile,
+  tz,
+  renderedAt,
+  preview = false,
+  pinnedBars,
+}: {
+  profile: Profile;
+  tz: string;
+  renderedAt: number;
+  preview?: boolean;
+  pinnedBars?: Promise<Record<string, Slice[] | null>>; // (each pinned day's bar, for its preview)
+}) {
+  // (The profile page: the wide layout. The preview in Settings, small: the one below.)
+  if (!preview) return <Wide p={profile} tz={tz} renderedAt={renderedAt} pinnedBars={pinnedBars} />;
+  return <Stacked profile={profile} tz={tz} renderedAt={renderedAt} preview />;
+}
+
+function Stacked({ profile: p, tz, renderedAt, preview = false }: { profile: Profile; tz: string; renderedAt: number; preview?: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
@@ -226,7 +244,7 @@ function StickyWho({ p, watch }: { p: Profile; watch: RefObject<HTMLDivElement |
   return (
     // (Fixed under the top bar, the page's width: stays even when the profile is short.)
     <div aria-hidden={!shown} className={`fixed inset-x-0 top-16 z-30 border-b border-line bg-paper/95 backdrop-blur transition-opacity duration-150 ${shown ? "opacity-100" : "pointer-events-none opacity-0"}`}>
-      <div className="mx-auto flex w-full max-w-4xl items-center gap-3 px-4 py-2.5">
+      <div className="mx-auto flex w-full items-center gap-3 px-4 py-2.5 sm:px-[3%]">
         <Avatar src={p.avatar} name={p.name} size={36} />
         <div className="min-w-0 flex-1">
           <p className="truncate font-display font-semibold leading-tight">{p.name ?? p.username}</p>
@@ -316,10 +334,10 @@ function lastEnd(bar: Profile["bar"], now: number): string | null {
   return end && end < now - 60_000 ? new Date(end).toISOString() : null;
 }
 
-function Untracked({ since, now }: { since: string | null; now: number }) {
+function Untracked({ since, now, fill = false }: { since: string | null; now: number; fill?: boolean }) {
   return (
     <section
-      className="mt-6 flex items-center gap-4 rounded-card px-5 py-4 text-ink ring-1 ring-line"
+      className={`flex items-center gap-4 rounded-card px-5 py-4 text-ink ring-1 ring-line ${fill ? "h-full" : "mt-6"}`}
       style={{ background: "repeating-linear-gradient(135deg, var(--surface) 0 10px, color-mix(in srgb, var(--line) 55%, var(--surface)) 10px 20px)" }}
     >
       <span className="size-3 rounded-full bg-muted/50" />
@@ -329,5 +347,371 @@ function Untracked({ since, now }: { since: string | null; now: number }) {
       </div>
       {since && <p className="font-semibold tabular-nums text-muted">{span(Math.max(0, now - +new Date(since)))}</p>}
     </section>
+  );
+}
+
+// ---- The profile page, wide ----
+//
+// On a computer: a little room at the screen's edges; a column on the left (what they're doing
+// now, then a line, then the stats they pinned); the rest their map, in a frame like the Day
+// page's, with their profile box over its top (their banner, picture, name, counts, follow
+// buttons, and their day bar). The "doing now" box lines up with the profile box, top and height.
+// Under the map: their pinned days, each with a tiny bar of that day; clicking one shows that day
+// here. On a phone, one under another: profile box, doing now, pins, map, pinned days.
+//
+// Anything you're not allowed to see keeps its place, blurred: a made-up stand-in (the same for
+// everyone, never theirs), nothing written on it, so you can't tell whether they have it or just
+// don't share it. Something you can see that they simply haven't got says so.
+function Wide({ p, tz, renderedAt, pinnedBars }: { p: Profile; tz: string; renderedAt: number; pinnedBars?: Promise<Record<string, Slice[] | null>> }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [message, setMessage] = useState<string | null>(null);
+  const now = useNow(renderedAt);
+  const act = (f: () => Promise<{ ok: true } | { ok: false; message: string }>) =>
+    start(async () => {
+      const res = await f();
+      setMessage(res.ok ? null : res.message);
+      router.refresh();
+    });
+  const [focus, setFocus] = useState<Focus | null>(null);
+  const [marks, setMarks] = useState<{ start: number; end: number }[] | null>(null);
+  const shape = useMemo(() => asBlocks(p.bar ?? []), [p.bar]);
+  const box = useRef<HTMLDivElement>(null);
+  // (The doing-now box takes the profile box's height, on a computer.)
+  const [boxH, setBoxH] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => setBoxH(window.matchMedia("(min-width: 1024px)").matches ? el.offsetHeight : null);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
+  const self = p.relation === "self";
+  const dayLabel = p.today ? `Today · ${dayTitle(p.day)}` : dayTitle(p.day);
+
+  const profileBox = (
+    <div ref={box} className="overflow-hidden rounded-card bg-paper/90 shadow-xl shadow-ink/15 ring-1 ring-ink/10 backdrop-blur-md">
+      {/* Their banner (098) behind their picture, name and counts; a plain top without one. */}
+      <div
+        className={`relative flex flex-wrap items-end gap-4 px-5 pb-4 ${p.banner ? "pt-20 text-white" : "pt-5"}`}
+        style={p.banner ? { backgroundImage: `linear-gradient(to bottom, rgb(0 0 0 / 0) 20%, rgb(0 0 0 / 0.6)), url(${p.banner})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
+      >
+        <span className="relative">
+          <span className="block rounded-full ring-4 ring-paper">
+            <Avatar src={p.avatar} name={p.name} size={72} />
+          </span>
+          {p.close && <CloseStar />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate font-display text-2xl font-semibold tracking-tight sm:text-3xl">{p.name ?? p.username}</h1>
+          <p className={`flex flex-wrap items-center gap-2 text-sm ${p.banner ? "text-white/85" : "text-muted"}`}>
+            {p.username && <span>@{p.username}</span>}
+            {p.follows_me && !self && <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${p.banner ? "bg-white/20 backdrop-blur" : "bg-surface"}`}>Follows you</span>}
+          </p>
+          <p className="mt-1.5 flex gap-5 text-sm">
+            <span>
+              <b className="font-display text-base tabular-nums">{p.followers ?? 0}</b> <span className={p.banner ? "text-white/80" : "text-muted"}>{p.followers === 1 ? "follower" : "followers"}</span>
+            </span>
+            <span>
+              <b className="font-display text-base tabular-nums">{p.following_count ?? 0}</b> <span className={p.banner ? "text-white/80" : "text-muted"}>following</span>
+            </span>
+          </p>
+        </div>
+        {!self && (
+          <div className="flex flex-wrap gap-2">
+            {p.requested_me && (
+              <>
+                <button type="button" disabled={pending} onClick={() => act(() => answerRequest(p.id, true))} className="rounded-control bg-accent px-4 py-2 text-sm font-semibold text-accent-ink disabled:opacity-50">
+                  Accept request
+                </button>
+                <button type="button" disabled={pending} onClick={() => act(() => answerRequest(p.id, false))} className="rounded-control bg-paper px-4 py-2 text-sm font-semibold text-ink hover:bg-line disabled:opacity-50">
+                  Decline
+                </button>
+              </>
+            )}
+            {p.following ? (
+              <button type="button" disabled={pending} onClick={() => act(() => unfollow(p.id))} className="group rounded-control bg-paper px-4 py-2 text-sm font-semibold text-ink ring-1 ring-line hover:bg-line disabled:opacity-50">
+                <span className="group-hover:hidden">Following</span>
+                <span className="hidden group-hover:inline">Unfollow</span>
+              </button>
+            ) : p.requested ? (
+              <button type="button" disabled={pending} onClick={() => act(() => cancelRequest(p.id))} className="rounded-control bg-paper px-4 py-2 text-sm font-semibold text-ink ring-1 ring-line hover:bg-line disabled:opacity-50">
+                Requested
+              </button>
+            ) : (
+              <button type="button" disabled={pending} onClick={() => act(() => follow(p.id))} className="rounded-control bg-accent px-4 py-2 text-sm font-semibold text-accent-ink disabled:opacity-50">
+                {p.follows_me ? "Follow back" : "Follow"}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      {message && <p className="px-5 pt-2 text-sm text-danger">{message}</p>}
+      {/* Their day bar, the Day page's own. */}
+      <div className="px-4 pb-4 pt-3 sm:px-5">
+        <div className="mb-1 flex items-baseline justify-between gap-3">
+          <p className="font-display text-base font-semibold">{dayLabel}</p>
+          {!p.today && (
+            <Link href={`/social/${p.username}`} className="text-sm font-semibold text-muted hover:text-ink">
+              Back to today
+            </Link>
+          )}
+        </div>
+        {!p.sees.bar ? (
+          <Blurred>
+            <FakeBar />
+          </Blurred>
+        ) : p.bar && p.bar.length ? (
+          <FriendBar
+            slices={p.bar}
+            day={p.day}
+            tz={tz}
+            now={p.today ? now : dayRange(p.day, tz).end.getTime()}
+            marks={marks}
+            onHover={
+              p.stops
+                ? (h) => {
+                    if (!h) return setFocus(null);
+                    const name = h.block?.activity_id ? shape.activities.find((a) => a.id === h.block!.activity_id)?.name : null;
+                    const kind: Focus["kind"] = !h.block ? "any" : isMoving(name) ? "moving" : "still";
+                    setFocus((f) => (f && f.start === h.start && f.end === h.end && f.kind === kind ? f : { start: h.start, end: h.end, kind }));
+                  }
+                : undefined
+            }
+          />
+        ) : (
+          <p className="rounded-[14px] bg-surface px-4 py-3 text-sm text-muted">Nothing tracked {p.today ? "yet today" : "that day"}.</p>
+        )}
+      </div>
+    </div>
+  );
+
+  const doingNow = !p.sees.now ? (
+    <Blurred className="h-full">
+      <FakeNow />
+    </Blurred>
+  ) : !p.today ? (
+    <section className="flex h-full flex-col justify-center rounded-card px-5 py-4 ring-1 ring-line">
+      <p className="text-sm text-muted">Doing now</p>
+      <p className="mt-1 text-sm">Showing {dayTitle(p.day)}.</p>
+    </section>
+  ) : p.now ? (
+    <section className="flex h-full flex-col justify-center gap-2 rounded-card px-5 py-4 text-white" style={{ background: p.now.color }}>
+      <p className="flex items-center gap-2 text-sm opacity-85">
+        <span className="relative flex size-2.5">
+          <span className="absolute inline-flex size-full animate-ping rounded-full bg-white/70" />
+          <span className="relative inline-flex size-2.5 rounded-full bg-white" />
+        </span>
+        Doing now
+      </p>
+      <p className="line-clamp-2 font-display text-2xl font-semibold leading-tight">{p.now.name}</p>
+      <p className="font-semibold tabular-nums opacity-90">{span(now - +new Date(p.now.since))}</p>
+    </section>
+  ) : (
+    <Untracked since={p.idle_since ?? lastEnd(p.bar, now)} now={now} fill />
+  );
+
+  const pins =
+    p.pinnedStats === null || p.pinnedStats === undefined ? (
+      <Blurred>
+        <FakeStats />
+      </Blurred>
+    ) : p.pinnedStats.length ? (
+      <PinnedStatCards stats={p.pinnedStats} compact stack />
+    ) : (
+      <p className="text-sm text-muted">{self ? "You haven't" : `${p.name ?? p.username} hasn't`} pinned any stats yet.</p>
+    );
+
+  return (
+    <div>
+      <p className="text-sm font-semibold text-muted">
+        <Link href="/social" className="hover:text-ink">
+          Social
+        </Link>
+      </p>
+      <StickyWho p={p} watch={box} />
+      <div className="mt-3 flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(15rem,23fr)_77fr] lg:items-start lg:gap-6">
+        {/* The left column: doing now, a line, their pins. (On a phone: after the profile box.) */}
+        <aside className="order-2 flex flex-col gap-5 lg:order-1 lg:pt-4">
+          <div style={boxH ? { height: boxH } : undefined} className="min-h-[7rem]">
+            {doingNow}
+          </div>
+          <div aria-hidden="true" className="h-px bg-ink/80" />
+          <div>
+            <p className="mb-3 font-display text-base font-semibold">Pinned</p>
+            {pins}
+          </div>
+        </aside>
+        {/* The map, framed like the Day page's, with the profile box over its top. */}
+        <div className="contents lg:relative lg:order-2 lg:block">
+          {/* (One profile box: over the map's top on a computer, above everything on a phone.) */}
+          <div className="order-1 lg:absolute lg:inset-x-4 lg:top-4 lg:z-20">{profileBox}</div>
+          <div className="relative order-3 min-h-[24rem] overflow-hidden rounded-card border-[1.5px] border-ink lg:min-h-[calc(100dvh-9rem)]">
+            {!p.sees.map ? (
+              <Blurred className="absolute inset-0">
+                <FakeMap />
+              </Blurred>
+            ) : p.stops && (p.stops.length || p.route?.length) ? (
+              <div className="absolute inset-0">
+                <FriendMap profile={p} tz={tz} {...shape} focus={focus} onPointer={setMarks} frameless topCover={boxH ? boxH + 24 : 0} className="h-full" />
+              </div>
+            ) : (
+              <div className="absolute inset-0 grid place-items-center bg-surface">
+                <p className="text-sm text-muted">No places {p.today ? "yet today" : "that day"}.</p>
+              </div>
+            )}
+          </div>
+          {/* Their pinned days: each opens here, this same page for that day. */}
+          <section aria-label="Pinned days" className="order-4 mt-5">
+            <p className="mb-2 font-display text-base font-semibold">Pinned days</p>
+            {!p.sees.bar && !p.pinned.length ? (
+              <Blurred>
+                <FakeDays />
+              </Blurred>
+            ) : p.pinned.length ? (
+              <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                {p.pinned.map((d) => (
+                  <li key={d}>
+                    <Link
+                      href={`/social/${p.username}?day=${d}`}
+                      aria-current={p.day === d ? "page" : undefined}
+                      className={`flex flex-col gap-2 rounded-[16px] px-4 py-3 ring-1 transition-colors ${p.day === d ? "bg-surface ring-ink" : "ring-line hover:bg-surface"}`}
+                    >
+                      <span className="text-sm">
+                        <span className="text-muted">See pinned day: </span>
+                        <span className="font-semibold">{dayTitle(d)}</span>
+                      </span>
+                      {p.sees.bar ? (
+                        <Suspense fallback={<span className="h-2.5 rounded-full bg-line/60" />}>
+                          <MiniBar day={d} tz={tz} bars={pinnedBars} />
+                        </Suspense>
+                      ) : (
+                        <Blurred>
+                          <span className="block h-2.5 rounded-full" style={{ background: "linear-gradient(90deg, #d9cbb8 0 20%, #7aa0c8 20% 45%, #d9cbb8 45% 60%, #c98f5a 60% 80%, #d9cbb8 80%)" }} />
+                        </Blurred>
+                      )}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted">{self ? "You haven't" : `${p.name ?? p.username} hasn't`} pinned any days yet.</p>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// A pinned day's bar, tiny: what was tracked across the day, in each job's colour.
+function MiniBar({ day, tz, bars }: { day: string; tz: string; bars?: Promise<Record<string, Slice[] | null>> }) {
+  const all = bars ? use(bars) : {};
+  const slices = all[day] ?? [];
+  const { start, end } = dayRange(day, tz);
+  const a = start.getTime();
+  const len = end.getTime() - a;
+  return (
+    <span className="relative block h-2.5 overflow-hidden rounded-full bg-line/50">
+      {slices.map((s, i) => {
+        const l = Math.max(0, (+new Date(s.start) - a) / len);
+        const r = Math.min(1, (+new Date(s.end) - a) / len);
+        return r > l ? <span key={i} className="absolute inset-y-0" style={{ left: `${l * 100}%`, width: `${(r - l) * 100}%`, background: s.color }} /> : null;
+      })}
+    </span>
+  );
+}
+
+// Something you can't see: its stand-in, blurred, nothing to read or click.
+function Blurred({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return (
+    <div aria-hidden="true" className={`pointer-events-none select-none overflow-hidden rounded-card ${className}`}>
+      <div className="h-full blur-md">{children}</div>
+    </div>
+  );
+}
+
+// The stand-ins (made up, the same for everyone).
+function FakeBar() {
+  const parts: [number, string][] = [
+    [14, "#d9cbb8"],
+    [18, "#7aa0c8"],
+    [6, "#d9cbb8"],
+    [22, "#c98f5a"],
+    [10, "#9bbf8a"],
+    [12, "#d9cbb8"],
+    [18, "#4d6f99"],
+  ];
+  return (
+    <div className="flex h-16 gap-1 rounded-[12px] bg-surface p-1">
+      {parts.map(([w, c], i) => (
+        <span key={i} className="rounded-[8px]" style={{ width: `${w}%`, background: c }} />
+      ))}
+    </div>
+  );
+}
+function FakeNow() {
+  return (
+    <div className="flex h-full min-h-[7rem] flex-col justify-center gap-2 rounded-card bg-[#7aa0c8] px-5 py-4 text-white">
+      <p className="text-sm">Doing now</p>
+      <p className="font-display text-2xl font-semibold">Something</p>
+      <p className="font-semibold">1h 20m</p>
+    </div>
+  );
+}
+function FakeStats() {
+  return (
+    <div className="grid gap-3">
+      {["#7aa0c8", "#c98f5a"].map((c) => (
+        <div key={c} className="flex h-28 flex-col justify-end gap-1.5 rounded-[18px] p-3" style={{ background: `${c}22` }}>
+          <div className="flex h-10 items-end gap-1">
+            {[40, 70, 30, 90, 55, 65, 20].map((h, i) => (
+              <span key={i} className="flex-1 rounded-sm" style={{ height: `${h}%`, background: c }} />
+            ))}
+          </div>
+          <span className="h-3 w-2/3 rounded bg-ink/30" />
+        </div>
+      ))}
+    </div>
+  );
+}
+function FakeDays() {
+  return (
+    <div className="grid gap-2 sm:grid-cols-2">
+      {[0, 1].map((i) => (
+        <div key={i} className="flex flex-col gap-2 rounded-[16px] px-4 py-3 ring-1 ring-line">
+          <span className="h-3 w-1/2 rounded bg-ink/30" />
+          <span className="h-2.5 rounded-full" style={{ background: "linear-gradient(90deg, #d9cbb8 0 20%, #7aa0c8 20% 45%, #d9cbb8 45% 60%, #c98f5a 60% 80%, #d9cbb8 80%)" }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+// A map, roughly: land, a park, a lake, streets.
+function FakeMap() {
+  return (
+    <svg viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" className="h-full w-full">
+      <rect width="800" height="600" fill="#eef0e8" />
+      <path d="M520 0h280v210c-60 30-140 20-200-10s-70-120-80-200z" fill="#bcd9ec" />
+      <rect x="90" y="330" width="170" height="130" rx="16" fill="#cfe5c3" />
+      <g stroke="#ffffff" strokeWidth="14" fill="none" strokeLinecap="round">
+        <path d="M0 260 C200 240 380 300 800 280" />
+        <path d="M300 0 L330 600" />
+        <path d="M0 470 L800 520" />
+        <path d="M600 280 L640 600" />
+      </g>
+      <g stroke="#dcdcd3" strokeWidth="5" fill="none">
+        <path d="M0 140 L800 160M0 380 L800 400M150 0 L170 600M460 0 L470 600M720 220 L740 600" />
+      </g>
+      <path d="M180 250 C260 180 360 260 420 230 S560 300 610 380" stroke="#4d6f99" strokeWidth="6" fill="none" strokeLinecap="round" />
+      <circle cx="180" cy="250" r="10" fill="#3e281b" />
+      <circle cx="610" cy="380" r="10" fill="#3e281b" />
+    </svg>
   );
 }

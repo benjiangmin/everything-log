@@ -33,10 +33,11 @@ export function statText(s: Pick<PinnedStat, "kind" | "name" | "span" | "value">
   }
 }
 
-export default function PinnedStatCards({ stats, compact = false }: { stats: PinnedStat[]; compact?: boolean }) {
+// stack: one under another (a profile's narrow side column).
+export default function PinnedStatCards({ stats, compact = false, stack = false }: { stats: PinnedStat[]; compact?: boolean; stack?: boolean }) {
   if (!stats.length) return null;
   return (
-    <ul className={`grid gap-3 ${compact ? "grid-cols-2" : "grid-cols-2 lg:grid-cols-3"}`}>
+    <ul className={`grid gap-3 ${stack ? "grid-cols-1" : compact ? "grid-cols-2" : "grid-cols-2 lg:grid-cols-3"}`}>
       {stats.map((s) => {
         const t = statText(s);
         const place = s.kind === "place_visits" || s.kind === "place_time";

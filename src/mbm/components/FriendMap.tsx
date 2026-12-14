@@ -18,6 +18,8 @@ export default function FriendMap({
   focus = null,
   onPointer,
   className = "h-[28rem]",
+  frameless = false,
+  topCover = 0,
 }: {
   profile: Pick<Profile, "stops" | "route" | "locked" | "drawn" | "day" | "today" | "avatar" | "name" | "now">;
   tz: string;
@@ -26,6 +28,8 @@ export default function FriendMap({
   focus?: Focus | null;
   onPointer?: (spans: { start: number; end: number }[] | null) => void;
   className?: string;
+  frameless?: boolean; // (inside a frame of its own: no ring, no rounding)
+  topCover?: number; // (how much of its top something sits over: it fits the day below that)
 }) {
   const stops = p.stops ?? [];
   const route = p.route ?? [];
@@ -36,7 +40,7 @@ export default function FriendMap({
   const locked = Array.isArray(p.locked) && p.locked.length ? (p.locked as LockedTrip[]) : null;
   return (
     // (isolate: the map's own layers stay under the page's popups.)
-    <div className={`relative isolate overflow-hidden rounded-card ring-1 ring-line ${className}`}>
+    <div className={`relative isolate overflow-hidden ${frameless ? "" : "rounded-card ring-1 ring-line"} ${className}`}>
       <div className="absolute inset-0">
         <DayMapInner
           visits={visits}
@@ -51,6 +55,7 @@ export default function FriendMap({
           drawn={friendDrawn(p)}
           gestures="greedy"
           viewOnly
+          topCover={topCover}
           // Today: where they are now, their picture on it (in the colour of what they're doing).
           liveColor={p.today ? (p.now?.color ?? "#7f5539") : null}
           me={{ avatar: p.avatar, name: p.name }}
