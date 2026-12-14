@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Suspense, use, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, type ReactNode, type RefObject } from "react";
 import type { Focus } from "./DayMapInner";
 import PinnedStatCards from "./PinnedStatCards";
+import type { How } from "./HowIcon";
 import { isMoving } from "@/mbm/moving";
 import { useRouter } from "next/navigation";
 import Avatar from "./Avatar";
@@ -314,6 +315,7 @@ function FriendBar({
   quiet,
   zoomSlot,
   rangeSlot,
+  hows,
 }: {
   slices: NonNullable<Profile["bar"]>;
   day: string;
@@ -326,6 +328,7 @@ function FriendBar({
   quiet?: boolean;
   zoomSlot?: HTMLElement | null;
   rangeSlot?: HTMLElement | null;
+  hows?: { start: number; end: number; how: How }[];
 }) {
   const { start, end } = dayRange(day, tz);
   const dayStart = start.getTime();
@@ -333,7 +336,7 @@ function FriendBar({
   const { blocks, activities } = asBlocks(slices);
   const { placed, gaps } = layOut(blocks, dayStart, dayEnd, now);
   const lanes = Math.max(1, ...placed.map((x) => x.lane + 1));
-  return <DayBar placed={placed} lanes={lanes} gaps={gaps} dayKey={day} dayStart={dayStart} dayEnd={dayEnd} now={now} tz={tz} byId={new Map(activities.map((a) => [a.id, a]))} marks={marks} onHover={onHover} slim={slim} resting={resting} quiet={quiet} zoomSlot={zoomSlot} rangeSlot={rangeSlot} />;
+  return <DayBar placed={placed} lanes={lanes} gaps={gaps} dayKey={day} dayStart={dayStart} dayEnd={dayEnd} now={now} tz={tz} byId={new Map(activities.map((a) => [a.id, a]))} marks={marks} onHover={onHover} slim={slim} resting={resting} quiet={quiet} zoomSlot={zoomSlot} rangeSlot={rangeSlot} hows={hows} />;
 }
 
 
@@ -389,29 +392,16 @@ function Wide({ p, tz, renderedAt, pinnedBars }: { p: Profile; tz: string; rende
   const shape = useMemo(() => asBlocks(p.bar ?? []), [p.bar]);
   const head = useRef<HTMLDivElement>(null); // (the profile, on the left)
   const dayBox = useRef<HTMLDivElement>(null); // (doing now and the bar, over the map)
-  // The profile and the box over the map: the same height (the taller of the two), on a computer.
-  const [pair, setPair] = useState<number | null>(null);
+  // (How much of the map's top the box over it covers: the map fits the day below that. The
+  // profile and that box keep their own heights.)
   const [mapCover, setMapCover] = useState(0);
   useLayoutEffect(() => {
-    const a = head.current;
     const b = dayBox.current;
-    if (!a || !b) return;
-    const measure = () => {
-      setMapCover(b.offsetHeight + 24);
-      if (!window.matchMedia("(min-width: 1024px)").matches) return setPair(null);
-      // (Their own heights, without what this set last time.)
-      const [ha, hb] = [a, b].map((el) => {
-        const was = el.style.minHeight;
-        el.style.minHeight = "";
-        const h = el.offsetHeight;
-        el.style.minHeight = was;
-        return h;
-      });
-      setPair(Math.max(ha, hb));
-    };
+    if (!b) return;
+    const measure = () => setMapCover(b.offsetHeight + 24);
     measure();
     const ro = new ResizeObserver(measure);
-    for (const el of [a, ...Array.from(a.children), b, ...Array.from(b.children)]) ro.observe(el);
+    ro.observe(b);
     window.addEventListener("resize", measure);
     return () => {
       ro.disconnect();
@@ -424,11 +414,12 @@ function Wide({ p, tz, renderedAt, pinnedBars }: { p: Profile; tz: string; rende
   const [inBox, setInBox] = useState(false);
   const [zoomSlot, setZoomSlot] = useState<HTMLElement | null>(null);
   const [rangeSlot, setRangeSlot] = useState<HTMLElement | null>(null);
+  const [hows, setHows] = useState<{ start: number; end: number; how: How }[]>([]); // (from the map: commutes on the bar as their way of getting there)
   const self = p.relation === "self";
   const dayLabel = p.today ? "Today" : dayTitle(p.day);
 
   const profile = (
-    <div ref={head} style={pair ? { minHeight: pair } : undefined} className="flex flex-col overflow-hidden rounded-card ring-1 ring-line">
+    <div ref={head} className="flex flex-col overflow-hidden rounded-card ring-1 ring-line">
       {/* Their banner (098) behind their picture, name and counts; a plain top without one. */}
       <div
         className={`relative flex flex-1 flex-col justify-end gap-3 px-5 pb-5 ${p.banner ? "pt-20 text-white" : "bg-surface pt-6"}`}
@@ -516,13 +507,12 @@ function Wide({ p, tz, renderedAt, pinnedBars }: { p: Profile; tz: string; rende
   const day = (
     <div
       ref={dayBox}
-      style={pair ? { minHeight: pair } : undefined}
       onMouseEnter={() => setInBox(true)}
       onMouseLeave={() => setInBox(false)}
       className="flex flex-col rounded-card bg-paper/90 shadow-xl shadow-ink/15 ring-1 ring-ink/10 backdrop-blur-md"
     >
       {doingNow}
-      <div className="flex flex-1 flex-col justify-center px-4 pb-3 pt-3 sm:px-5">
+      <div className="flex flex-col px-4 pb-3 pt-3 sm:px-5">
         <div className={`${folded ? "mb-2.5" : "mb-1"} flex items-center gap-3`}>
           <p className="shrink-0 font-display text-lg font-semibold tracking-tight">
             {dayLabel}
@@ -566,6 +556,7 @@ function Wide({ p, tz, renderedAt, pinnedBars }: { p: Profile; tz: string; rende
             quiet={inBox}
             zoomSlot={folded ? zoomSlot : null}
             rangeSlot={folded ? null : rangeSlot}
+            hows={hows}
             onHover={
               p.stops
                 ? (h) => {
@@ -620,7 +611,7 @@ function Wide({ p, tz, renderedAt, pinnedBars }: { p: Profile; tz: string; rende
                   <FakeMap />
                 </Blurred>
               ) : p.stops && (p.stops.length || p.route?.length) ? (
-                <FriendMap profile={p} tz={tz} {...shape} focus={focus} onPointer={setMarks} frameless topCover={mapCover} className="h-full" />
+                <FriendMap profile={p} tz={tz} {...shape} focus={focus} onPointer={setMarks} onHows={setHows} frameless topCover={mapCover} className="h-full" />
               ) : (
                 <div className="grid h-full place-items-center bg-surface">
                   <p className="text-sm text-muted">No places {p.today ? "yet today" : "that day"}.</p>

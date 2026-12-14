@@ -5,6 +5,7 @@ import { KEY } from "./mapBits";
 import type { Activity, Block, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import type { Profile } from "@/app/mbm/social/actions";
 import { friendDrawn, friendVisits } from "@/mbm/friendDay";
+import type { How } from "./HowIcon";
 
 // Someone's day on the map: the same map as their own Day page (each stop with its building, every
 // route dot, a finished day's saved routes), in your own map style. Just to look at: nothing to
@@ -17,6 +18,7 @@ export default function FriendMap({
   activities,
   focus = null,
   onPointer,
+  onHows,
   className = "h-[28rem]",
   frameless = false,
   topCover = 0,
@@ -27,6 +29,7 @@ export default function FriendMap({
   activities: Activity[];
   focus?: Focus | null;
   onPointer?: (spans: { start: number; end: number }[] | null) => void;
+  onHows?: (hows: { start: number; end: number; how: How }[]) => void; // (how each trip went: for their bar)
   className?: string;
   frameless?: boolean; // (inside a frame of its own: no ring, no rounding)
   topCover?: number; // (how much of its top something sits over: it fits the day below that)
@@ -48,6 +51,7 @@ export default function FriendMap({
           tz={tz}
           focus={focus}
           onPointer={onPointer}
+          onHows={onHows}
           blocks={blocks}
           activities={activities}
           dayKey={p.day}
