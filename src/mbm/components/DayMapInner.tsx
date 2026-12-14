@@ -1712,14 +1712,16 @@ function FitTo({ spots, top = 0, bottom = 0, again = 0 }: { spots: Spot[]; top?:
     // makes it, more than a fixed guess. Never more than leaves the map room to show something.)
     const h = map.getDiv().getBoundingClientRect().height;
     const over = Math.min(Math.max(top, coveredIn(map.getDiv())), Math.max(0, h - bottom - 160));
-    if (spots.length === 1) {
-      map.setCenter(spots[0]);
-      map.setZoom(17);
-      if (over) map.panBy(0, -over / 2); // (in the middle of what's left in view)
-      return;
-    }
     const bounds = new core.LatLngBounds();
     for (const s of spots) bounds.extend(s);
+    // One spot: a small box around it, fitted like the rest, so it lands in the middle of what's
+    // left in view under the cover. (It was centred, then nudged with panBy straight after
+    // setZoom, which the map could drop: the spot stayed half under the cover.)
+    if (spots.length === 1) {
+      const d = 0.0006;
+      bounds.extend({ lat: spots[0].lat + d, lng: spots[0].lng + d });
+      bounds.extend({ lat: spots[0].lat - d, lng: spots[0].lng - d });
+    }
     // (+40 at the top: a stop's name sits over its pin.)
     map.fitBounds(bounds, over || bottom ? { top: over + 40, right: 48, bottom: bottom + 48, left: 48 } : 48);
     // Stops all in one place (the same building all day): don't zoom in past the building and
