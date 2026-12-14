@@ -282,15 +282,6 @@ export default function HomeStage({
       {/* The column of panels, on the left. */}
       <div className="relative z-10 flex w-full flex-col gap-3 p-3 sm:p-4 lg:w-[60%]">{children}</div>
     </div>
-    {/* (Open-Meteo's data licence asks for a credit: under the whole scene, out of the way.) */}
-    {weather && (
-      <p className="mt-10 text-center text-[11px] text-muted">
-        Weather data by{" "}
-        <a href="https://open-meteo.com/" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-ink">
-          Open-Meteo.com
-        </a>
-      </p>
-    )}
     </>
   );
 }
