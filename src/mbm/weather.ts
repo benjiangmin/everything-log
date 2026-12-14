@@ -19,8 +19,17 @@ export type Weather = { temp: number; label: string; sky: Sky };
 
 const sky = (clouds: number, grey: number, precip: Precip[] = [], more: Partial<Sky> = {}): Sky => ({ clouds, grey, precip, thunder: false, fog: false, windy: false, ...more });
 
+// (Kept for 10 minutes per spot while the server's up: the home page is drawn again each time the
+// phone sends something, and each time it asked weather.gov two or three things again. Stations
+// report about hourly anyway.)
+const recent = new Map<string, { at: number; w: Weather | null }>();
 export async function weatherAt(lat: number, lng: number): Promise<Weather | null> {
-  return observed(lat, lng).catch((e: Error) => miss(`lookup failed: ${e?.name ?? ""} ${e?.message ?? e}`));
+  const spot = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+  const kept = recent.get(spot);
+  if (kept && Date.now() - kept.at < (kept.w ? 10 : 2) * 60_000) return kept.w;
+  const w = await observed(lat, lng).catch((e: Error) => miss(`lookup failed: ${e?.name ?? ""} ${e?.message ?? e}`));
+  recent.set(spot, { at: Date.now(), w });
+  return w;
 }
 
 // ---- The National Weather Service: the nearest station's latest report (US only) ----
