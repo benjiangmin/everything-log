@@ -20,7 +20,7 @@ export type Weather = { temp: number; label: string; sky: Sky };
 const sky = (clouds: number, grey: number, precip: Precip[] = [], more: Partial<Sky> = {}): Sky => ({ clouds, grey, precip, thunder: false, fog: false, windy: false, ...more });
 
 export async function weatherAt(lat: number, lng: number): Promise<Weather | null> {
-  return observed(lat, lng).catch(() => null);
+  return observed(lat, lng).catch((e: Error) => miss(`lookup failed: ${e?.name ?? ""} ${e?.message ?? e}`));
 }
 
 // ---- The National Weather Service: the nearest station's latest report (US only) ----
@@ -29,6 +29,7 @@ const stations = new Map<string, string[]>(); // (rounded spot → its nearest f
 
 async function nws<T>(url: string, ms: number): Promise<T | null> {
   const res = await fetch(url, { ...NWS, signal: AbortSignal.timeout(ms), cache: "no-store" });
+  if (!res.ok) console.warn(`[weather] ${res.status} from ${url}`);
   return res.ok ? ((await res.json()) as T) : null;
 }
 
@@ -50,9 +51,12 @@ async function observed(lat: number, lng: number): Promise<Weather | null> {
   for (const station of near) {
     const ob = await nws<{
       properties?: { timestamp?: string; textDescription?: string; temperature?: Value; windSpeed?: Value; windGust?: Value; cloudLayers?: { amount?: string }[] | null };
-    }>(`https://api.weather.gov/stations/${station}/observations/latest`, 2500).catch(() => null);
+    }>(`https://api.weather.gov/stations/${station}/observations/latest`, 2500).catch((e: Error) => miss(`${station}: ${e?.name ?? ""} ${e?.message ?? e}`));
     const o = ob?.properties;
-    if (!o?.timestamp || Date.now() - +new Date(o.timestamp) > 3 * 3600_000) continue; // (too old)
+    if (!o?.timestamp || Date.now() - +new Date(o.timestamp) > 3 * 3600_000) {
+      console.warn(`[weather] ${station}: report too old (${o?.timestamp ?? "none"})`);
+      continue;
+    }
     const text = (o.textDescription ?? "").trim();
     const layers = o.cloudLayers ?? [];
     if (!text && !layers.length) continue; // (it didn't say what it saw)
@@ -61,6 +65,8 @@ async function observed(lat: number, lng: number): Promise<Weather | null> {
     // (km/h → mph)
     const windy = (o.windSpeed?.value ?? 0) * 0.621 >= 18 || (o.windGust?.value ?? 0) * 0.621 >= 28;
     const label = text || "Cloudy";
+    // (For now: what it went with, in the server's log.)
+    console.info(`[weather] ${station} at ${o.timestamp}: "${text}", clouds ${layers.map((l) => l.amount).join(" ") || "none"} → ${s.clouds} clouds`);
     return { temp: typeof c === "number" ? Math.round((c * 9) / 5 + 32) : 0, label: windy ? `${label}, windy` : label, sky: { ...s, windy } };
   }
   return miss(`no fresh report from ${near.join(", ")}`);
