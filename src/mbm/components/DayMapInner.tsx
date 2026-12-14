@@ -1130,7 +1130,40 @@ function PointerTrack({ trips, onHit }: { trips: Trip[]; onHit: (keys: string[],
 // stay dashed: a whole missed trip uses a walk you recorded before between the same two places,
 // otherwise Google's walking route. Answers are kept in this browser.
 // (useFilledTrips: what it reads and saves, yours; or nothing, for someone else's day.)
-const YOURS = { trailCells, savedDrawings, saveDrawing, trustedRoutes, pastDrawings, rememberedRoute };
+// Saving a line: thinned first to what draws the same (within a metre and a half), so even a long
+// drive fits. (A line over 5,000 points wasn't saved at all, and was worked out again on every
+// reload: a highway drive drawn from Google's route can be thousands of points.)
+const thinThenSave: typeof saveDrawing = (d) => saveDrawing({ ...d, path: thin(d.path, 1.5) });
+const YOURS = { trailCells, savedDrawings, saveDrawing: thinThenSave, trustedRoutes, pastDrawings, rememberedRoute };
+
+// A line with the points that change nothing taken out (Douglas-Peucker, tol in metres), its ends kept.
+function thin(path: Spot[], tol: number): Spot[] {
+  if (path.length < 3) return path;
+  const lat0 = path[0].lat * (Math.PI / 180);
+  const xy = path.map((q) => [q.lng * 111320 * Math.cos(lat0), q.lat * 110540] as const);
+  const keep = new Uint8Array(path.length);
+  keep[0] = keep[path.length - 1] = 1;
+  const stack: [number, number][] = [[0, path.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop()!;
+    const [ax, ay] = xy[a];
+    const [bx, by] = xy[b];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const len = Math.hypot(dx, dy) || 1;
+    let far = -1;
+    let at = -1;
+    for (let i = a + 1; i < b; i++) {
+      const d = Math.abs(dy * (xy[i][0] - ax) - dx * (xy[i][1] - ay)) / len;
+      if (d > far) [far, at] = [d, i];
+    }
+    if (far > tol && at > 0) {
+      keep[at] = 1;
+      stack.push([a, at], [at, b]);
+    }
+  }
+  return path.filter((_, i) => keep[i]);
+}
 const LOOK_ONLY = {
   trailCells: (async () => []) as unknown as typeof trailCells,
   savedDrawings: (async () => ({})) as unknown as typeof savedDrawings,

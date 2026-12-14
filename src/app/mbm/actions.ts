@@ -970,10 +970,14 @@ const toLine = (path: unknown): Line =>
 export async function savedDrawings(keys: string[]): Promise<Record<string, { path: Line; guess: boolean }>> {
   const want = keys.filter((k) => typeof k === "string" && k.length <= 300).slice(0, 400);
   if (!want.length) return {};
-  const { data, error } = await (await mbm()).from("drawn_routes").select("key, path, guess").in("key", want);
-  if (error || !data) return {};
+  // (Asked in batches: the keys go in the request's address, and a busy day's ~100+ of them made it
+  // too long to send, so nothing saved came back and every route was worked out again.)
+  const client = await mbm();
+  const batches: string[][] = [];
+  for (let i = 0; i < want.length; i += 30) batches.push(want.slice(i, i + 30));
+  const got = await Promise.all(batches.map((b) => client.from("drawn_routes").select("key, path, guess").in("key", b)));
   const out: Record<string, { path: Line; guess: boolean }> = {};
-  for (const r of data as { key: string; path: unknown; guess: boolean }[]) out[r.key] = { path: toLine(r.path), guess: !!r.guess };
+  for (const { data } of got) for (const r of (data ?? []) as { key: string; path: unknown; guess: boolean }[]) out[r.key] = { path: toLine(r.path), guess: !!r.guess };
   return out;
 }
 
@@ -1026,7 +1030,7 @@ export async function saveDrawing(d: {
   spread: number | null;
   replace?: boolean; // (the line you'd seen before: replaces one saved since)
 }): Promise<void> {
-  if (typeof d.key !== "string" || d.key.length > 300 || !Array.isArray(d.path) || d.path.length < 2 || d.path.length > 5000) return;
+  if (typeof d.key !== "string" || d.key.length > 300 || !Array.isArray(d.path) || d.path.length < 2 || d.path.length > 20000) return; // (thinned in the browser first)
   const client = await mbm();
   let from_place: string | null = null;
   let to_place: string | null = null;
