@@ -1515,7 +1515,7 @@ function Route({ path, dashed, dotted = false, lit, faded }: { path: Spot[]; das
     const opacity = 1;
     // (Wide, like a map app's directions, with no edge: a few metres either way don't show. On a
     // phone's small screen, thinner: 7 px drowned the streets.)
-    const weight = small ? (lit ? 6 : 4) : lit ? 9 : 7;
+    const weight = small ? (lit ? 7 : 5) : lit ? 9 : 7;
     // Dotted: round dots along it (from a route's end to its stop's pin).
     if (dotted) {
       const dots = new maps.Polyline({
@@ -1553,6 +1553,7 @@ function Building({ outline, bare = false }: { outline: [number, number][]; bare
   const map = useMap();
   const maps = useMapsLibrary("maps");
   const paint = useContext(PaintOf);
+  const small = useSmall();
   useEffect(() => {
     if (!map || !maps) return;
     const shape = new maps.Polygon({
@@ -1560,7 +1561,7 @@ function Building({ outline, bare = false }: { outline: [number, number][]; bare
       paths: outline.map(([lat, lng]) => ({ lat, lng })),
       strokeColor: paint.edge,
       strokeOpacity: bare ? 0.7 : 0.9,
-      strokeWeight: bare ? 1.5 : 2,
+      strokeWeight: (bare ? 1.5 : 2) + (small ? 1 : 0), // (on a phone, a little bolder)
       fillColor: paint.fill,
       fillOpacity: bare ? 0 : 0.45,
       clickable: false,
@@ -1569,7 +1570,7 @@ function Building({ outline, bare = false }: { outline: [number, number][]; bare
       zIndex: 10,
     });
     return () => shape.setMap(null);
-  }, [map, maps, outline, paint, bare]);
+  }, [map, maps, outline, paint, bare, small]);
   return null;
 }
 

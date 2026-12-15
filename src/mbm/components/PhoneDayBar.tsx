@@ -404,8 +404,7 @@ export default function PhoneDayBar({
       const timer = setTimeout(() => {
         hold.current = null;
         setHolding(null);
-        held.current = true;
-        setTimeout(() => (held.current = false), 800); // (if no tap follows the hold, the next tap still counts)
+        held.current = true; // (until the next touch: the tap that ends a hold, however long, is no tap)
         post("longpress");
         // Untracked: asked about the moment you're on (the pointer's, if it's in there).
         post(x.block ? `edit:${x.block.id}` : `gap:${Math.round(x.start)}|${Math.round(x.end)}|${Math.round(Math.min(x.end - 60_000, Math.max(x.start, uRef.current)))}`);
@@ -453,7 +452,10 @@ export default function PhoneDayBar({
       }}
       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && onOpen(!open)}
       // (Fingers on it: the app's tabs hold still, so a pinch or a scroll doesn't swipe to Home.)
-      onTouchStart={() => post("hold")}
+      onTouchStart={() => {
+        held.current = false;
+        post("hold");
+      }}
       onTouchEnd={(e) => e.touches.length === 0 && post("release")}
       onTouchCancel={(e) => e.touches.length === 0 && post("release")}
       className="absolute left-3 z-40 select-none [-webkit-touch-callout:none]"
@@ -480,8 +482,17 @@ export default function PhoneDayBar({
                 <Top colored={colored} color={runColor} live={live} running={running ?? null} name={runningJob?.name ?? "Something"} now={now} stayed={stayed} tz={tz} dayKey={dayKey} tracked={tracked} />
               </div>
               <div aria-hidden={!showPointed} className={`[grid-area:1/1] ${p ? fade : "invisible"} ${pColor && !isLight(pColor) ? "text-white" : "text-ink"}`}>
-                <p className="num text-[11px] opacity-85">
-                  {p ? `${clock(new Date(p.start), tz)}–${p.block && !p.block.ended_at ? "now" : clock(new Date(p.end), tz)} · ${span(p.end - p.start)}` : "–"}
+                <p className="num text-[11px]">
+                  {p ? (
+                    <>
+                      <span className="opacity-80">
+                        {clock(new Date(p.start), tz)}–{p.block && !p.block.ended_at ? "now" : clock(new Date(p.end), tz)}
+                      </span>
+                      <span className="ml-1.5 rounded-full bg-black/15 px-1.5 py-px font-bold">{span(p.end - p.start)}</span>
+                    </>
+                  ) : (
+                    "–"
+                  )}
                 </p>
                 <p className="truncate text-[15px] font-semibold leading-tight">{p ? pName : "–"}</p>
                 <p className="mt-0.5 truncate text-[12px] opacity-85">{pWhere ?? " "}</p>
