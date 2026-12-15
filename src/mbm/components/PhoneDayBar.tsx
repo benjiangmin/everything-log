@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import type { Activity, Block, Visit } from "@/mbm/data";
@@ -156,11 +156,15 @@ export default function PhoneDayBar({
   // (The whole day is kept as 0, "fit it, whatever the height", not as a number of px an hour: the
   // bar's height can change after it's set (another day's top card is a different height), and a
   // past day that should have opened whole opened a little zoomed in, at noon.)
-  const setZ = (v: number) => {
-    const w = v <= fitZ * 1.002 ? 0 : v;
+  const fitRef = useRef(fitZ);
+  useLayoutEffect(() => {
+    fitRef.current = fitZ;
+  });
+  const setZ = useCallback((v: number) => {
+    const w = v <= fitRef.current * 1.002 ? 0 : v;
     zRef.current = w;
     setZState(w);
-  };
+  }, []);
   const whole = z <= fitZ * 1.002;
   const Z = Math.max(z, fitZ);
   const yOf = (t: number) => ((t - dayStart) / HOUR) * Z; // px from the day's start
