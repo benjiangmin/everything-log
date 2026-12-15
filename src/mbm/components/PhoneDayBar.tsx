@@ -506,14 +506,15 @@ export default function PhoneDayBar({
               )}
               {/* The bar itself: its outline from midnight to midnight (today: to now). */}
               <div className="relative min-w-0 flex-1 self-start bg-paper ring-1 ring-line" style={{ height: barLen, borderRadius: RADIUS + EDGE }}>
-                {/* Past the ends: a line out to the sun (before the day starts) and the moon (after). */}
+                {/* Past the ends: a line out to the sun (before the day starts) and the moon (after), each
+                    reaching right to the edge of the space past the end (16 px short of it). */}
                 {!whole && pad > 70 && (
                   <>
-                    <span aria-hidden="true" className="pointer-events-none absolute bottom-full left-1/2 flex -translate-x-1/2 flex-col items-center pb-2.5 text-muted" style={{ height: Math.min(pad - 18, 110) }}>
+                    <span aria-hidden="true" className="pointer-events-none absolute bottom-full left-1/2 flex -translate-x-1/2 flex-col items-center pb-2.5 text-muted" style={{ height: pad - 16 }}>
                       {SUN}
                       <span className="mt-2 w-px flex-1 bg-line" />
                     </span>
-                    <span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-full flex -translate-x-1/2 flex-col items-center pt-2.5 text-muted" style={{ height: Math.min(pad - 18, 110) }}>
+                    <span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-full flex -translate-x-1/2 flex-col items-center pt-2.5 text-muted" style={{ height: pad - 16 }}>
                       <span className="mb-2 w-px flex-1 bg-line" />
                       {MOON}
                     </span>
