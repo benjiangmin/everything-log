@@ -31,7 +31,11 @@ async function Inner({ searchParams }: { searchParams: PageProps<"/mbm/embed/map
   const top = (await searchParams).top !== undefined && Number.isFinite(t) && t >= 0 && t < 200 ? t : 54;
   // (Signed out: the phone's hour-long sign-in ran out. The app signs this page in again.)
   if (!mbmReady() || !(await mbmUser())) return <AskAppToSignIn />;
-  const day = await getDay(dayKeyOf(new Date(), mbmTz()));
+  // (?day=: another day, from the day bar's calendar. Today otherwise; never a day ahead.)
+  const today = dayKeyOf(new Date(), mbmTz());
+  const asked = (await searchParams).day;
+  const dayKey = typeof asked === "string" && /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked < today ? asked : today;
+  const day = await getDay(dayKey);
   const b = Number((await searchParams).bottom);
   const bottom = (await searchParams).bottom !== undefined && Number.isFinite(b) && b >= 0 && b < 100 ? b : 34;
   // (The look and route color you picked on the website: Settings → Display. 093; before it, the
@@ -42,5 +46,5 @@ async function Inner({ searchParams }: { searchParams: PageProps<"/mbm/embed/map
   // (Your picture, for where you are now: asked on its own, so the look above never waits on it.)
   const pic = await (await mbm()).from("profiles").select("name, avatar").eq("user_id", user!.id).maybeSingle();
   const me = pic.error ? null : ((pic.data as { name: string | null; avatar: string | null } | null) ?? null);
-  return <PhoneMap day={day} top={top} bottom={bottom} look={isMapLook(look) ? look : null} route={isRouteColor(route) ? route : null} me={me} />;
+  return <PhoneMap day={day} today={today} top={top} bottom={bottom} look={isMapLook(look) ? look : null} route={isRouteColor(route) ? route : null} me={me} />;
 }

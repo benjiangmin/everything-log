@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import type { MapLook } from "./mapBits";
 import type { RouteColor } from "@/mbm/mapLooks";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { withArrival } from "@/mbm/arrival";
 import type { Day, RoutePoint, Visit } from "@/mbm/data";
 import { nearOutline } from "@/mbm/buildings";
@@ -18,7 +18,7 @@ const Inner = dynamic(() => import("./DayMapInner"), { ssr: false, loading: () =
 // its top. Bottom right: a round button back to the whole day.
 // top: where the phone's clock and battery end (points), from the app.
 // bottom: the phone's home-bar space (points), from the app.
-export default function PhoneMap({ day, top, bottom, look = null, route = null, me = null }: { day: Day; top: number; bottom: number; look?: MapLook | null; route?: RouteColor | null; me?: { avatar: string | null; name: string | null } | null }) {
+export default function PhoneMap({ day, today, top, bottom, look = null, route = null, me = null }: { day: Day; today: string; top: number; bottom: number; look?: MapLook | null; route?: RouteColor | null; me?: { avatar: string | null; name: string | null } | null }) {
   const shown = useMemo(() => withArrival(day, day.loadedAt), [day]);
   const running = day.running[0]?.activity_id ? day.activities.find((a) => a.id === day.running[0].activity_id) : undefined;
   const now = useNow(day.loadedAt);
@@ -27,6 +27,24 @@ export default function PhoneMap({ day, top, bottom, look = null, route = null, 
   const [refit, setRefit] = useState(0);
   const [pressed, setPressed] = useState(false);
   const [open, setOpen] = useState(false); // (the day bar slid out over the map)
+  const isToday = shown.dayKey === today;
+  // The day bar's pointer: what you were doing at that moment lights up on the map.
+  const [pointAt, setPointAt] = useState<number | null>(null);
+  const focus = useMemo(() => (pointAt === null ? null : { start: pointAt - 90_000, end: pointAt + 90_000, kind: "any" as const }), [pointAt]);
+  // The whole-day button: shows while you move the map (not when the map moves itself, as it
+  // fits the day), and fades out 3 seconds after it stops.
+  const [showFit, setShowFit] = useState(false);
+  const selfMoveUntil = useRef(0);
+  const hideFit = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    selfMoveUntil.current = Date.now() + 1500; // (opening: the map fits the day)
+  }, [shown.dayKey]);
+  const onMoving = (moving: boolean) => {
+    if (Date.now() < selfMoveUntil.current) return;
+    clearTimeout(hideFit.current);
+    if (moving) setShowFit(true);
+    else hideFit.current = setTimeout(() => setShowFit(false), 3000);
+  };
   // The app's tab bar: 46 tall, 6 above the home bar.
   const overBar = bottom + 6 + 46 + 10;
   const barTop = top + 8; // (just under the clock and battery)
@@ -43,8 +61,8 @@ export default function PhoneMap({ day, top, bottom, look = null, route = null, 
         blocks={shown.blocks}
         activities={shown.activities}
         tz={shown.tz}
-        focus={null}
-        liveColor={running?.color ?? "#7f5539"}
+        focus={focus}
+        liveColor={isToday ? (running?.color ?? "#7f5539") : null}
         me={me}
         gestures="greedy"
         dayKey={shown.dayKey}
@@ -55,6 +73,7 @@ export default function PhoneMap({ day, top, bottom, look = null, route = null, 
         topCover={barTop}
         bottomCover={overBar}
         leftCover={12 + BAR_CLOSED}
+        onMoving={onMoving}
         refitFrom={refit}
         still
       />
@@ -64,17 +83,20 @@ export default function PhoneMap({ day, top, bottom, look = null, route = null, 
         blocks={shown.blocks}
         activities={shown.activities}
         dayKey={shown.dayKey}
+        today={today}
         tz={shown.tz}
         now={now}
         stayed={stayed}
         open={open}
         onOpen={setOpen}
+        onPoint={setPointAt}
         style={{ top: barTop, bottom: overBar }}
       />
       {/* Back to the whole day: a round button at the bottom right, above the app's tab bar. */}
       <button
         type="button"
         onClick={() => {
+          selfMoveUntil.current = Date.now() + 1500; // (the map moving to the day isn't you)
           setRefit((n) => n + 1);
           setPressed(true);
           setTimeout(() => setPressed(false), 160);
@@ -82,7 +104,8 @@ export default function PhoneMap({ day, top, bottom, look = null, route = null, 
           (window as unknown as { webkit?: { messageHandlers?: { mbm?: { postMessage: (m: string) => void } } } }).webkit?.messageHandlers?.mbm?.postMessage("tap");
         }}
         aria-label="Show the whole day"
-        className={`absolute right-3 z-20 grid size-11 place-items-center rounded-full bg-paper/95 text-ink shadow-[0_4px_14px_rgb(62_40_27/0.2)] ring-1 ring-line backdrop-blur transition-transform duration-150 ${pressed ? "scale-90" : ""}`}
+        tabIndex={showFit ? 0 : -1}
+        className={`absolute right-3 z-20 grid size-11 place-items-center rounded-full bg-paper/95 text-ink shadow-[0_4px_14px_rgb(62_40_27/0.2)] ring-1 ring-line backdrop-blur transition-[transform,opacity] duration-300 ${pressed ? "scale-90" : ""} ${showFit ? "opacity-100" : "pointer-events-none opacity-0"}`}
         style={{ bottom: overBar }}
       >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
