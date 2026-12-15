@@ -7,13 +7,15 @@ import { useMemo, useState } from "react";
 import { withArrival } from "@/mbm/arrival";
 import type { Day, RoutePoint, Visit } from "@/mbm/data";
 import { nearOutline } from "@/mbm/buildings";
-import { clock, span } from "@/mbm/time";
 import { useNow } from "./useNow";
+import PhoneDayBar, { BAR_CLOSED } from "./PhoneDayBar";
 
 const Inner = dynamic(() => import("./DayMapInner"), { ssr: false, loading: () => <div className="size-full animate-pulse bg-surface" /> });
 
 // Today's map for the phone app (/embed/map): the Day page's own map, still (nothing opens, no
-// hover bubbles), with where you are now pulsing in the color of what's running.
+// hover bubbles), with where you are now pulsing in the color of what's running. Over it, down the
+// left side: the day's bar standing up (PhoneDayBar), with what you're doing and where you are at
+// its top. Bottom right: a round button back to the whole day.
 // top: where the phone's clock and battery end (points), from the app.
 // bottom: the phone's home-bar space (points), from the app.
 export default function PhoneMap({ day, top, bottom, look = null, route = null, me = null }: { day: Day; top: number; bottom: number; look?: MapLook | null; route?: RouteColor | null; me?: { avatar: string | null; name: string | null } | null }) {
@@ -24,9 +26,10 @@ export default function PhoneMap({ day, top, bottom, look = null, route = null, 
   const stayed = useMemo(() => stay(shown.visits, shown.points), [shown]);
   const [refit, setRefit] = useState(0);
   const [pressed, setPressed] = useState(false);
-  const [moving, setMoving] = useState(false); // (the map panning or zooming: the bubble steps aside)
+  const [open, setOpen] = useState(false); // (the day bar slid out over the map)
   // The app's tab bar: 46 tall, 6 above the home bar.
   const overBar = bottom + 6 + 46 + 10;
+  const barTop = top + 8; // (just under the clock and battery)
 
   // (The whole screen; the app's tab bar floats over the bottom, so the day fits above it, and the
   // "whole day" button sits above it. The top: the phone's clock and battery.)
@@ -49,31 +52,26 @@ export default function PhoneMap({ day, top, bottom, look = null, route = null, 
         locked={shown.locked}
         lockedVersion={shown.lockedVersion ?? null}
         busStops={shown.busStops}
-        topCover={top + 46}
-        bottomCover={overBar + 40}
-        onMoving={setMoving}
+        topCover={barTop}
+        bottomCover={overBar}
+        leftCover={12 + BAR_CLOSED}
         refitFrom={refit}
         still
       />
-      {/* Where you are: just above the app's tab bar, centered. Fades while you move the map. */}
-      {stayed && (
-        <div
-          className={`pointer-events-none absolute inset-x-3 z-40 flex h-9 justify-center transition-opacity duration-300 ${moving ? "opacity-0" : "opacity-100"}`}
-          style={{ bottom: overBar }}
-        >
-          <p className="flex h-9 min-w-0 items-center whitespace-nowrap rounded-full bg-paper/95 px-3.5 text-[13px] text-ink shadow-lg shadow-ink/15 ring-1 ring-line backdrop-blur">
-            {stayed.at ? (
-              <>
-                At&nbsp;<span className="min-w-0 truncate font-semibold">{stayed.at}</span>&nbsp;since {clock(stayed.since, shown.tz)}
-              </>
-            ) : (
-              <>On the way since {clock(stayed.since, shown.tz)}</>
-            )}
-            <span className="shrink-0 text-muted">&nbsp;· {span(Math.max(0, now - +new Date(stayed.since)))}</span>
-          </p>
-        </div>
-      )}
-      {/* Back to the whole day: a tab at the right edge under the app's laptop tab, in its style. */}
+      {/* Open: tapping the map closes the bar again (the map stays where it is). */}
+      {open && <div className="absolute inset-0 z-30" onClick={() => setOpen(false)} aria-hidden="true" />}
+      <PhoneDayBar
+        blocks={shown.blocks}
+        activities={shown.activities}
+        dayKey={shown.dayKey}
+        tz={shown.tz}
+        now={now}
+        stayed={stayed}
+        open={open}
+        onOpen={setOpen}
+        style={{ top: barTop, bottom: overBar }}
+      />
+      {/* Back to the whole day: a round button at the bottom right, above the app's tab bar. */}
       <button
         type="button"
         onClick={() => {
@@ -84,11 +82,10 @@ export default function PhoneMap({ day, top, bottom, look = null, route = null, 
           (window as unknown as { webkit?: { messageHandlers?: { mbm?: { postMessage: (m: string) => void } } } }).webkit?.messageHandlers?.mbm?.postMessage("tap");
         }}
         aria-label="Show the whole day"
-        className="absolute right-0 z-40 grid h-9 w-12 translate-x-1 place-items-center rounded-l-[12px] border border-line bg-surface pr-1 text-ink shadow-[-2px_2px_6px_rgba(62,40,27,0.12)]"
-        style={{ top: top + 6 + 36 + 8 }}
+        className={`absolute right-3 z-20 grid size-11 place-items-center rounded-full bg-paper/95 text-ink shadow-[0_4px_14px_rgb(62_40_27/0.2)] ring-1 ring-line backdrop-blur transition-transform duration-150 ${pressed ? "scale-90" : ""}`}
+        style={{ bottom: overBar }}
       >
-        {/* (Tapped: just the icon shrinks for a moment; the tab stays as it is.) */}
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true" className={`transition-transform duration-150 ${pressed ? "scale-[0.7]" : ""}`}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>

@@ -29,6 +29,7 @@ import { buildingAt, nearOutline } from "@/mbm/buildings";
 import { isMoving } from "@/mbm/moving";
 import { HowIcon, type How } from "./HowIcon";
 import { cantMoveTo, pickIsNear } from "@/mbm/nearcheck";
+import { placeLabels, worldPx, type LabelOut } from "./stopLabels";
 
 // The stretch you're hovering on the day bar. moving: light up the route (Commute); still: the
 // stop you were at (everything else); any: both (untracked time).
@@ -85,6 +86,7 @@ function DayMapAll({
   gestures = "cooperative",
   topCover = 0,
   bottomCover = 0,
+  leftCover = 0,
   refitFrom,
   onMoving,
   dayKey,
@@ -109,6 +111,7 @@ function DayMapAll({
   gestures?: "cooperative" | "greedy" | "none"; // none: just to watch (Reflect): nothing reacts to the pointer
   topCover?: number; // px at the top covered by something floating on the map: fit the day below it
   bottomCover?: number; // px at the bottom covered (the phone app's tab bar): fit above it, buttons above it
+  leftCover?: number; // px at the left covered (the phone app's day bar): fit to the right of it
   onMoving?: (moving: boolean) => void; // (the phone app's map: true while it pans or zooms, false once it's still)
   refitFrom?: number; // (the phone app's map: its own "whole day" button; bumping this zooms back out, and the map's own button is hidden)
   visits: Visit[];
@@ -443,6 +446,26 @@ function DayMapAll({
     const cur = here?.stop ? visits.find((v) => v.id === here.stop) : null;
     return new Set(cur ? samePlace(visits, cur).map((v) => v.id) : []);
   }, [here, visits]);
+  // Where each stop's name goes: spread out so they don't pile up (see stopLabels.ts), redone as
+  // you zoom. (Your stop's name goes under it, under your picture: that and the picture are kept
+  // clear.)
+  const small = useSmall();
+  const DOT = small ? 12 : 16;
+  const LABEL_H = small ? 17 : 20;
+  const labels = useMemo(() => {
+    const keep = [];
+    if (here && liveColor) {
+      const { x, y } = worldPxOf(here.at, zoom);
+      keep.push({ l: x - 24, t: y - DOT / 2 - 64, r: x + 24, b: y - DOT / 2 + 2 }); // (your picture)
+    }
+    const stops = visits
+      .filter((v) => (v.place ?? v.auto_name) && !(here && liveColor && (here.stop === v.id || hereSpot.has(v.id))))
+      .map((v) => {
+        const name = (v.place ?? v.auto_name)!;
+        return { id: v.id, lat: v.lat, lng: v.lng, name, width: textWidth(name, small) + (small ? 12 : 16), first: !!v.place };
+      });
+    return placeLabels(stops, zoom, { dot: DOT, h: LABEL_H, gap: 3, keep });
+  }, [visits, zoom, here, liveColor, hereSpot, small, DOT, LABEL_H]);
   const nothingLit = !pointed && lit !== null && lit.stops.size === 0 && lit.trip.size === 0;
   const dimming = (lit !== null && !nothingLit) || !!pin?.at;
   if (!KEY) {
@@ -476,6 +499,9 @@ function DayMapAll({
         defaultZoom={15}
         gestureHandling={gestures}
         disableDefaultUI
+        // (On a phone, no "Keyboard shortcuts" link in the corner: no keyboard there. Google's logo
+        // and "Map data" stay: its terms ask for them.)
+        keyboardShortcuts={!small}
         clickableIcons={false}
         draggableCursor={moving ? "crosshair" : undefined}
         onClick={(e) => {
@@ -506,7 +532,7 @@ function DayMapAll({
         }}
         className="size-full"
       >
-        {!follow && <FitTo spots={all} top={topCover} bottom={bottomCover} again={refit + (refitFrom ?? 0)} />}
+        {!follow && <FitTo spots={all} top={topCover} bottom={bottomCover} left={leftCover} again={refit + (refitFrom ?? 0)} />}
         {follow && <Follow spots={followSpots(lit, visits, trips, all)} cover={follow} what={lit ? [...lit.trip, ...lit.stops].sort().join("|") : "all"} />}
         {walk && <Walker trips={trips} walk={walk} />}
         {gestures !== "none" && <PointerTrack trips={shownTrips} onHit={(hit, e, guesses) => point(hit.length ? { trips: hit, stops: [], guesses, ...where(e) } : null)} />}
@@ -580,23 +606,18 @@ function DayMapAll({
                 className={`relative flex cursor-pointer flex-col items-center transition-[opacity,transform] duration-150 ${dim ? "opacity-35" : ""} ${on ? "scale-125" : ""}`}
                 style={{ transformOrigin: "bottom center" }}
               >
-                {name && !atMine && (
-                  <span
-                    className={`mb-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold shadow-sm ${
-                      v.place ? "bg-[#3e281b] text-[#faf6f0]" : "bg-[#faf6f0] text-[#3e281b] ring-1 ring-[#3e281b]/30"
-                    } ${hovered ? "invisible" : ""}`}
-                  >
-                    {name}
-                  </span>
+                {name && !atMine && labels.get(v.id) && !labels.get(v.id)!.hidden && (
+                  <StopLabel name={name} named={!!v.place} hidden={hovered} spot={labels.get(v.id)!} dot={DOT} small={small} />
                 )}
                 <span
-                  className={`block size-4 rounded-full border-2 border-[#3e281b] shadow bg-[#faf6f0] ${
+                  className={`relative z-[1] block rounded-full border-2 border-[#3e281b] shadow bg-[#faf6f0] ${
                     on ? "ring-4 ring-[#d4a373]/60" : ""
                   }`}
+                  style={{ width: DOT, height: DOT }}
                 />
                 {name && mine && (
                   <span
-                    className={`absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold shadow-sm ${
+                    className={`absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded-full font-semibold shadow-sm ${small ? "px-1.5 py-px text-[10px]" : "px-2 py-0.5 text-[11px]"} ${
                       v.place ? "bg-[#3e281b] text-[#faf6f0]" : "bg-[#faf6f0] text-[#3e281b] ring-1 ring-[#3e281b]/30"
                     } ${hovered ? "invisible" : ""}`}
                   >
@@ -1485,14 +1506,16 @@ function Route({ path, dashed, dotted = false, lit, faded }: { path: Spot[]; das
   const map = useMap();
   const maps = useMapsLibrary("maps");
   const paint = useContext(PaintOf);
+  const small = useSmall();
   useEffect(() => {
     if (!map || !maps) return;
     // (Solid, never see-through: see-through lines darken wherever trips overlap (Reflect, Dec 6).
     // Faded: the route's color paled toward the map's land instead.)
     const color = lit ? paint.lit : faded ? mixHex(paint.route, "#e8e6e1", 0.7) : paint.route;
     const opacity = 1;
-    // (Wide, like a map app's directions, with no edge: a few metres either way don't show.)
-    const weight = lit ? 9 : 7;
+    // (Wide, like a map app's directions, with no edge: a few metres either way don't show. On a
+    // phone's small screen, thinner: 7 px drowned the streets.)
+    const weight = small ? (lit ? 6 : 4) : lit ? 9 : 7;
     // Dotted: round dots along it (from a route's end to its stop's pin).
     if (dotted) {
       const dots = new maps.Polyline({
@@ -1521,7 +1544,7 @@ function Route({ path, dashed, dotted = false, lit, faded }: { path: Spot[]; das
     return () => {
       line.setMap(null);
     };
-  }, [map, maps, path, dashed, dotted, lit, faded, paint]);
+  }, [map, maps, path, dashed, dotted, lit, faded, paint, small]);
   return null;
 }
 
@@ -1702,7 +1725,7 @@ function BuildingNote({ status, needsSql }: { status: BuildingStatus | null; nee
 
 // Zooms to show the whole day: when the day opens (not every time new dots come in from the
 // phone, so the map doesn't jump while you look around).
-function FitTo({ spots, top = 0, bottom = 0, again = 0 }: { spots: Spot[]; top?: number; bottom?: number; again?: number }) {
+function FitTo({ spots, top = 0, bottom = 0, left = 0, again = 0 }: { spots: Spot[]; top?: number; bottom?: number; left?: number; again?: number }) {
   const map = useMap();
   const core = useMapsLibrary("core");
   const key = spots.length ? `${spots[0].lat},${spots[0].lng}` : "";
@@ -1723,7 +1746,7 @@ function FitTo({ spots, top = 0, bottom = 0, again = 0 }: { spots: Spot[]; top?:
       bounds.extend({ lat: spots[0].lat - d, lng: spots[0].lng - d });
     }
     // (+40 at the top: a stop's name sits over its pin.)
-    map.fitBounds(bounds, over || bottom ? { top: over + 40, right: 48, bottom: bottom + 48, left: 48 } : 48);
+    map.fitBounds(bounds, over || bottom || left ? { top: over + 40, right: 48, bottom: bottom + 48, left: left + 48 } : 48);
     // Stops all in one place (the same building all day): don't zoom in past the building and
     // its neighbours.
     // (Zooming out keeps the map's middle still, and with a cover the day's middle isn't the map's
@@ -1736,12 +1759,13 @@ function FitTo({ spots, top = 0, bottom = 0, again = 0 }: { spots: Spot[]; top?:
       map.setZoom(17);
       if (!proj || !p) return map.setCenter(mid);
       // Where the day's middle should sit: the middle of what's left in view, below the cover.
-      const shift = over || bottom ? (over + 40 - bottom - 48) / 2 : 0; // px from the map's middle (down)
-      map.setCenter(proj.fromPointToLatLng(new core.Point(p.x, p.y - shift / 2 ** 17)) ?? mid);
+      const shift = over || bottom || left ? (over + 40 - bottom - 48) / 2 : 0; // px from the map's middle (down)
+      const across = left / 2; // (…and right, clear of what covers the left)
+      map.setCenter(proj.fromPointToLatLng(new core.Point(p.x - across / 2 ** 17, p.y - shift / 2 ** 17)) ?? mid);
     });
     return () => once.remove();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only for a new day (or a new cover)
-  }, [map, core, key, top, bottom, again]);
+  }, [map, core, key, top, bottom, left, again]);
   return null;
 }
 
@@ -2938,4 +2962,59 @@ function KeepInView({ children }: { children: ReactNode }) {
     };
   }, [map]);
   return <div ref={ref}>{children}</div>;
+}
+
+// A phone-sized screen (or a narrow window): thinner routes, smaller stop names.
+const SMALL = "(max-width: 640px)";
+function useSmall() {
+  return useSyncExternalStore(
+    (on) => {
+      const m = window.matchMedia(SMALL);
+      m.addEventListener("change", on);
+      return () => m.removeEventListener("change", on);
+    },
+    () => window.matchMedia(SMALL).matches,
+    () => false,
+  );
+}
+
+// How wide a stop's name is, in px (to keep names from overlapping).
+let measurer: CanvasRenderingContext2D | null = null;
+function textWidth(text: string, small: boolean) {
+  if (typeof document === "undefined") return text.length * 6.5;
+  measurer ??= document.createElement("canvas").getContext("2d");
+  if (!measurer) return text.length * 6.5;
+  measurer.font = `600 ${small ? 10 : 11}px ${getComputedStyle(document.body).fontFamily}`;
+  return Math.ceil(measurer.measureText(text).width);
+}
+const worldPxOf = (s: Spot, zoom: number) => worldPx(s.lat, s.lng, zoom);
+
+// A stop's name where stopLabels.ts put it: over its dot as usual, or moved off to one side or up,
+// with a thin string back to its dot.
+function StopLabel({ name, named, hidden, spot, dot, small }: { name: string; named: boolean; hidden: boolean; spot: LabelOut; dot: number; small: boolean }) {
+  const w = textWidth(name, small) + (small ? 12 : 16);
+  const h = small ? 17 : 20;
+  // (The string: from the dot's middle to the nearest point of the name.)
+  const nx = Math.max(spot.x - w / 2, Math.min(0, spot.x + w / 2));
+  const ny = Math.max(spot.y, Math.min(0, spot.y + h));
+  const len = Math.hypot(nx, ny) - dot / 2;
+  return (
+    <>
+      {spot.string && len > 2 && (
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute h-px origin-left bg-[#3e281b]/55 ${hidden ? "invisible" : ""}`}
+          style={{ left: dot / 2, top: dot / 2, width: Math.hypot(nx, ny), transform: `rotate(${Math.atan2(ny, nx)}rad)` }}
+        />
+      )}
+      <span
+        className={`absolute -translate-x-1/2 whitespace-nowrap rounded-full font-semibold leading-none shadow-sm flex items-center ${small ? "px-1.5 text-[10px]" : "px-2 text-[11px]"} ${
+          named ? "bg-[#3e281b] text-[#faf6f0]" : "bg-[#faf6f0] text-[#3e281b] ring-1 ring-[#3e281b]/30"
+        } ${hidden ? "invisible" : ""}`}
+        style={{ left: dot / 2 + spot.x, top: dot / 2 + spot.y, height: h }}
+      >
+        {name}
+      </span>
+    </>
+  );
 }
