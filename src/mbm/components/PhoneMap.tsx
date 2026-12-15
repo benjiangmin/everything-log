@@ -45,8 +45,9 @@ export default function PhoneMap({ day, today, top, bottom, look = null, route =
     if (moving) setShowFit(true);
     else hideFit.current = setTimeout(() => setShowFit(false), 3000);
   };
-  // The app's tab bar: 46 tall, 6 above the home bar.
-  const overBar = bottom + 6 + 46 + 10;
+  // The app's tab bar, folded down to its dots: 22 tall, 6 above the home bar. (Opened, it's 46
+  // and floats over the bottom of the day bar for a moment.)
+  const overBar = bottom + 6 + 22 + 10;
   const barTop = top + 8; // (just under the clock and battery)
 
   // (The whole screen; the app's tab bar floats over the bottom, so the day fits above it, and the

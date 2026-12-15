@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import type { Activity, Block, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";
 import { layOut } from "./segments";
-import { DatePicker } from "./DateTime";
 
 // The phone app's Map: the day's bar standing up along the left of the map, the website's day bar
 // turned on its side (morning at the top). Closed, a slim strip of the day's colors; tapped, it
@@ -29,11 +29,29 @@ const EDGE = 3; // the entries sit this far in from the bar's outline
 const GAP = 3; // between entries (and untracked stretches)
 const HOUR = 3_600_000;
 const MAX_ZOOM = 480; // px an hour, zoomed all the way in (as the Day tab)
+const WHOLE_PAD = 10; // the whole day: room above midnight and below the next, so their labels aren't cut off
 const REST = 2000; // after you stop scrolling, back to what's running
 const TITLE_H = 6 + 17 + 6; // an entry tall enough for its name (13 px text) with 6 px above and below
 const TITLE_TIME_H = 6 + 17 + 14 + 6; // …and its times under it (11 px)
 const STRIPES = "repeating-linear-gradient(135deg, var(--line) 0 6px, var(--paper) 6px 12px)";
 
+const SUN = (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+  </svg>
+);
+const MOON = (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
+    <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />
+  </svg>
+);
+const CALENDAR = (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+    <rect x="3.5" y="5" width="17" height="15" rx="3" />
+    <path d="M3.5 10h17M8 3v4M16 3v4" />
+  </svg>
+);
 const ZOOM_IN = (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
     <circle cx="11" cy="11" r="7" />
@@ -105,7 +123,7 @@ export default function PhoneDayBar({
     measure();
     return () => ro.disconnect();
   }, []);
-  const fitZ = Math.max(1, H - 2 * EDGE) / dayHours; // px an hour for the whole day
+  const fitZ = Math.max(1, H - 2 * EDGE - 2 * WHOLE_PAD) / dayHours; // px an hour for the whole day
 
   // The zoom (px an hour). The pointer's moment comes from how far it's scrolled.
   const [z, setZState] = useState(0);
@@ -117,7 +135,9 @@ export default function PhoneDayBar({
   const whole = z <= fitZ * 1.002;
   const Z = Math.max(z, fitZ);
   const yOf = (t: number) => ((t - dayStart) / HOUR) * Z; // px from the day's start
-  const pad = whole ? 0 : H / 2; // (empty space past each end, so the pointer reaches them)
+  // (Empty space past each end, so the pointer reaches them. The whole day: a little room. Seen
+  // with the pointer at noon, the two are the same picture, so a glide between them never jumps.)
+  const pad = whole ? WHOLE_PAD : H / 2;
 
   // Where to scroll to once the next render's in place: the moment to put under the pointer.
   // (The pointer's in the middle: scrolled s px, it's on the bar's s − EDGE px.)
@@ -144,7 +164,7 @@ export default function PhoneDayBar({
     if (H <= 0 || placedFor.current === dayKey) return;
     placedFor.current = dayKey;
     want.current = live ? now : null;
-    setZ(live ? Math.min(MAX_ZOOM, H / 3) : Math.max(1, H - 2 * EDGE) / dayHours);
+    setZ(live ? Math.min(MAX_ZOOM, H / 3) : Math.max(1, H - 2 * EDGE - 2 * WHOLE_PAD) / dayHours);
   }, [H, dayKey, live, now, dayHours]);
 
   // ---- The pointer: its moment, and whether you're scrolling it ----
@@ -198,6 +218,9 @@ export default function PhoneDayBar({
     return [...shown, ...inside];
   }, [blocks, dayStart, dayEnd, barEnd, Z]);
 
+  // (How much of the day was tracked, overlaps counted once: a past day's top.)
+  const tracked = useMemo(() => layOut(blocks, dayStart, dayEnd, barEnd).covered, [blocks, dayStart, dayEnd, barEnd]);
+
   // What the pointer's on: something inside something first (it's on top), else the main row.
   const under = (t: number) => items.find((x) => x.inner && x.a <= t && t < x.b) ?? items.find((x) => !x.inner && x.a <= t && t < x.b) ?? null;
   const pointedItem = !whole && z > 0 ? under(u) : null;
@@ -207,7 +230,7 @@ export default function PhoneDayBar({
   const checkMore = () => {
     const el = box.current;
     if (!el) return;
-    const p = whole ? 0 : el.clientHeight / 2;
+    const p = whole ? WHOLE_PAD : el.clientHeight / 2;
     const up = !whole && el.scrollTop > p + 1;
     const down = !whole && p + yOf(dayEnd) + 2 * EDGE > el.scrollTop + el.clientHeight + 1;
     if (up !== more.up || down !== more.down) setMore({ up, down });
@@ -356,11 +379,15 @@ export default function PhoneDayBar({
   }
 
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+  // Another day: its map and bar load (a shimmer over the bar meanwhile).
+  const [loading, startLoading] = useTransition();
+  const [picking, setPicking] = useState(false);
   const go = (d: string | null) => {
+    setPicking(false);
     const q = new URLSearchParams(window.location.search);
     if (!d || d === today) q.delete("day");
     else q.set("day", d);
-    router.push(`?${q}`);
+    startLoading(() => router.push(`?${q}`));
   };
   const barLen = yOf(dayEnd) + 2 * EDGE; // (midnight to midnight: today's rest is plain)
   const lineX = open ? { left: 42, right: 10 } : { left: 6, right: 6 }; // (the pointer: across the bar)
@@ -393,19 +420,19 @@ export default function PhoneDayBar({
           {/* Scrolling, opened: the top in the pointed-at thing's color (straight in; fading out). */}
           {open && p && <div aria-hidden="true" className={`absolute inset-0 ${fade}`} style={{ background: pColor ?? STRIPES }} />}
           {open ? (
-            <div className="relative">
-              <div className={showPointed ? "opacity-0 transition-opacity duration-150" : "opacity-100 transition-opacity duration-500"}>
-                <Top colored={colored} color={runColor} live={live} running={running ?? null} name={runningJob?.name ?? "Something"} now={now} stayed={stayed} tz={tz} dayKey={dayKey} />
+            // (Both in the same spot, so the top is always as tall as the taller of the two: what's
+            // pointed at never runs into the buttons under it.)
+            <div className="relative grid">
+              <div className={`[grid-area:1/1] ${showPointed ? "opacity-0 transition-opacity duration-150" : "opacity-100 transition-opacity duration-500"}`}>
+                <Top colored={colored} color={runColor} live={live} running={running ?? null} name={runningJob?.name ?? "Something"} now={now} stayed={stayed} tz={tz} dayKey={dayKey} tracked={tracked} />
               </div>
-              {p && (
-                <div aria-hidden={!showPointed} className={`absolute inset-0 ${fade} ${pColor && !isLight(pColor) ? "text-white" : "text-ink"}`}>
-                  <p className="num text-[11px] opacity-85">
-                    {clock(new Date(p.start), tz)}–{p.block && !p.block.ended_at ? "now" : clock(new Date(p.end), tz)} · {span(p.end - p.start)}
-                  </p>
-                  <p className="truncate text-[15px] font-semibold leading-tight">{pName}</p>
-                  {pWhere && <p className="mt-0.5 truncate text-[12px] opacity-85">{pWhere}</p>}
-                </div>
-              )}
+              <div aria-hidden={!showPointed} className={`[grid-area:1/1] ${p ? fade : "invisible"} ${pColor && !isLight(pColor) ? "text-white" : "text-ink"}`}>
+                <p className="num text-[11px] opacity-85">
+                  {p ? `${clock(new Date(p.start), tz)}–${p.block && !p.block.ended_at ? "now" : clock(new Date(p.end), tz)} · ${span(p.end - p.start)}` : "–"}
+                </p>
+                <p className="truncate text-[15px] font-semibold leading-tight">{p ? pName : "–"}</p>
+                <p className="mt-0.5 truncate text-[12px] opacity-85">{pWhere ?? " "}</p>
+              </div>
             </div>
           ) : (
             // Closed: the color of what's running, pulsing, and how long (scrolling: what the
@@ -435,9 +462,17 @@ export default function PhoneDayBar({
               </ZoomButton>
             </div>
             {open && (
-              <span className="grid size-9 place-items-center rounded-full bg-paper text-ink shadow-sm">
-                <DatePicker compact className="" value={dayKey} max={today} label="Go to a day" onChange={(d) => d && d !== dayKey && go(d)} />
-              </span>
+              <button
+                type="button"
+                aria-label="Go to a day"
+                onClick={() => {
+                  setPicking(true);
+                  post("tap");
+                }}
+                className="grid size-9 place-items-center rounded-full bg-paper text-ink shadow-sm"
+              >
+                {CALENDAR}
+              </button>
             )}
             {open && !live && (
               <button type="button" onClick={() => go(null)} className="h-9 rounded-full bg-paper px-3.5 text-[12px] font-semibold text-ink shadow-sm">
@@ -447,11 +482,12 @@ export default function PhoneDayBar({
           </div>
         </div>
 
+        {loading && <span aria-hidden="true" className="mbm-shimmer pointer-events-none absolute inset-0 z-30" />}
         {/* (Top in a job's color: the outline goes round just the paper part, not the colored top,
             whose color then reaches the very edge.) */}
         {topColor && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] rounded-b-[18px] border border-t-0 border-line" style={{ top: headerH }} />}
         {/* The day, top to bottom, scrolling under the pointer. Opened: the hours down its left. */}
-        <div className={`relative min-h-0 flex-1 ${open ? "px-2.5 pb-2.5 pt-1" : "px-1.5 pb-1.5 pt-1"}`}>
+        <div className={`relative min-h-0 flex-1 ${open ? "px-2.5" : "px-1.5"}`}>
           <div
             ref={box}
             onScroll={onScroll}
@@ -470,6 +506,19 @@ export default function PhoneDayBar({
               )}
               {/* The bar itself: its outline from midnight to midnight (today: to now). */}
               <div className="relative min-w-0 flex-1 self-start bg-paper ring-1 ring-line" style={{ height: barLen, borderRadius: RADIUS + EDGE }}>
+                {/* Past the ends: a line out to the sun (before the day starts) and the moon (after). */}
+                {!whole && pad > 70 && (
+                  <>
+                    <span aria-hidden="true" className="pointer-events-none absolute bottom-full left-1/2 flex -translate-x-1/2 flex-col items-center pb-2.5 text-muted" style={{ height: Math.min(pad - 18, 110) }}>
+                      {SUN}
+                      <span className="mt-2 w-px flex-1 bg-line" />
+                    </span>
+                    <span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-full flex -translate-x-1/2 flex-col items-center pt-2.5 text-muted" style={{ height: Math.min(pad - 18, 110) }}>
+                      <span className="mb-2 w-px flex-1 bg-line" />
+                      {MOON}
+                    </span>
+                  </>
+                )}
                 {items.map((x) => {
                   const a = x.block?.activity_id ? byId.get(x.block.activity_id) : undefined;
                   const h = yOf(x.b) - yOf(x.a) - GAP;
@@ -495,27 +544,29 @@ export default function PhoneDayBar({
                     </div>
                   );
                 })}
-                {/* Now: a thin line across (today). */}
-                {live && <div aria-hidden="true" className="absolute inset-x-0 z-20 h-px bg-ink/45" style={{ top: EDGE + yOf(now) }} />}
               </div>
             </div>
           </div>
           {/* More of the bar past the top or bottom edge: a soft shadow there. */}
-          <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 top-1 z-20 h-4 bg-gradient-to-b from-ink/15 to-transparent transition-opacity duration-200 ${more.up ? "opacity-100" : "opacity-0"}`} />
-          <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 h-4 bg-gradient-to-t from-ink/15 to-transparent transition-opacity duration-200 ${more.down ? "opacity-100" : "opacity-0"}`} style={{ bottom: open ? 10 : 6 }} />
+          <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 top-0 z-20 h-4 bg-gradient-to-b from-ink/15 to-transparent transition-opacity duration-200 ${more.up ? "opacity-100" : "opacity-0"}`} />
+          <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 h-4 bg-gradient-to-t from-ink/15 to-transparent transition-opacity duration-200 ${more.down ? "opacity-100" : "opacity-0"}`} />
           {/* The pointer, in the middle (zoomed in). */}
-          {!whole && z > 0 && <div aria-hidden="true" className="pointer-events-none absolute z-30 h-0.5 -translate-y-1/2 bg-ink" style={{ top: 4 + H / 2, ...lineX }} />}
+          {!whole && z > 0 && <div aria-hidden="true" className="pointer-events-none absolute z-30 h-0.5 -translate-y-1/2 bg-ink" style={{ top: H / 2, ...lineX }} />}
         </div>
       </div>
-      {/* The pointer's time, just right of the bar, over the map. */}
+      {/* The pointer's time, just right of the bar, over the map: hour over minutes, stacked, on a
+          small paper card (not a pill like the map's stop names). */}
       {!whole && z > 0 && (
-        <span aria-hidden="true" className="pointer-events-none absolute left-full z-50 ml-1 flex -translate-y-1/2 items-center gap-1" style={{ top: boxTop + H / 2 }}>
-          <svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true">
-            <path d="M0 5L8 0v10z" fill="var(--ink)" />
-          </svg>
-          <span className="num whitespace-nowrap rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-ink shadow">{clock(new Date(u), tz)}</span>
+        <span aria-hidden="true" className="pointer-events-none absolute left-full z-50 ml-1.5 flex -translate-y-1/2 items-center" style={{ top: boxTop + H / 2 }}>
+          <span className="h-0.5 w-1.5 bg-ink" />
+          <span className="num flex w-9 flex-col items-center rounded-[10px] bg-paper py-1 leading-none text-ink shadow-md ring-1 ring-ink/15">
+            <span className="text-[14px] font-semibold">{stack(u, tz).h}</span>
+            <span className="mt-0.5 text-[14px] font-semibold">{stack(u, tz).m}</span>
+            <span className="mt-0.5 text-[9px] font-semibold uppercase text-muted">{stack(u, tz).ap}</span>
+          </span>
         </span>
       )}
+      {picking && <DaySheet dayKey={dayKey} today={today} onPick={(d) => (d === dayKey ? setPicking(false) : go(d))} onClose={() => setPicking(false)} />}
       {/* Closed, scrolling: what the pointer's on, on a string from the top dot (fading away after). */}
       {!open && p && (
         <span aria-hidden="true" className={`pointer-events-none absolute left-[calc(50%+6px)] top-[20px] z-50 flex -translate-y-1/2 items-center ${fade}`}>
@@ -541,6 +592,7 @@ function Top({
   stayed,
   tz,
   dayKey,
+  tracked,
 }: {
   colored: boolean;
   color: string | null;
@@ -551,11 +603,20 @@ function Top({
   stayed: { at: string | null; since: string } | null;
   tz: string;
   dayKey: string;
+  tracked: number;
 }) {
   const ink = colored && color ? (isLight(color) ? "text-ink" : "text-white") : "text-ink";
+  if (!live)
+    return (
+      <div className="min-w-0 text-ink">
+        <p className="text-[11px] text-muted">Past day</p>
+        <p className="truncate text-[15px] font-semibold leading-tight">{longDay(dayKey)}</p>
+        <p className="mt-0.5 truncate text-[12px] text-muted">{tracked > 0 ? `${span(tracked)} tracked` : "Nothing tracked"}</p>
+      </div>
+    );
   return (
     <div className={`min-w-0 ${ink}`}>
-      <p className={`text-[11px] ${colored ? "opacity-80" : "text-muted"}`}>{live ? (running ? "Doing now" : "Nothing running") : longDay(dayKey)}</p>
+      <p className={`text-[11px] ${colored ? "opacity-80" : "text-muted"}`}>{running ? "Doing now" : "Nothing running"}</p>
       {live && running && (
         <p className="flex items-baseline gap-2">
           <span className="min-w-0 flex-1 truncate text-[15px] font-semibold leading-tight">{name}</span>
@@ -620,4 +681,95 @@ function isLight(hex: string) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.45;
 }
 
+// The pointer's time, stacked: "07", "54", "pm".
+function stack(t: number, tz: string) {
+  const parts = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: tz }).formatToParts(t);
+  const get = (k: string) => parts.find((x) => x.type === k)?.value ?? "";
+  return { h: get("hour").padStart(2, "0"), m: get("minute"), ap: get("dayPeriod").toLowerCase() };
+}
+
 const longDay = (dayKey: string) => new Date(`${dayKey}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" });
+
+// Going to another day: a month calendar sliding up from the bottom (tap outside it, or swipe it
+// down, to close). Any day up to today.
+function DaySheet({ dayKey, today, onPick, onClose }: { dayKey: string; today: string; onPick: (d: string) => void; onClose: () => void }) {
+  const [y0, m0] = dayKey.split("-").map(Number);
+  const [month, setMonth] = useState({ y: y0, m: m0 - 1 });
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const t = requestAnimationFrame(() => setShown(true)); // (slides up once it's on the page)
+    return () => cancelAnimationFrame(t);
+  }, []);
+  const close = () => {
+    setShown(false);
+    setTimeout(onClose, 220);
+  };
+  const first = new Date(Date.UTC(month.y, month.m, 1)).getUTCDay();
+  const days = new Date(Date.UTC(month.y, month.m + 1, 0)).getUTCDate();
+  const key = (d: number) => `${month.y}-${String(month.m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  const [ty, tm] = today.split("-").map(Number);
+  const atLatest = month.y * 12 + month.m >= ty * 12 + tm - 1;
+  const step = (n: number) => setMonth(({ y, m }) => ({ y: y + Math.floor((m + n) / 12), m: (((m + n) % 12) + 12) % 12 }));
+  const swipe = useRef<number | null>(null);
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[100]"
+      onClick={(e) => {
+        e.stopPropagation();
+        close();
+      }}
+    >
+      <div className={`absolute inset-0 bg-ink/25 transition-opacity duration-200 ${shown ? "opacity-100" : "opacity-0"}`} />
+      <div
+        role="dialog"
+        aria-label="Go to a day"
+        onClick={(e) => e.stopPropagation()}
+        onTouchStart={(e) => (swipe.current = e.touches[0].clientY)}
+        onTouchEnd={(e) => {
+          if (swipe.current !== null && e.changedTouches[0].clientY - swipe.current > 60) close();
+          swipe.current = null;
+        }}
+        className={`absolute inset-x-0 bottom-0 rounded-t-[22px] bg-paper px-5 pb-[calc(env(safe-area-inset-bottom)+20px)] pt-3 shadow-[0_-8px_30px_rgb(62_40_27/0.18)] transition-transform duration-[220ms] ease-out ${shown ? "translate-y-0" : "translate-y-full"}`}
+      >
+        <span aria-hidden="true" className="mx-auto mb-3 block h-1 w-10 rounded-full bg-line" />
+        <div className="mb-3 flex items-center justify-between">
+          <button type="button" aria-label="Last month" onClick={() => step(-1)} className="grid size-10 place-items-center rounded-full text-ink active:bg-surface">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+          </button>
+          <p className="text-[16px] font-semibold text-ink">{new Date(Date.UTC(month.y, month.m, 1)).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}</p>
+          <button type="button" aria-label="Next month" disabled={atLatest} onClick={() => step(1)} className="grid size-10 place-items-center rounded-full text-ink active:bg-surface disabled:opacity-30">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+          </button>
+        </div>
+        <div className="mb-1 grid grid-cols-7 text-center text-[11px] font-semibold text-muted">
+          {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => (
+            <span key={i}>{d}</span>
+          ))}
+        </div>
+        <div className="grid grid-cols-7">
+          {Array.from({ length: first }, (_, i) => (
+            <span key={`e${i}`} />
+          ))}
+          {Array.from({ length: days }, (_, i) => i + 1).map((d) => {
+            const k = key(d);
+            return (
+              <button
+                key={k}
+                type="button"
+                disabled={k > today}
+                onClick={() => onPick(k)}
+                className={`num mx-auto my-0.5 grid size-11 place-items-center rounded-full text-[15px] transition-colors disabled:opacity-25 ${
+                  k === dayKey ? "bg-accent font-semibold text-accent-ink" : k === today ? "font-semibold text-ink ring-1 ring-line" : "text-ink active:bg-surface"
+                }`}
+              >
+                {d}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
