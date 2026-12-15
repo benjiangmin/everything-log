@@ -87,9 +87,9 @@ export default function PhoneMap({ day, today, top, bottom, look = null, route =
         bottomCover={overBar}
         leftCover={12 + BAR_CLOSED}
         peek={{
-          // (Across the screen at the top, over everything, a little over twice as tall as the day
-          // bar's top card.)
-          box: { left: 12, top: barTop, right: 12, height: Math.round(topH * 2.2) },
+          // (Right of the day bar, so it and what's running stay in view; over everything else, a
+          // little over twice as tall as the bar's top card.)
+          box: { left: 12 + BAR_CLOSED + 8, top: barTop, right: 12, height: Math.round(topH * 2.2) },
           onStart: () => {
             setOpen(false);
             setPeeking(true);
