@@ -92,7 +92,8 @@ export default function PhoneMap({ day, today, top, bottom, look = null, route =
         open={open}
         onOpen={setOpen}
         onPoint={setPointAt}
-        style={{ top: barTop, bottom: overBar }}
+        // (Down past the folded tab bar, which sits over its bottom: just clear of the home bar.)
+        style={{ top: barTop, bottom: bottom + 8 }}
       />
       {/* Back to the whole day: a round button at the bottom right, above the app's tab bar. */}
       <button

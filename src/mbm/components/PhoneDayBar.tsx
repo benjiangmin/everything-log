@@ -66,7 +66,7 @@ const CLOUD = (
   </svg>
 );
 const STAR = (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
     <path d="M12 2.5l2.6 6.2 6.7.6-5.1 4.4 1.6 6.6L12 16.8l-5.8 3.5 1.6-6.6-5.1-4.4 6.7-.6z" />
   </svg>
 );
@@ -375,19 +375,7 @@ export default function PhoneDayBar({
   const fade = showPointed ? "opacity-100 transition-opacity duration-150" : "pointer-events-none opacity-0 transition-opacity duration-500";
 
   const colored = open && !!runColor;
-  // (The top's color reaches right to the bar's rounded edges: no rim of paper.)
   const topColor = open ? (showPointed ? pColor : runColor) : null;
-  const headerRef = useRef<HTMLDivElement>(null);
-  const [headerH, setHeaderH] = useState(0);
-  useEffect(() => {
-    const el = headerRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setHeaderH(el.offsetHeight));
-    ro.observe(el);
-    setHeaderH(el.offsetHeight);
-    return () => ro.disconnect();
-  }, []);
-
   // ---- Hours down the side (opened) ----
   const every = Z >= 40 ? 1 : Z >= 20 ? 3 : 6;
   const hours: { t: number; label: string }[] = [];
@@ -430,11 +418,16 @@ export default function PhoneDayBar({
       style={{ ...style, width: open ? "min(65vw, 22rem)" : BAR_CLOSED, transition: "width 320ms cubic-bezier(0.22,1,0.36,1)" }}
     >
       <div
-        className={`absolute inset-0 flex flex-col overflow-hidden rounded-[18px] shadow-[0_6px_24px_rgb(62_40_27/0.18)] ${topColor ? "" : "ring-1 ring-line"}`}
-        style={{ background: topColor ? `linear-gradient(${topColor} 0 ${headerH}px, var(--paper) ${headerH}px)` : "var(--paper)" }}
+        // Two cards, a little apart: the top (what you're doing) and the day under it. (They used to
+        // share an edge, where the day's outline poked up into the top's color.) A tap on either
+        // opens or closes both.
+        className="absolute inset-0 flex flex-col gap-1.5"
       >
         {/* What you're doing (or, scrolling, what the pointer's on), and where you are. */}
-        <div ref={headerRef} className={`relative shrink-0 ${open ? "px-3.5 pb-3 pt-3" : "px-1.5 pb-1.5 pt-2.5"}`} style={colored ? { background: runColor! } : undefined}>
+        <div
+          className={`relative shrink-0 overflow-hidden rounded-[18px] bg-paper shadow-[0_6px_24px_rgb(62_40_27/0.18)] ${topColor ? "" : "ring-1 ring-line"} ${open ? "px-3.5 pb-3 pt-3" : "px-1.5 pb-2 pt-2.5"}`}
+          style={colored ? { background: runColor! } : undefined}
+        >
           {/* Scrolling, opened: the top in the pointed-at thing's color (straight in; fading out). */}
           {open && p && <div aria-hidden="true" className={`absolute inset-0 ${fade}`} style={{ background: pColor ?? STRIPES }} />}
           {open ? (
@@ -500,12 +493,9 @@ export default function PhoneDayBar({
           </div>
         </div>
 
-        {loading && <span aria-hidden="true" className="mbm-shimmer pointer-events-none absolute inset-0 z-30" />}
-        {/* (Top in a job's color: the outline goes round just the paper part, not the colored top,
-            whose color then reaches the very edge.) */}
-        {topColor && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] rounded-b-[18px] border border-t-0 border-line" style={{ top: headerH }} />}
         {/* The day, top to bottom, scrolling under the pointer. Opened: the hours down its left. */}
-        <div className={`relative min-h-0 flex-1 ${open ? "px-2.5" : "px-1.5"}`}>
+        <div className={`relative min-h-0 flex-1 overflow-hidden rounded-[18px] bg-paper shadow-[0_6px_24px_rgb(62_40_27/0.18)] ring-1 ring-line ${open ? "px-2.5" : "px-1.5"}`}>
+          {loading && <span aria-hidden="true" className="mbm-shimmer pointer-events-none absolute inset-0 z-30" />}
           <div
             ref={box}
             onScroll={onScroll}
