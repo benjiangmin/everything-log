@@ -199,7 +199,7 @@ export default function PhoneDayBar({
     // (Another day: the whole of it.)
     want.current = live ? now : null;
     setZ(live ? Math.min(MAX_ZOOM, H / 3) : Math.max(1, H - 2 * EDGE - 2 * WHOLE_PAD) / dayHours);
-  }, [H, dayKey, live, now, dayHours]);
+  }, [H, dayKey, live, now, dayHours, setZ]);
 
   // ---- The pointer: its moment, and whether you're scrolling it ----
   const [u, setU] = useState(live ? now : mid);
@@ -391,7 +391,7 @@ export default function PhoneDayBar({
       el.removeEventListener("touchcancel", endPinch);
       cancelAnimationFrame(frame);
     };
-  }, []);
+  }, [setZ]);
 
   // The pointer's moment, to the map: while opened, or while you're scrolling it.
   const pointing = !whole && z > 0 && (open || active) ? u : null;
