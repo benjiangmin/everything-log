@@ -54,11 +54,9 @@ const CALENDAR = (
 );
 // The lines past the ends: across the bar (% of its width), and how far out (of the most).
 const RAYS = [
-  { x: 12, len: 0.5 },
-  { x: 31, len: 0.78 },
+  { x: 22, len: 0.6 },
   { x: 50, len: 1 },
-  { x: 69, len: 0.64 },
-  { x: 88, len: 0.4 },
+  { x: 78, len: 0.72 },
 ];
 const CLOUD = (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
@@ -385,6 +383,46 @@ export default function PhoneDayBar({
   }
 
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+
+  // ---- Press and hold an entry (or untracked time): it swells a little while you hold, a firm
+  // bump, and the app's sheet opens to change it (or fill it in), the same as the Day tab's ----
+  const HOLD = 450;
+  const [holding, setHolding] = useState<string | null>(null);
+  const held = useRef(false);
+  const hold = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  const letGo = () => {
+    if (hold.current) clearTimeout(hold.current.timer);
+    hold.current = null;
+    setHolding(null);
+  };
+  const pressProps = (x: Item) => ({
+    onTouchStart: (e: React.TouchEvent) => {
+      if (e.touches.length !== 1) return letGo();
+      const t = e.touches[0];
+      held.current = false;
+      setHolding(x.key);
+      const timer = setTimeout(() => {
+        hold.current = null;
+        setHolding(null);
+        held.current = true;
+        setTimeout(() => (held.current = false), 800); // (if no tap follows the hold, the next tap still counts)
+        post("longpress");
+        // Untracked: asked about the moment you're on (the pointer's, if it's in there).
+        post(x.block ? `edit:${x.block.id}` : `gap:${Math.round(x.start)}|${Math.round(x.end)}|${Math.round(Math.min(x.end - 60_000, Math.max(x.start, uRef.current)))}`);
+      }, HOLD);
+      hold.current = { timer, x: t.clientX, y: t.clientY };
+    },
+    // (Moving: it's a scroll, not a hold.)
+    onTouchMove: (e: React.TouchEvent) => {
+      const h = hold.current;
+      const t = e.touches[0];
+      if (h && t && Math.hypot(t.clientX - h.x, t.clientY - h.y) > 8) letGo();
+    },
+    onTouchEnd: () => hold.current && letGo(),
+    onTouchCancel: letGo,
+  });
+  const swell = (x: Item): React.CSSProperties =>
+    holding === x.key ? { transform: "scale(1.04)", transition: `transform ${HOLD}ms cubic-bezier(0.22,1,0.36,1), filter ${HOLD}ms`, filter: "brightness(1.08)", zIndex: 15 } : { transition: "transform 180ms ease-out" };
   // Another day: its map and bar load (a shimmer over the bar meanwhile).
   const [loading, startLoading] = useTransition();
   const [picking, setPicking] = useState(false);
@@ -406,6 +444,10 @@ export default function PhoneDayBar({
       aria-expanded={open}
       aria-label={open ? "Close the day" : "Open the day"}
       onClick={() => {
+        if (held.current) {
+          held.current = false; // (the end of a press-and-hold: not a tap)
+          return;
+        }
         onOpen(!open);
         post("tap");
       }}
@@ -414,7 +456,7 @@ export default function PhoneDayBar({
       onTouchStart={() => post("hold")}
       onTouchEnd={(e) => e.touches.length === 0 && post("release")}
       onTouchCancel={(e) => e.touches.length === 0 && post("release")}
-      className="absolute left-3 z-40 select-none"
+      className="absolute left-3 z-40 select-none [-webkit-touch-callout:none]"
       style={{ ...style, width: open ? "min(65vw, 22rem)" : BAR_CLOSED, transition: "width 320ms cubic-bezier(0.22,1,0.36,1)" }}
     >
       <div
@@ -528,10 +570,10 @@ export default function PhoneDayBar({
                 />
                 {/* Past the ends: lines out into the space past the day, the middle one longest, to
                     the sun (before the day starts) and the moon (after), reaching 16 px short of
-                    the edge. Opened: four more either side of it, evenly across the bar and
-                    shorter, to clouds up top and stars below. */}
+                    the edge. Opened: one more either side of it, shorter, to a cloud up top
+                    and a star below. */}
                 {!whole && pad > 70 &&
-                  (open ? RAYS : RAYS.slice(2, 3)).map((r) => (
+                  (open ? RAYS : RAYS.slice(1, 2)).map((r) => (
                     <span key={r.x} className="contents">
                       <span
                         aria-hidden="true"
@@ -558,9 +600,9 @@ export default function PhoneDayBar({
                   const top = EDGE + yOf(x.a) + GAP / 2;
                   const sideX = x.inner ? "left-[45%] right-[3px] z-10 ring-2 ring-paper" : "inset-x-[3px]";
                   if (!x.block)
-                    return <div key={x.key} aria-hidden="true" className={`absolute ${sideX}`} style={{ top, height: h, borderRadius: RADIUS, background: STRIPES }} />;
+                    return <div key={x.key} {...pressProps(x)} className={`absolute ${sideX}`} style={{ top, height: h, borderRadius: RADIUS, background: STRIPES, ...swell(x) }} />;
                   return (
-                    <div key={x.key} className={`absolute ${sideX} [overflow:clip]`} style={{ top, height: h, background: color, borderRadius: RADIUS }}>
+                    <div key={x.key} {...pressProps(x)} className={`absolute ${sideX} [overflow:clip]`} style={{ top, height: h, background: color, borderRadius: RADIUS, ...swell(x) }}>
                       {/* Its name, staying at the top while you scroll through it. */}
                       {/* (Only with as much room under it as over it: 6 px each side.) */}
                       {open && !x.inner && h >= TITLE_H && (

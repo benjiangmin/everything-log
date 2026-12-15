@@ -109,7 +109,8 @@ export default function PhoneMap({ day, today, top, bottom, look = null, route =
         aria-label="Show the whole day"
         tabIndex={showFit ? 0 : -1}
         className={`absolute right-3 z-20 grid size-11 place-items-center rounded-full bg-paper/95 text-ink shadow-[0_4px_14px_rgb(62_40_27/0.2)] ring-1 ring-line backdrop-blur transition-[transform,opacity] duration-300 ${pressed ? "scale-90" : ""} ${showFit ? "opacity-100" : "pointer-events-none opacity-0"}`}
-        style={{ bottom: overBar }}
+        // (Its bottom level with the day bar's.)
+        style={{ bottom: bottom + 8 }}
       >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
