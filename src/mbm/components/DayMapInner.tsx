@@ -836,7 +836,8 @@ function DayMapAll({
           {pin.location ? `Not sure where “${pin.location.split(",")[0]}” is` : "No place set for this plan"}
         </p>
       )}
-      {nothingLit && !moving && !pin && (
+      {/* (Not on the phone app's map: it pointed at times all the time, and it was just noise.) */}
+      {nothingLit && !moving && !pin && !peek && (
         // (Below the day bar when it floats over the map: it was hidden behind it.)
         <p style={{ ...(follow ? { top: follow.top } : topCover ? { top: topCover + 28 } : {}), ...(leftCover ? { left: leftCover + 12 } : {}) }} className="pointer-events-none absolute left-3 top-3 rounded-full bg-paper/95 px-3 py-1 text-xs text-muted shadow-sm ring-1 ring-line">
           {focus?.kind === "moving" ? "No route recorded then" : "No location recorded then"}

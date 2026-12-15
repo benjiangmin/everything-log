@@ -183,14 +183,15 @@ export default function PhoneDayBar({
     want.current = null;
   });
 
-  // Opens on now, zoomed in (today), or on the whole day (another day). Again for each new day.
+  // Opens zoomed in on now (today), or on the day's end (another day). Again for each new day.
   const placedFor = useRef<string | null>(null);
   useEffect(() => {
     if (H <= 0 || placedFor.current === dayKey) return;
     placedFor.current = dayKey;
-    want.current = live ? now : null;
-    setZ(live ? Math.min(MAX_ZOOM, H / 3) : Math.max(1, H - 2 * EDGE - 2 * WHOLE_PAD) / dayHours);
-  }, [H, dayKey, live, now, dayHours]);
+    // (Another day: zoomed in the same way, on its end.)
+    want.current = live ? now : dayEnd;
+    setZ(Math.min(MAX_ZOOM, H / 3));
+  }, [H, dayKey, live, now, dayEnd]);
 
   // ---- The pointer: its moment, and whether you're scrolling it ----
   const [u, setU] = useState(live ? now : mid);
@@ -333,7 +334,7 @@ export default function PhoneDayBar({
     glideTo(zRef.current > fitZ * 1.002 ? zRef.current : Math.min(MAX_ZOOM, H / 3), goTo.t);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only for a new request
   }, [goTo?.n]);
-  const zoomIn = () => glideTo(Math.min(MAX_ZOOM, H / 3), live ? now : whole ? dayEnd - 2 * HOUR : readU());
+  const zoomIn = () => glideTo(Math.min(MAX_ZOOM, H / 3), live ? now : whole ? dayEnd : readU());
   // (To the middle of the day: that's exactly where the whole day sits, so the glide ends there with
   // no snap. To now, it zoomed out around now, then jumped.)
   const zoomOut = () => glideTo(fitZ, mid);
