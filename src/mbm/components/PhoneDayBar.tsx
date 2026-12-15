@@ -16,7 +16,8 @@ import { DatePicker } from "./DateTime";
 // then lights up on the map, and while you scroll the top shows what the pointer's on (closed: the
 // dot takes its color, with its name on a string beside it), going back to what's running 3
 // seconds after you stop. A tick you can feel each time it moves onto something else. The bar
-// ends at midnight (today: at now), with empty space past its ends so the pointer can reach them.
+// runs midnight to midnight (today: plain past now), with empty space past its ends so the pointer
+// can reach them, and a soft shadow at the top or bottom where there's more of it to scroll to.
 // Zoomed out to the whole day, the day fits exactly: nothing to scroll, no pointer.
 //
 // Something too short to look like a block at this zoom isn't drawn: the ones either side of it
@@ -28,7 +29,9 @@ const EDGE = 3; // the entries sit this far in from the bar's outline
 const GAP = 3; // between entries (and untracked stretches)
 const HOUR = 3_600_000;
 const MAX_ZOOM = 480; // px an hour, zoomed all the way in (as the Day tab)
-const REST = 3000; // after you stop scrolling, back to what's running
+const REST = 2000; // after you stop scrolling, back to what's running
+const TITLE_H = 6 + 17 + 6; // an entry tall enough for its name (13 px text) with 6 px above and below
+const TITLE_TIME_H = 6 + 17 + 14 + 6; // …and its times under it (11 px)
 const STRIPES = "repeating-linear-gradient(135deg, var(--line) 0 6px, var(--paper) 6px 12px)";
 
 const ZOOM_IN = (
@@ -80,7 +83,7 @@ export default function PhoneDayBar({
   const dayStart = start.getTime();
   const dayEnd = end.getTime();
   const live = dayKey === today && now >= dayStart && now < dayEnd;
-  const barEnd = live ? now : dayEnd; // (today's bar ends at now)
+  const barEnd = live ? now : dayEnd; // (what's happened: today, up to now; the bar runs on to midnight)
   const mid = dayStart + (dayEnd - dayStart) / 2;
   const dayHours = (dayEnd - dayStart) / HOUR;
   const byId = useMemo(() => new Map(activities.map((a) => [a.id, a])), [activities]);
@@ -119,7 +122,8 @@ export default function PhoneDayBar({
   // Where to scroll to once the next render's in place: the moment to put under the pointer.
   // (The pointer's in the middle: scrolled s px, it's on the bar's s − EDGE px.)
   const want = useRef<number | null>(null);
-  const programmatic = useRef(false);
+  // (Scrolled by a glide or a pinch, not your finger, until this time: no ticks, no "pointed at".)
+  const programmatic = useRef(0);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -129,8 +133,7 @@ export default function PhoneDayBar({
       return;
     }
     if (want.current === null) return;
-    programmatic.current = true;
-    setTimeout(() => (programmatic.current = false), 60);
+    programmatic.current = performance.now() + 120;
     el.scrollTop = yOf(want.current) + EDGE;
     want.current = null;
   });
@@ -149,8 +152,8 @@ export default function PhoneDayBar({
   const uRef = useRef(u);
   const readU = () => {
     const el = box.current;
-    if (!el || zRef.current <= fitZ * 1.002) return live ? now : mid;
-    return Math.min(barEnd, Math.max(dayStart, dayStart + ((el.scrollTop - EDGE) / zRef.current) * HOUR));
+    if (!el || zRef.current <= fitZ * 1.002) return mid; // (the whole day is the zoomed view with the pointer at noon)
+    return Math.min(dayEnd, Math.max(dayStart, dayStart + ((el.scrollTop - EDGE) / zRef.current) * HOUR));
   };
   const [active, setActive] = useState(false); // (scrolling it, or did in the last 3 s)
   const rest = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -199,11 +202,24 @@ export default function PhoneDayBar({
   const under = (t: number) => items.find((x) => x.inner && x.a <= t && t < x.b) ?? items.find((x) => !x.inner && x.a <= t && t < x.b) ?? null;
   const pointedItem = !whole && z > 0 ? under(u) : null;
 
+  // ---- A shadow at the top or bottom where there's more of the bar past the edge ----
+  const [more, setMore] = useState({ up: false, down: false });
+  const checkMore = () => {
+    const el = box.current;
+    if (!el) return;
+    const p = whole ? 0 : el.clientHeight / 2;
+    const up = !whole && el.scrollTop > p + 1;
+    const down = !whole && p + yOf(dayEnd) + 2 * EDGE > el.scrollTop + el.clientHeight + 1;
+    if (up !== more.up || down !== more.down) setMore({ up, down });
+  };
+  useEffect(checkMore);
+
   // ---- Scrolling: the pointer's moment, ticks you feel ----
   const lastKey = useRef<string | null>(null);
   const atEnd = useRef(false);
   const onScroll = () => {
-    const mine = !programmatic.current; // (you, not a glide)
+    checkMore();
+    const mine = performance.now() > programmatic.current; // (you, not a glide)
     if (mine && !whole) wake();
     const t = readU();
     uRef.current = t;
@@ -241,15 +257,9 @@ export default function PhoneDayBar({
   };
   useEffect(() => () => cancelAnimationFrame(anim.current), []);
   const zoomIn = () => glideTo(Math.min(MAX_ZOOM, H / 3), live ? now : whole ? dayEnd - 2 * HOUR : readU());
-  const zoomOut = () => glideTo(fitZ, live ? now : mid);
-
-  // Opened: the pointer goes to now (today, zoomed in), where the bar ends.
-  const wasOpen = useRef(open);
-  useEffect(() => {
-    if (open && !wasOpen.current && live && zRef.current > fitZ * 1.002) glideTo(zRef.current, now);
-    wasOpen.current = open;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when it opens
-  }, [open]);
+  // (To the middle of the day: that's exactly where the whole day sits, so the glide ends there with
+  // no snap. To now, it zoomed out around now, then jumped.)
+  const zoomOut = () => glideTo(fitZ, mid);
 
   // ---- Pinching (two fingers anywhere on it): the moment under the pointer stays under it ----
   const latest = useRef({ fitZ, readU, wake });
@@ -320,7 +330,8 @@ export default function PhoneDayBar({
   const pColor = p?.block ? (pJob?.color ?? "#a98467") : null;
   const pName = p ? (p.block ? (pJob?.name ?? "Something") : "Untracked") : "";
   const pWhere = p ? whereAt(visits, u, live ? now : dayEnd) : null;
-  const fade = showPointed ? "opacity-100" : "pointer-events-none opacity-0 transition-opacity duration-500";
+  // (In quickly; back out slowly.)
+  const fade = showPointed ? "opacity-100 transition-opacity duration-150" : "pointer-events-none opacity-0 transition-opacity duration-500";
 
   const colored = open && !!runColor;
   // (The top's color reaches right to the bar's rounded edges: no rim of paper.)
@@ -341,7 +352,7 @@ export default function PhoneDayBar({
   const hours: { t: number; label: string }[] = [];
   for (let t = dayStart; t <= dayEnd + 1; t += HOUR) {
     const hour = Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: tz }).format(t));
-    if (hour % every === 0 && t <= barEnd + HOUR / 2) hours.push({ t, label: `${hour % 12 || 12}${hour < 12 ? "a" : "p"}` });
+    if (hour % every === 0) hours.push({ t, label: `${hour % 12 || 12}${hour < 12 ? "a" : "p"}` });
   }
 
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
@@ -351,7 +362,7 @@ export default function PhoneDayBar({
     else q.set("day", d);
     router.push(`?${q}`);
   };
-  const barLen = yOf(barEnd) + 2 * EDGE;
+  const barLen = yOf(dayEnd) + 2 * EDGE; // (midnight to midnight: today's rest is plain)
   const lineX = open ? { left: 42, right: 10 } : { left: 6, right: 6 }; // (the pointer: across the bar)
 
   return (
@@ -374,7 +385,7 @@ export default function PhoneDayBar({
       style={{ ...style, width: open ? "min(65vw, 22rem)" : BAR_CLOSED, transition: "width 320ms cubic-bezier(0.22,1,0.36,1)" }}
     >
       <div
-        className="absolute inset-0 flex flex-col overflow-hidden rounded-[18px] shadow-[0_6px_24px_rgb(62_40_27/0.18)] ring-1 ring-line"
+        className={`absolute inset-0 flex flex-col overflow-hidden rounded-[18px] shadow-[0_6px_24px_rgb(62_40_27/0.18)] ${topColor ? "" : "ring-1 ring-line"}`}
         style={{ background: topColor ? `linear-gradient(${topColor} 0 ${headerH}px, var(--paper) ${headerH}px)` : "var(--paper)" }}
       >
         {/* What you're doing (or, scrolling, what the pointer's on), and where you are. */}
@@ -383,7 +394,7 @@ export default function PhoneDayBar({
           {open && p && <div aria-hidden="true" className={`absolute inset-0 ${fade}`} style={{ background: pColor ?? STRIPES }} />}
           {open ? (
             <div className="relative">
-              <div className={showPointed ? "opacity-0" : "opacity-100 transition-opacity duration-500"}>
+              <div className={showPointed ? "opacity-0 transition-opacity duration-150" : "opacity-100 transition-opacity duration-500"}>
                 <Top colored={colored} color={runColor} live={live} running={running ?? null} name={runningJob?.name ?? "Something"} now={now} stayed={stayed} tz={tz} dayKey={dayKey} />
               </div>
               {p && (
@@ -403,7 +414,7 @@ export default function PhoneDayBar({
               <span className="relative grid size-5 place-items-center">
                 {runColor && !showPointed && <span className="absolute inline-flex size-5 animate-ping rounded-full opacity-30" style={{ background: runColor }} />}
                 <span
-                  className={`relative size-3 rounded-full ring-2 ring-paper ${showPointed ? "" : "transition-colors duration-500"}`}
+                  className={`relative size-3 rounded-full ring-2 ring-paper transition-colors ${showPointed ? "duration-150" : "duration-500"}`}
                   style={{ background: showPointed ? (pColor ?? "var(--line)") : (runColor ?? "var(--line)") }}
                 />
               </span>
@@ -416,10 +427,10 @@ export default function PhoneDayBar({
               from the left, evenly spaced. */}
           <div className={`relative mt-2.5 flex items-center gap-1.5 ${open ? "" : "flex-col"}`} onClick={stop} onTouchStart={stop}>
             <div className={`flex rounded-full p-0.5 ${topColor ? "bg-black/15" : "bg-surface"} ${open ? "flex-row" : "flex-col"}`}>
-              <ZoomButton label="Zoom in on now" on={!whole} onClick={zoomIn}>
+              <ZoomButton label="Zoom in on now" on={!whole} dark={!!topColor && !isLight(topColor)} onClick={zoomIn}>
                 {ZOOM_IN}
               </ZoomButton>
-              <ZoomButton label="The whole day" on={whole} onClick={zoomOut}>
+              <ZoomButton label="The whole day" on={whole} dark={!!topColor && !isLight(topColor)} onClick={zoomOut}>
                 {ZOOM_OUT}
               </ZoomButton>
             </div>
@@ -436,6 +447,9 @@ export default function PhoneDayBar({
           </div>
         </div>
 
+        {/* (Top in a job's color: the outline goes round just the paper part, not the colored top,
+            whose color then reaches the very edge.) */}
+        {topColor && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] rounded-b-[18px] border border-t-0 border-line" style={{ top: headerH }} />}
         {/* The day, top to bottom, scrolling under the pointer. Opened: the hours down its left. */}
         <div className={`relative min-h-0 flex-1 ${open ? "px-2.5 pb-2.5 pt-1" : "px-1.5 pb-1.5 pt-1"}`}>
           <div
@@ -467,10 +481,11 @@ export default function PhoneDayBar({
                   return (
                     <div key={x.key} className={`absolute ${sideX} [overflow:clip]`} style={{ top, height: h, background: color, borderRadius: RADIUS }}>
                       {/* Its name, staying at the top while you scroll through it. */}
-                      {open && !x.inner && h >= 24 && (
+                      {/* (Only with as much room under it as over it: 6 px each side.) */}
+                      {open && !x.inner && h >= TITLE_H && (
                         <span className={`pointer-events-none sticky top-0 block truncate px-2.5 pt-1.5 text-[13px] font-semibold leading-tight ${isLight(color) ? "text-ink" : "text-white"}`}>
                           {a?.name ?? "Something"}
-                          {h >= 44 && (
+                          {h >= TITLE_TIME_H && (
                             <span className="block text-[11px] font-normal opacity-85">
                               {clock(new Date(x.start), tz)}–{x.block.ended_at ? clock(new Date(x.end), tz) : "now"}
                             </span>
@@ -480,9 +495,14 @@ export default function PhoneDayBar({
                     </div>
                   );
                 })}
+                {/* Now: a thin line across (today). */}
+                {live && <div aria-hidden="true" className="absolute inset-x-0 z-20 h-px bg-ink/45" style={{ top: EDGE + yOf(now) }} />}
               </div>
             </div>
           </div>
+          {/* More of the bar past the top or bottom edge: a soft shadow there. */}
+          <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 top-1 z-20 h-4 bg-gradient-to-b from-ink/15 to-transparent transition-opacity duration-200 ${more.up ? "opacity-100" : "opacity-0"}`} />
+          <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 h-4 bg-gradient-to-t from-ink/15 to-transparent transition-opacity duration-200 ${more.down ? "opacity-100" : "opacity-0"}`} style={{ bottom: open ? 10 : 6 }} />
           {/* The pointer, in the middle (zoomed in). */}
           {!whole && z > 0 && <div aria-hidden="true" className="pointer-events-none absolute z-30 h-0.5 -translate-y-1/2 bg-ink" style={{ top: 4 + H / 2, ...lineX }} />}
         </div>
@@ -557,7 +577,8 @@ function Top({
   );
 }
 
-function ZoomButton({ label, on, onClick, children }: { label: string; on: boolean; onClick: () => void; children: React.ReactNode }) {
+// (dark: on a dark job's color, the one not picked is white, so it shows.)
+function ZoomButton({ label, on, dark = false, onClick, children }: { label: string; on: boolean; dark?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
       type="button"
@@ -568,7 +589,7 @@ function ZoomButton({ label, on, onClick, children }: { label: string; on: boole
         onClick();
         post("tap");
       }}
-      className={`grid size-8 place-items-center rounded-full transition-colors duration-200 ${on ? "bg-paper text-ink shadow-sm" : "text-ink/60"}`}
+      className={`grid size-8 place-items-center rounded-full transition-colors duration-200 ${on ? "bg-paper text-ink shadow-sm" : dark ? "text-white/85" : "text-ink/60"}`}
     >
       {children}
     </button>
