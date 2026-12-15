@@ -748,8 +748,10 @@ function DayMapAll({
               styles={stylesFor(Math.min(20, zoom + 2), dark, look, paintHere.route)}
               backgroundColor={ground}
               center={peekAt?.at ?? all[0] ?? { lat: 43.0731, lng: -89.4012 }}
-              // (About 2.4× closer than the map: two zoom steps in, then 40% back out.)
-            zoom={Math.min(20, zoom + 2 + Math.log2(0.6))}
+              // (How much closer depends on how close the map already is: zoomed out (a whole
+            // city), up to 3 steps in; zoomed in on a few streets, only half a step, or every
+            // small move of your finger swung the close-up about.)
+            zoom={Math.min(20, zoom + Math.min(3, Math.max(0.5, (18 - zoom) * 0.4)))}
             isFractionalZoomEnabled
               gestureHandling="none"
               disableDefaultUI
