@@ -27,6 +27,12 @@ export default function PhoneMap({ day, today, top, bottom, look = null, route =
   const [refit, setRefit] = useState(0);
   const [pressed, setPressed] = useState(false);
   const [open, setOpen] = useState(false); // (the day bar slid out over the map)
+  // (Another day picked: the bar starts closed, zoomed out to the whole of it.)
+  const [openFor, setOpenFor] = useState(shown.dayKey);
+  if (openFor !== shown.dayKey) {
+    setOpenFor(shown.dayKey);
+    setOpen(false);
+  }
   const isToday = shown.dayKey === today;
   // The day bar's pointer: what you were doing at that moment lights up on the map.
   const [pointAt, setPointAt] = useState<number | null>(null);
