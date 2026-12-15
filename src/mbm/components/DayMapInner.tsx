@@ -98,7 +98,9 @@ function DayMapAll({
   follow = null,
   beside = null,
   busStops = [],
+  peek = null,
 }: {
+  peek?: Peek | null; // (the phone app's map) press and hold to look closer: see PeekHold
   busStops?: BusStop[]; // (103) your bus stops: a wait at one is drawn as a dot on the route
   beside?: React.ReactNode; // (the phone's full-screen map of someone's day: its bar's zoom buttons, next to "Whole day")
   walk?: { start: number; end: number; t: number; color: string } | null; // (Reflect) someone walking the route: where they are at time t
@@ -363,7 +365,11 @@ function DayMapAll({
     );
     return { trip, stops };
   }, [focus, trips, visits]);
-  const lit = pointed ? { trip: new Set(pointed.trips), stops: new Set(pointed.stops) } : barLit;
+  // Pressing and holding (the phone app's map): what's under your finger, lit up and magnified.
+  const [peekAt, setPeekAt] = useState<{ at: Spot; hit: PeekHit | null } | null>(null);
+  const [peekUsed, setPeekUsed] = useState(false); // (its close-up map is made the first time, then kept: each new one is a map load)
+  const peekLit = peekAt?.hit ? (peekAt.hit.kind === "stop" ? { trip: new Set<string>(), stops: new Set(samePlace(visits, peekAt.hit.v).map((x) => x.id)) } : { trip: new Set([peekAt.hit.t.key]), stops: new Set<string>() }) : null;
+  const lit = pointed ? { trip: new Set(pointed.trips), stops: new Set(pointed.stops) } : (peekLit ?? barLit);
 
   // Pointing at something on the map: light it up here, and tell the day bar its times.
   const point = (p: { trips: string[]; stops: string[]; guesses?: string[]; waits?: Span[]; busName?: string | null; x: number; y: number; under?: number; gap?: number } | null) => {
@@ -535,6 +541,23 @@ function DayMapAll({
         {!follow && <FitTo spots={all} top={topCover} bottom={bottomCover} left={leftCover} again={refit + (refitFrom ?? 0)} />}
         {follow && <Follow spots={followSpots(lit, visits, trips, all)} cover={follow} what={lit ? [...lit.trip, ...lit.stops].sort().join("|") : "all"} />}
         {walk && <Walker trips={trips} walk={walk} />}
+        {peek && (
+          <PeekHold
+            box={box}
+            visits={visits}
+            trips={shownTrips}
+            onStart={() => {
+              setPeekUsed(true);
+              peek.onStart?.();
+            }}
+            onMove={setPeekAt}
+            onEnd={(hit) => {
+              setPeekAt(null);
+              peek.onPick?.(hit ? (hit.kind === "stop" ? { start: +new Date(hit.v.arrived_at), end: hit.v.departed_at ? +new Date(hit.v.departed_at) : Date.now(), kind: "still" } : { start: hit.t.start, end: hit.t.end, kind: "moving" }) : null);
+            }}
+            onTap={() => peek.onTap?.()}
+          />
+        )}
         {gestures !== "none" && <PointerTrack trips={shownTrips} onHit={(hit, e, guesses) => point(hit.length ? { trips: hit, stops: [], guesses, ...where(e) } : null)} />}
         {showDots && <Dots points={outdoorDots} tz={tz} />}
         {/* The building you were in, lit up while you hover the stop (here or on the day bar). */}
@@ -698,6 +721,49 @@ function DayMapAll({
           </InfoWindow>
         )}
       </Map>
+      {/* The close-up while you press and hold: the map under your finger, nearer, a crosshair on
+          the spot, and what's there. */}
+      {peek && peekUsed && (
+        <div
+          aria-hidden={!peekAt}
+          className={`pointer-events-none absolute z-40 overflow-hidden rounded-[18px] bg-paper shadow-[0_6px_24px_rgb(62_40_27/0.25)] ring-1 ring-line transition-opacity duration-150 ${peekAt ? "opacity-100" : "opacity-0"}`}
+          style={peek.box}
+        >
+          <Map
+            id="peek"
+            styles={stylesFor(Math.min(20, zoom + 2), dark, look, paintHere.route)}
+            backgroundColor={ground}
+            center={peekAt?.at ?? all[0] ?? { lat: 43.0731, lng: -89.4012 }}
+            zoom={Math.min(20, Math.round(zoom) + 2)}
+            gestureHandling="none"
+            disableDefaultUI
+            keyboardShortcuts={false}
+            clickableIcons={false}
+            className="size-full"
+          >
+            {trips.map((t) => {
+              const on = peekAt?.hit?.kind === "trip" && peekAt.hit.t.key === t.key;
+              return <TripLine key={t.key} pieces={t.pieces} joins={t.joins} lit={on} faded={!!peekAt?.hit && !on} hidden={loadingTrip(t)} />;
+            })}
+            {peekAt?.hit?.kind === "stop" && peekAt.hit.v.outline && <Building outline={peekAt.hit.v.outline} />}
+            {visits.map((v) => (
+              <HtmlMarker key={v.id} position={{ lat: v.lat, lng: v.lng }} zIndex={1} passive>
+                <span className="block size-3 rounded-full border-2 border-[#3e281b] bg-[#faf6f0] shadow" />
+              </HtmlMarker>
+            ))}
+          </Map>
+          {/* The spot under your finger. */}
+          <span aria-hidden="true" className="absolute left-1/2 top-1/2 h-5 w-px -translate-x-1/2 -translate-y-1/2 bg-ink/70" />
+          <span aria-hidden="true" className="absolute left-1/2 top-1/2 h-px w-5 -translate-x-1/2 -translate-y-1/2 bg-ink/70" />
+          {peekAt?.hit && (
+            <p className="absolute inset-x-2 bottom-2 truncate rounded-full bg-paper/95 px-3 py-1 text-[12px] font-semibold text-ink shadow ring-1 ring-line">
+              {peekAt.hit.kind === "stop"
+                ? `${peekAt.hit.v.place ?? peekAt.hit.v.auto_name ?? "A stop"} · ${clock(peekAt.hit.v.arrived_at, tz)}–${peekAt.hit.v.departed_at ? clock(peekAt.hit.v.departed_at, tz) : "now"}`
+                : `On the way · ${clock(new Date(peekAt.hit.t.start), tz)}–${clock(new Date(peekAt.hit.t.end), tz)} · ${span(peekAt.hit.t.end - peekAt.hit.t.start)}`}
+            </p>
+          )}
+        </div>
+      )}
       {/* (Below whatever floats over the top of the map, the day's bar: it used to hide under it.) */}
       {moving && (
         <div
@@ -3018,4 +3084,155 @@ function StopLabel({ name, named, hidden, spot, dot, small }: { name: string; na
       </span>
     </>
   );
+}
+
+// ---- Press and hold (the phone app's map) ----
+export type Peek = {
+  box: { left: number; top: number; right: number; height: number }; // where the close-up goes (px in the map)
+  onStart?: () => void; // the hold began (the app's day bar closes)
+  onPick?: (span: { start: number; end: number; kind: "still" | "moving" } | null) => void; // let go: what was under your finger
+  onTap?: () => void; // a plain tap on the map
+};
+type PeekHit = { kind: "stop"; v: Visit } | { kind: "trip"; t: Trip };
+
+// Hold a finger still on the map for 0.4 s (a bump you feel): from then, sliding moves what's
+// looked at, not the map, and what's under your finger (a stop, or the nearest route) lights up
+// and shows close up. Letting go says what it was. A quick tap is just a tap.
+function PeekHold({
+  box,
+  visits,
+  trips,
+  onStart,
+  onMove,
+  onEnd,
+  onTap,
+}: {
+  box: React.RefObject<HTMLDivElement | null>;
+  visits: Visit[];
+  trips: Trip[];
+  onStart: () => void;
+  onMove: (p: { at: Spot; hit: PeekHit | null } | null) => void;
+  onEnd: (hit: PeekHit | null) => void;
+  onTap: () => void;
+}) {
+  const map = useMap();
+  const latest = useRef({ visits, trips, onStart, onMove, onEnd, onTap });
+  useEffect(() => {
+    latest.current = { visits, trips, onStart, onMove, onEnd, onTap };
+  });
+  useEffect(() => {
+    const el = box.current;
+    if (!map || !el) return;
+    // (A way to turn screen points into places and back.)
+    const overlay = new google.maps.OverlayView();
+    overlay.draw = () => {};
+    overlay.setMap(map);
+    const send = (m: string) => (window as unknown as { webkit?: { messageHandlers?: { mbm?: { postMessage: (m: string) => void } } } }).webkit?.messageHandlers?.mbm?.postMessage(m);
+    let down: { x: number; y: number; t: number } | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let active = false;
+    let hit: PeekHit | null = null;
+    let frame = 0;
+
+    const look = (cx: number, cy: number) => {
+      const proj = overlay.getProjection();
+      if (!proj) return;
+      const r = el.getBoundingClientRect();
+      const x = cx - r.left;
+      const y = cy - r.top;
+      const at = proj.fromContainerPixelToLatLng(new google.maps.Point(x, y));
+      if (!at) return;
+      const px = (s: Spot) => proj.fromLatLngToContainerPixel(new google.maps.LatLng(s.lat, s.lng));
+      // A stop within 26 px, else a route within 22 px: the nearest.
+      let best: { d: number; hit: PeekHit } | null = null;
+      for (const v of latest.current.visits) {
+        const p = px(v);
+        if (!p) continue;
+        const d = Math.hypot(p.x - x, p.y - y);
+        if (d <= 26 && (!best || d < best.d)) best = { d, hit: { kind: "stop", v } };
+      }
+      if (!best)
+        for (const t of latest.current.trips)
+          for (const piece of t.pieces) {
+            let prev: google.maps.Point | null = null;
+            for (const s of piece.path) {
+              const p = px(s);
+              if (p && prev) {
+                const d = pxToSegment(x, y, prev.x, prev.y, p.x, p.y);
+                if (d <= 22 && (!best || d < best.d)) best = { d, hit: { kind: "trip", t } };
+              }
+              prev = p;
+            }
+          }
+      const next = best?.hit ?? null;
+      const key = (h: PeekHit | null) => (h ? (h.kind === "stop" ? `s${h.v.id}` : `t${h.t.key}`) : "");
+      if (key(next) !== key(hit) && next) send("tick");
+      hit = next;
+      latest.current.onMove({ at: { lat: at.lat(), lng: at.lng() }, hit });
+    };
+    const start = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return cancel();
+      const t = e.touches[0];
+      down = { x: t.clientX, y: t.clientY, t: Date.now() };
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!down) return;
+        active = true;
+        send("longpress");
+        latest.current.onStart();
+        look(down.x, down.y);
+      }, 400);
+    };
+    const move = (e: TouchEvent) => {
+      if (!down) return;
+      const t = e.touches[0];
+      if (!active) {
+        if (e.touches.length !== 1 || Math.hypot(t.clientX - down.x, t.clientY - down.y) > 8) cancel();
+        return;
+      }
+      // Holding: the finger moves what's looked at, and the map stays put.
+      e.preventDefault();
+      e.stopPropagation();
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => look(t.clientX, t.clientY));
+    };
+    const end = (e: TouchEvent) => {
+      if (!down) return;
+      const wasTap = !active && Date.now() - down.t < 400;
+      if (active) {
+        e.stopPropagation();
+        latest.current.onEnd(hit);
+      } else if (wasTap) latest.current.onTap();
+      cancel();
+    };
+    const cancel = () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      if (active) latest.current.onMove(null);
+      down = null;
+      active = false;
+      hit = null;
+    };
+    el.addEventListener("touchstart", start, { capture: true, passive: true });
+    el.addEventListener("touchmove", move, { capture: true, passive: false });
+    el.addEventListener("touchend", end, { capture: true });
+    el.addEventListener("touchcancel", cancel, { capture: true });
+    return () => {
+      el.removeEventListener("touchstart", start, { capture: true });
+      el.removeEventListener("touchmove", move, { capture: true });
+      el.removeEventListener("touchend", end, { capture: true });
+      el.removeEventListener("touchcancel", cancel, { capture: true });
+      cancel();
+      overlay.setMap(null);
+    };
+  }, [map, box]);
+  return null;
+}
+
+// How far a point is from a line segment (px).
+function pxToSegment(x: number, y: number, ax: number, ay: number, bx: number, by: number) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const k = dx || dy ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))) : 0;
+  return Math.hypot(x - (ax + k * dx), y - (ay + k * dy));
 }

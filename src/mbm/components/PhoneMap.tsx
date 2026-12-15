@@ -30,7 +30,15 @@ export default function PhoneMap({ day, today, top, bottom, look = null, route =
   const isToday = shown.dayKey === today;
   // The day bar's pointer: what you were doing at that moment lights up on the map.
   const [pointAt, setPointAt] = useState<number | null>(null);
-  const focus = useMemo(() => (pointAt === null ? null : { start: pointAt - 90_000, end: pointAt + 90_000, kind: "any" as const }), [pointAt]);
+  // A stop or route you pressed and held on the map, then let go of: lit up and zoomed to (until
+  // you tap the map), the day bar gone to its time.
+  const [picked, setPicked] = useState<{ start: number; end: number; kind: "still" | "moving" } | null>(null);
+  const [goTo, setGoTo] = useState<{ t: number; n: number } | null>(null);
+  const [topH, setTopH] = useState(120);
+  const focus = useMemo(
+    () => (picked ? { start: picked.start, end: picked.end, kind: picked.kind } : pointAt === null ? null : { start: pointAt - 90_000, end: pointAt + 90_000, kind: "any" as const }),
+    [pointAt, picked],
+  );
   // The whole-day button: shows while you move the map (not when the map moves itself, as it
   // fits the day), and fades out 3 seconds after it stops.
   const [showFit, setShowFit] = useState(false);
@@ -74,12 +82,24 @@ export default function PhoneMap({ day, today, top, bottom, look = null, route =
         topCover={barTop}
         bottomCover={overBar}
         leftCover={12 + BAR_CLOSED}
+        follow={picked ? { top: barTop + 8, bottom: overBar, left: 12 + BAR_CLOSED } : null}
+        peek={{
+          // (Beside the day bar's top card, as tall as it, to the right edge.)
+          box: { left: 12 + BAR_CLOSED + 8, top: barTop, right: 12, height: topH },
+          onStart: () => setOpen(false),
+          onPick: (span) => {
+            setPicked(span);
+            if (span) setGoTo((g) => ({ t: span.start + Math.min(span.end - span.start, 60_000) / 2, n: (g?.n ?? 0) + 1 }));
+          },
+          onTap: () => {
+            if (open) setOpen(false);
+            else setPicked(null);
+          },
+        }}
         onMoving={onMoving}
         refitFrom={refit}
         still
       />
-      {/* Open: tapping the map closes the bar again (the map stays where it is). */}
-      {open && <div className="absolute inset-0 z-30" onClick={() => setOpen(false)} aria-hidden="true" />}
       <PhoneDayBar
         blocks={shown.blocks}
         activities={shown.activities}
@@ -92,6 +112,8 @@ export default function PhoneMap({ day, today, top, bottom, look = null, route =
         open={open}
         onOpen={setOpen}
         onPoint={setPointAt}
+        onTopHeight={setTopH}
+        goTo={goTo}
         // (Down past the folded tab bar, which sits over its bottom: just clear of the home bar.)
         style={{ top: barTop, bottom: bottom + 8 }}
       />

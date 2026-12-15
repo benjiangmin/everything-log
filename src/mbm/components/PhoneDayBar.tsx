@@ -97,6 +97,8 @@ export default function PhoneDayBar({
   open,
   onOpen,
   onPoint,
+  onTopHeight,
+  goTo = null,
   style,
 }: {
   blocks: Block[];
@@ -110,6 +112,8 @@ export default function PhoneDayBar({
   open: boolean;
   onOpen: (open: boolean) => void;
   onPoint?: (at: number | null) => void; // the pointer's moment, to light up on the map (null: nothing)
+  onTopHeight?: (px: number) => void; // how tall its top card is (the map's close-up matches it)
+  goTo?: { t: number; n: number } | null; // scroll to this moment (n: bumped each time)
   style?: React.CSSProperties; // (where it sits: clear of the clock, and above the app's tab bar)
 }) {
   const router = useRouter();
@@ -295,6 +299,12 @@ export default function PhoneDayBar({
     anim.current = requestAnimationFrame(step);
   };
   useEffect(() => () => cancelAnimationFrame(anim.current), []);
+  // Asked to go to a moment (a stop or route held on the map): glide there.
+  useEffect(() => {
+    if (!goTo) return;
+    glideTo(zRef.current > fitZ * 1.002 ? zRef.current : Math.min(MAX_ZOOM, H / 3), goTo.t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only for a new request
+  }, [goTo?.n]);
   const zoomIn = () => glideTo(Math.min(MAX_ZOOM, H / 3), live ? now : whole ? dayEnd - 2 * HOUR : readU());
   // (To the middle of the day: that's exactly where the whole day sits, so the glide ends there with
   // no snap. To now, it zoomed out around now, then jumped.)
@@ -374,6 +384,20 @@ export default function PhoneDayBar({
 
   const colored = open && !!runColor;
   const topColor = open ? (showPointed ? pColor : runColor) : null;
+  // (How tall the top card is, for the map's close-up beside it.)
+  const topCard = useRef<HTMLDivElement>(null);
+  const tellTop = useRef(onTopHeight);
+  useEffect(() => {
+    tellTop.current = onTopHeight;
+  });
+  useEffect(() => {
+    const el = topCard.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => tellTop.current?.(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   // ---- Hours down the side (opened) ----
   const every = Z >= 40 ? 1 : Z >= 20 ? 3 : 6;
   const hours: { t: number; label: string }[] = [];
@@ -469,6 +493,7 @@ export default function PhoneDayBar({
       >
         {/* What you're doing (or, scrolling, what the pointer's on), and where you are. */}
         <div
+          ref={topCard}
           className={`relative shrink-0 overflow-hidden rounded-[18px] bg-paper shadow-[0_6px_24px_rgb(62_40_27/0.18)] ${topColor ? "" : "ring-1 ring-line"} ${open ? "px-3.5 pb-3 pt-3" : "px-1.5 pb-2 pt-2.5"}`}
           style={colored ? { background: runColor! } : undefined}
         >
