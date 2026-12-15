@@ -748,7 +748,9 @@ function DayMapAll({
               styles={stylesFor(Math.min(20, zoom + 2), dark, look, paintHere.route)}
               backgroundColor={ground}
               center={peekAt?.at ?? all[0] ?? { lat: 43.0731, lng: -89.4012 }}
-              zoom={Math.min(20, Math.round(zoom) + 2)}
+              // (About 2.4× closer than the map: two zoom steps in, then 40% back out.)
+            zoom={Math.min(20, zoom + 2 + Math.log2(0.6))}
+            isFractionalZoomEnabled
               gestureHandling="none"
               disableDefaultUI
               keyboardShortcuts={false}
@@ -766,10 +768,7 @@ function DayMapAll({
                 </HtmlMarker>
               ))}
             </Map>
-            {/* The spot under your finger. */}
-            <span aria-hidden="true" className="absolute left-1/2 top-1/2 h-5 w-px -translate-x-1/2 -translate-y-1/2 bg-ink/70" />
-            <span aria-hidden="true" className="absolute left-1/2 top-1/2 h-px w-5 -translate-x-1/2 -translate-y-1/2 bg-ink/70" />
-          </div>
+            </div>
         )}
         {/* Under the close-up: what's under your finger, its times, and how long (in bold). */}
         {peek && peekAt?.hit && (
