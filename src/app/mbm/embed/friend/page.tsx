@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import AskAppToSignIn from "@/mbm/components/AskAppToSignIn";
 import { connection } from "next/server";
 import { mbm, mbmReady, mbmUser } from "@/mbm/supabase";
 import { mbmTz } from "@/mbm/data";
@@ -26,7 +27,8 @@ async function Inner({ searchParams }: { searchParams: PageProps<"/mbm/embed/fri
   await connection();
   const sp = await searchParams;
   const user = await mbmUser();
-  if (!mbmReady() || !user) return <p className="grid size-full place-items-center text-sm text-muted">Sign in on the phone first.</p>;
+  // (Signed out: the phone's hour-long sign-in ran out. The app signs this page in again.)
+  if (!mbmReady() || !user) return <AskAppToSignIn />;
   const id = typeof sp.user === "string" && /^[0-9a-f-]{36}$/i.test(sp.user) ? sp.user : null;
   const day = typeof sp.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.day) ? sp.day : null;
   if (!id) return <p className="grid size-full place-items-center text-sm text-muted">Nobody to show.</p>;
