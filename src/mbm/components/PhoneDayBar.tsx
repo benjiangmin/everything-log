@@ -153,9 +153,13 @@ export default function PhoneDayBar({
   // The zoom (px an hour). The pointer's moment comes from how far it's scrolled.
   const [z, setZState] = useState(0);
   const zRef = useRef(0);
+  // (The whole day is kept as 0, "fit it, whatever the height", not as a number of px an hour: the
+  // bar's height can change after it's set (another day's top card is a different height), and a
+  // past day that should have opened whole opened a little zoomed in, at noon.)
   const setZ = (v: number) => {
-    zRef.current = v;
-    setZState(v);
+    const w = v <= fitZ * 1.002 ? 0 : v;
+    zRef.current = w;
+    setZState(w);
   };
   const whole = z <= fitZ * 1.002;
   const Z = Math.max(z, fitZ);
