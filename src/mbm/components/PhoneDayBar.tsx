@@ -52,6 +52,24 @@ const CALENDAR = (
     <path d="M3.5 10h17M8 3v4M16 3v4" />
   </svg>
 );
+// The lines past the ends: across the bar (% of its width), and how far out (of the most).
+const RAYS = [
+  { x: 12, len: 0.5 },
+  { x: 31, len: 0.78 },
+  { x: 50, len: 1 },
+  { x: 69, len: 0.64 },
+  { x: 88, len: 0.4 },
+];
+const CLOUD = (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
+    <path d="M7 18h10a4 4 0 0 0 .4-8A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z" />
+  </svg>
+);
+const STAR = (
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M12 2.5l2.6 6.2 6.7.6-5.1 4.4 1.6 6.6L12 16.8l-5.8 3.5 1.6-6.6-5.1-4.4 6.7-.6z" />
+  </svg>
+);
 const ZOOM_IN = (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
     <circle cx="11" cy="11" r="7" />
@@ -390,7 +408,7 @@ export default function PhoneDayBar({
     startLoading(() => router.push(`?${q}`));
   };
   const barLen = yOf(dayEnd) + 2 * EDGE; // (midnight to midnight: today's rest is plain)
-  const lineX = open ? { left: 42, right: 10 } : { left: 6, right: 6 }; // (the pointer: across the bar)
+  const lineX = open ? { left: 42 } : { left: 6 }; // (the pointer starts at the bar's left edge)
 
   return (
     <div
@@ -506,20 +524,31 @@ export default function PhoneDayBar({
               )}
               {/* The bar itself: its outline from midnight to midnight (today: to now). */}
               <div className="relative min-w-0 flex-1 self-start bg-paper ring-1 ring-line" style={{ height: barLen, borderRadius: RADIUS + EDGE }}>
-                {/* Past the ends: a line out to the sun (before the day starts) and the moon (after), each
-                    reaching right to the edge of the space past the end (16 px short of it). */}
-                {!whole && pad > 70 && (
-                  <>
-                    <span aria-hidden="true" className="pointer-events-none absolute bottom-full left-1/2 flex -translate-x-1/2 flex-col items-center pb-2.5 text-muted" style={{ height: pad - 16 }}>
-                      {SUN}
-                      <span className="mt-2 w-px flex-1 bg-line" />
+                {/* Past the ends: lines out into the space past the day, the middle one longest, to
+                    the sun (before the day starts) and the moon (after), reaching 16 px short of
+                    the edge. Opened: four more either side of it, evenly across the bar and
+                    shorter, to clouds up top and stars below. */}
+                {!whole && pad > 70 &&
+                  (open ? RAYS : RAYS.slice(2, 3)).map((r) => (
+                    <span key={r.x} className="contents">
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute bottom-full flex -translate-x-1/2 flex-col items-center pb-2.5 text-muted"
+                        style={{ left: open ? `${r.x}%` : "50%", height: (pad - 16) * r.len }}
+                      >
+                        {r.len === 1 ? SUN : CLOUD}
+                        <span className="mt-2 w-px flex-1 bg-line" />
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-full flex -translate-x-1/2 flex-col items-center pt-2.5 text-muted"
+                        style={{ left: open ? `${r.x}%` : "50%", height: (pad - 16) * r.len }}
+                      >
+                        <span className="mb-2 w-px flex-1 bg-line" />
+                        {r.len === 1 ? MOON : STAR}
+                      </span>
                     </span>
-                    <span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-full flex -translate-x-1/2 flex-col items-center pt-2.5 text-muted" style={{ height: pad - 16 }}>
-                      <span className="mb-2 w-px flex-1 bg-line" />
-                      {MOON}
-                    </span>
-                  </>
-                )}
+                  ))}
                 {items.map((x) => {
                   const a = x.block?.activity_id ? byId.get(x.block.activity_id) : undefined;
                   const h = yOf(x.b) - yOf(x.a) - GAP;
@@ -549,17 +578,18 @@ export default function PhoneDayBar({
             </div>
           </div>
           {/* More of the bar past the top or bottom edge: a soft shadow there. */}
-          <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 top-0 z-20 h-4 bg-gradient-to-b from-ink/15 to-transparent transition-opacity duration-200 ${more.up ? "opacity-100" : "opacity-0"}`} />
-          <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 h-4 bg-gradient-to-t from-ink/15 to-transparent transition-opacity duration-200 ${more.down ? "opacity-100" : "opacity-0"}`} />
-          {/* The pointer, in the middle (zoomed in). */}
-          {!whole && z > 0 && <div aria-hidden="true" className="pointer-events-none absolute z-30 h-0.5 -translate-y-1/2 bg-ink" style={{ top: H / 2, ...lineX }} />}
+          <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 top-0 z-20 h-7 bg-gradient-to-b from-ink/25 to-transparent transition-opacity duration-200 ${more.up ? "opacity-100" : "opacity-0"}`} />
+          <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 h-7 bg-gradient-to-t from-ink/25 to-transparent transition-opacity duration-200 ${more.down ? "opacity-100" : "opacity-0"}`} />
         </div>
       </div>
+      {/* The pointer: one line from the bar's left edge, across it and out to its time. */}
+      {!whole && z > 0 && (
+        <span aria-hidden="true" className="pointer-events-none absolute z-50 h-0.5 -translate-y-1/2 bg-ink" style={{ top: boxTop + H / 2, left: lineX.left, right: -6 }} />
+      )}
       {/* The pointer's time, just right of the bar, over the map: hour over minutes, stacked, on a
           small paper card (not a pill like the map's stop names). */}
       {!whole && z > 0 && (
         <span aria-hidden="true" className="pointer-events-none absolute left-full z-50 ml-1.5 flex -translate-y-1/2 items-center" style={{ top: boxTop + H / 2 }}>
-          <span className="h-0.5 w-1.5 bg-ink" />
           <span className="num flex w-9 flex-col items-center rounded-[10px] bg-paper py-1 leading-none text-ink shadow-md ring-1 ring-ink/15">
             <span className="text-[14px] font-semibold">{stack(u, tz).h}</span>
             <span className="mt-0.5 text-[14px] font-semibold">{stack(u, tz).m}</span>
