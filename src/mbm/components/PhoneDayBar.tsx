@@ -578,8 +578,8 @@ export default function PhoneDayBar({
             </div>
           </div>
           {/* More of the bar past the top or bottom edge: a soft shadow there. */}
-          <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 top-0 z-20 h-7 bg-gradient-to-b from-ink/25 to-transparent transition-opacity duration-200 ${more.up ? "opacity-100" : "opacity-0"}`} />
-          <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 h-7 bg-gradient-to-t from-ink/25 to-transparent transition-opacity duration-200 ${more.down ? "opacity-100" : "opacity-0"}`} />
+          <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 top-0 z-20 h-4 bg-gradient-to-b from-ink/25 to-transparent transition-opacity duration-200 ${more.up ? "opacity-100" : "opacity-0"}`} />
+          <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 h-4 bg-gradient-to-t from-ink/25 to-transparent transition-opacity duration-200 ${more.down ? "opacity-100" : "opacity-0"}`} />
         </div>
       </div>
       {/* The pointer: one line from the bar's left edge, across it and out to its time. */}
