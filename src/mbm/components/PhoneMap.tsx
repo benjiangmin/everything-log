@@ -82,6 +82,7 @@ export default function PhoneMap({ day, today, top, bottom, look = null, route =
       <PhoneDayBar
         blocks={shown.blocks}
         activities={shown.activities}
+        visits={shown.visits}
         dayKey={shown.dayKey}
         today={today}
         tz={shown.tz}

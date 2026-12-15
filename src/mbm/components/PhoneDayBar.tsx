@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { Activity, Block } from "@/mbm/data";
+import type { Activity, Block, Visit } from "@/mbm/data";
 import { clock, dayRange, span } from "@/mbm/time";
 import { layOut } from "./segments";
 import { DatePicker } from "./DateTime";
@@ -11,19 +11,25 @@ import { DatePicker } from "./DateTime";
 // turned on its side (morning at the top). Closed, a slim strip of the day's colors; tapped, it
 // slides out over the map with the names and times, and tapped again (or the map) it slides back.
 //
-// Zoomed in, it scrolls under a pointer that stays in the middle (drag it, and it coasts; pinch to
-// zoom). The pointer's time shows beside the bar, and what you were doing then lights up on the
-// map. Past either end of the day there's just empty space, so the pointer can reach midnight.
-// Zoomed out to the whole day, the day fits the bar exactly: nothing to scroll, no pointer.
+// Zoomed in, it scrolls (the phone's own scrolling: smooth, and it coasts) under a pointer that
+// stays in the middle; pinch it to zoom. The pointer's time shows beside it, what you were doing
+// then lights up on the map, and while you scroll the top shows what the pointer's on (closed: the
+// dot takes its color, with its name on a string beside it), going back to what's running 3
+// seconds after you stop. A tick you can feel each time it moves onto something else. The bar
+// ends at midnight (today: at now), with empty space past its ends so the pointer can reach them.
+// Zoomed out to the whole day, the day fits exactly: nothing to scroll, no pointer.
 //
-// At its top: what's running and where you are (opened: in the job's color), the two zoom buttons
-// (the last couple of hours around now, or the whole day), and, opened, a calendar for other days.
+// Something too short to look like a block at this zoom isn't drawn: the ones either side of it
+// share its time between them (closer to the truth as you zoom in).
 
 export const BAR_CLOSED = 56; // px wide, closed (the map fits the day to the right of it)
 const RADIUS = 6; // an entry's corners
+const EDGE = 3; // the entries sit this far in from the bar's outline
 const GAP = 3; // between entries (and untracked stretches)
 const HOUR = 3_600_000;
 const MAX_ZOOM = 480; // px an hour, zoomed all the way in (as the Day tab)
+const REST = 3000; // after you stop scrolling, back to what's running
+const STRIPES = "repeating-linear-gradient(135deg, var(--line) 0 6px, var(--paper) 6px 12px)";
 
 const ZOOM_IN = (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
@@ -38,9 +44,14 @@ const ZOOM_OUT = (
   </svg>
 );
 
+// One thing drawn on the bar. a–b: where it's drawn (its time, give or take what it took over
+// from things too short to show); start–end: its real time.
+type Item = { key: string; block: Block | null; start: number; end: number; a: number; b: number; inner: boolean };
+
 export default function PhoneDayBar({
   blocks,
   activities,
+  visits,
   dayKey,
   today,
   tz,
@@ -53,6 +64,7 @@ export default function PhoneDayBar({
 }: {
   blocks: Block[];
   activities: Activity[];
+  visits: Visit[];
   dayKey: string;
   today: string;
   tz: string;
@@ -68,185 +80,225 @@ export default function PhoneDayBar({
   const dayStart = start.getTime();
   const dayEnd = end.getTime();
   const live = dayKey === today && now >= dayStart && now < dayEnd;
-  const lastMoment = live ? now : dayEnd;
+  const barEnd = live ? now : dayEnd; // (today's bar ends at now)
+  const mid = dayStart + (dayEnd - dayStart) / 2;
   const dayHours = (dayEnd - dayStart) / HOUR;
+  const byId = useMemo(() => new Map(activities.map((a) => [a.id, a])), [activities]);
 
-  // How tall the day is on screen (px), and where it starts within the bar (for the pointer's time).
-  const frame = useRef<HTMLDivElement>(null);
+  // How tall the visible part is (px), and where it sits in the bar (for the pointer's time).
+  const box = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const [H, setH] = useState(0);
-  const [frameTop, setFrameTop] = useState(0);
+  const [boxTop, setBoxTop] = useState(0);
   useEffect(() => {
-    const el = frame.current;
+    const el = box.current;
     if (!el) return;
     const measure = () => {
       setH(el.clientHeight);
-      if (root.current) setFrameTop(el.getBoundingClientRect().top - root.current.getBoundingClientRect().top);
+      if (root.current) setBoxTop(el.getBoundingClientRect().top - root.current.getBoundingClientRect().top);
     };
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     measure();
     return () => ro.disconnect();
   }, []);
-  const fitZ = H > 0 ? H / dayHours : 1; // px an hour for the whole day
-  const mid = dayStart + (dayEnd - dayStart) / 2;
+  const fitZ = Math.max(1, H - 2 * EDGE) / dayHours; // px an hour for the whole day
 
-  // The view: z, px an hour; u, the moment under the pointer (the bar's middle). Kept in a ref too,
-  // for the animations and gestures, which run between renders.
-  const [view, setViewState] = useState<{ z: number; u: number } | null>(null);
-  const viewRef = useRef(view);
-  const setView = (v: { z: number; u: number }) => {
-    viewRef.current = v;
-    setViewState(v);
+  // The zoom (px an hour). The pointer's moment comes from how far it's scrolled.
+  const [z, setZState] = useState(0);
+  const zRef = useRef(0);
+  const setZ = (v: number) => {
+    zRef.current = v;
+    setZState(v);
   };
-  const clampU = (u: number) => Math.min(lastMoment, Math.max(dayStart, u));
-  const zoomedIn = () => ({ z: Math.min(MAX_ZOOM, H / 3), u: live ? now : clampU(viewRef.current && viewRef.current.z > fitZ * 1.002 ? viewRef.current.u : dayEnd) });
-  const wholeDay = () => ({ z: fitZ, u: mid });
+  const whole = z <= fitZ * 1.002;
+  const Z = Math.max(z, fitZ);
+  const yOf = (t: number) => ((t - dayStart) / HOUR) * Z; // px from the day's start
+  const pad = whole ? 0 : H / 2; // (empty space past each end, so the pointer reaches them)
+
+  // Where to scroll to once the next render's in place: the moment to put under the pointer.
+  // (The pointer's in the middle: scrolled s px, it's on the bar's s − EDGE px.)
+  const want = useRef<number | null>(null);
+  const programmatic = useRef(false);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    if (whole) {
+      if (el.scrollTop !== 0) el.scrollTop = 0;
+      want.current = null;
+      return;
+    }
+    if (want.current === null) return;
+    programmatic.current = true;
+    setTimeout(() => (programmatic.current = false), 60);
+    el.scrollTop = yOf(want.current) + EDGE;
+    want.current = null;
+  });
 
   // Opens on now, zoomed in (today), or on the whole day (another day). Again for each new day.
   const placedFor = useRef<string | null>(null);
   useEffect(() => {
     if (H <= 0 || placedFor.current === dayKey) return;
     placedFor.current = dayKey;
-    const first = live ? { z: Math.min(MAX_ZOOM, H / 3), u: now } : { z: H / dayHours, u: dayStart + (dayEnd - dayStart) / 2 };
-    viewRef.current = first;
-    setViewState(first);
-  }, [H, dayKey, live, now, dayHours, dayStart, dayEnd]);
+    want.current = live ? now : null;
+    setZ(live ? Math.min(MAX_ZOOM, H / 3) : Math.max(1, H - 2 * EDGE) / dayHours);
+  }, [H, dayKey, live, now, dayHours]);
 
-  const v = view ?? { z: fitZ, u: mid };
-  const whole = v.z <= fitZ * 1.002;
-  const z = Math.max(v.z, fitZ);
-  const u = whole ? mid : v.u;
-  const y = (t: number) => H / 2 + ((t - u) / HOUR) * z;
+  // ---- The pointer: its moment, and whether you're scrolling it ----
+  const [u, setU] = useState(live ? now : mid);
+  const uRef = useRef(u);
+  const readU = () => {
+    const el = box.current;
+    if (!el || zRef.current <= fitZ * 1.002) return live ? now : mid;
+    return Math.min(barEnd, Math.max(dayStart, dayStart + ((el.scrollTop - EDGE) / zRef.current) * HOUR));
+  };
+  const [active, setActive] = useState(false); // (scrolling it, or did in the last 3 s)
+  const rest = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const wake = () => {
+    clearTimeout(rest.current);
+    setActive(true);
+    rest.current = setTimeout(() => setActive(false), REST);
+  };
+  useEffect(() => () => clearTimeout(rest.current), []);
+
+  // ---- What's drawn ----
+  const items = useMemo(() => {
+    if (Z <= 0) return [] as Item[];
+    const { placed, gaps } = layOut(blocks, dayStart, dayEnd, barEnd);
+    const tall = (a: number, b: number) => ((b - a) / HOUR) * Z - GAP >= 2 * RADIUS;
+    // The main row: entries and untracked stretches in order. Ones too short to look like a block
+    // aren't drawn; the ones either side share their time (each up to the middle of it).
+    const row: Item[] = [
+      ...placed.filter((p) => p.lane === 0).map((p) => ({ key: p.block.id, block: p.block, start: p.start, end: p.end, a: p.start, b: p.end, inner: false })),
+      ...gaps.map((g) => ({ key: `gap${g.start}`, block: null, start: g.start, end: g.end, a: g.start, b: g.end, inner: false })),
+    ]
+      .filter((x) => x.end > x.start)
+      .sort((x, y) => x.start - y.start);
+    const shown = row.filter((x) => tall(x.start, x.end));
+    if (shown.length) {
+      shown[0].a = row[0].start;
+      shown[shown.length - 1].b = row[row.length - 1].end;
+      for (let i = 0; i + 1 < shown.length; i++) {
+        const left = shown[i];
+        const right = shown[i + 1];
+        if (right.start > left.end) {
+          const half = (left.end + right.start) / 2;
+          left.b = half;
+          right.a = half;
+        }
+      }
+    }
+    // Something inside something else (a second row): on its right side, on top, if tall enough.
+    const inside = placed
+      .filter((p) => p.lane > 0 && tall(p.start, p.end))
+      .map((p) => ({ key: p.block.id, block: p.block, start: p.start, end: p.end, a: p.start, b: p.end, inner: true }));
+    return [...shown, ...inside];
+  }, [blocks, dayStart, dayEnd, barEnd, Z]);
+
+  // What the pointer's on: something inside something first (it's on top), else the main row.
+  const under = (t: number) => items.find((x) => x.inner && x.a <= t && t < x.b) ?? items.find((x) => !x.inner && x.a <= t && t < x.b) ?? null;
+  const pointedItem = !whole && z > 0 ? under(u) : null;
+
+  // ---- Scrolling: the pointer's moment, ticks you feel ----
+  const lastKey = useRef<string | null>(null);
+  const atEnd = useRef(false);
+  const onScroll = () => {
+    const mine = !programmatic.current; // (you, not a glide)
+    if (mine && !whole) wake();
+    const t = readU();
+    uRef.current = t;
+    const key = under(t)?.key ?? null;
+    // (Drawn again only as the minute changes, or it moves onto something else.)
+    if (Math.floor(t / 60_000) !== Math.floor(u / 60_000) || key !== lastKey.current) setU(t);
+    if (key !== lastKey.current) {
+      if (mine && lastKey.current !== null) post("tick");
+      lastKey.current = key;
+    }
+    const el = box.current;
+    const ended = !!el && !whole && (el.scrollTop <= 0.5 || el.scrollTop >= el.scrollHeight - el.clientHeight - 0.5);
+    if (ended && !atEnd.current && mine) post("bump");
+    atEnd.current = ended;
+  };
 
   // ---- Gliding (the zoom buttons, opening it): eased, like the Day tab's ----
   const anim = useRef(0);
-  const coast = useRef<{ vel: number; t: number } | null>(null); // vel: ms of the day per ms
-  const glideTo = (to: { z: number; u: number }) => {
+  const glideTo = (toZ: number, toU: number) => {
     cancelAnimationFrame(anim.current);
-    coast.current = null;
-    const from = viewRef.current ?? to;
-    // (From the whole day, glide from its real middle, so it doesn't jump first.)
-    const fromU = from.z <= fitZ * 1.002 ? mid : from.u;
+    const fromZ = Math.max(zRef.current, fitZ);
+    const fromU = readU();
     const t0 = performance.now();
     const step = (t: number) => {
       const k = Math.min(1, (t - t0) / 380);
       const e = 1 - (1 - k) ** 3;
-      // (Zoom in proportion, so it feels even all the way.)
-      setView({ z: from.z * (to.z / from.z) ** e, u: fromU + (to.u - fromU) * e });
+      const nu = fromU + (toU - fromU) * e;
+      want.current = nu;
+      uRef.current = nu;
+      setU(nu);
+      setZ(fromZ * (toZ / fromZ) ** e); // (zoomed in proportion, so it feels even all the way)
       if (k < 1) anim.current = requestAnimationFrame(step);
     };
     anim.current = requestAnimationFrame(step);
   };
   useEffect(() => () => cancelAnimationFrame(anim.current), []);
+  const zoomIn = () => glideTo(Math.min(MAX_ZOOM, H / 3), live ? now : whole ? dayEnd - 2 * HOUR : readU());
+  const zoomOut = () => glideTo(fitZ, live ? now : mid);
 
-  // Opened: the pointer goes to now (today, zoomed in), where the day ends so far.
+  // Opened: the pointer goes to now (today, zoomed in), where the bar ends.
   const wasOpen = useRef(open);
   useEffect(() => {
-    if (open && !wasOpen.current && live && viewRef.current && viewRef.current.z > fitZ * 1.002) glideTo({ z: viewRef.current.z, u: now });
+    if (open && !wasOpen.current && live && zRef.current > fitZ * 1.002) glideTo(zRef.current, now);
     wasOpen.current = open;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when it opens
   }, [open]);
 
-  // ---- Dragging (it coasts), pinching, tapping ----
-  const touches = useRef(new Map<number, number>()); // finger → its y
-  const drag = useRef<{ y: number; u: number; moved: boolean; lastY: number; lastT: number; vel: number } | null>(null);
-  const pinch = useRef<{ dist: number; z: number } | null>(null);
-  const [active, setActive] = useState(false); // (touching it, or coasting: the map lights up)
-  const quiet = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const wake = () => {
-    clearTimeout(quiet.current);
-    setActive(true);
-  };
-  const sleep = () => {
-    clearTimeout(quiet.current);
-    quiet.current = setTimeout(() => setActive(false), 2500);
-  };
-  const pinchDist = () => {
-    const ys = [...touches.current.values()];
-    return Math.max(1, Math.abs(ys[0] - ys[1]));
-  };
+  // ---- Pinching (two fingers anywhere on it): the moment under the pointer stays under it ----
+  const latest = useRef({ fitZ, readU, wake });
+  useEffect(() => {
+    latest.current = { fitZ, readU, wake };
+  });
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    let from: { dist: number; z: number; u: number } | null = null;
+    let frame = 0;
+    const dist = (e: TouchEvent) => Math.max(1, Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY));
+    const startPinch = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return;
+      cancelAnimationFrame(anim.current);
+      const { fitZ: f, readU: r } = latest.current;
+      from = { dist: dist(e), z: Math.max(zRef.current, f), u: r() };
+    };
+    const movePinch = (e: TouchEvent) => {
+      if (!from || e.touches.length !== 2) return;
+      e.preventDefault(); // (not scrolling, nor the page zooming, while you pinch)
+      const { fitZ: f, wake: w } = latest.current;
+      const nz = Math.min(MAX_ZOOM, Math.max(f, (from.z * dist(e)) / from.dist));
+      const nu = from.u;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        want.current = nu;
+        setZ(nz);
+        w();
+      });
+    };
+    const endPinch = (e: TouchEvent) => {
+      if (e.touches.length < 2) from = null;
+    };
+    el.addEventListener("touchstart", startPinch, { passive: true });
+    el.addEventListener("touchmove", movePinch, { passive: false });
+    el.addEventListener("touchend", endPinch, { passive: true });
+    el.addEventListener("touchcancel", endPinch, { passive: true });
+    return () => {
+      el.removeEventListener("touchstart", startPinch);
+      el.removeEventListener("touchmove", movePinch);
+      el.removeEventListener("touchend", endPinch);
+      el.removeEventListener("touchcancel", endPinch);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
 
-  const onPointerDown = (e: React.PointerEvent) => {
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    touches.current.set(e.pointerId, e.clientY);
-    cancelAnimationFrame(anim.current);
-    coast.current = null;
-    wake();
-    if (touches.current.size === 2) {
-      pinch.current = { dist: pinchDist(), z: viewRef.current?.z ?? fitZ };
-      if (drag.current) drag.current.moved = true; // (not a tap)
-    } else if (touches.current.size === 1) {
-      drag.current = { y: e.clientY, u: viewRef.current?.u ?? mid, moved: false, lastY: e.clientY, lastT: performance.now(), vel: 0 };
-    }
-  };
-  const onPointerMove = (e: React.PointerEvent) => {
-    if (!touches.current.has(e.pointerId)) return;
-    touches.current.set(e.pointerId, e.clientY);
-    const cur = viewRef.current;
-    if (!cur) return;
-    if (pinch.current && touches.current.size >= 2) {
-      // Pinch: the moment under the pointer stays under it.
-      const nz = Math.min(MAX_ZOOM, Math.max(fitZ, (pinch.current.z * pinchDist()) / pinch.current.dist));
-      setView({ z: nz, u: cur.z <= fitZ * 1.002 ? mid : cur.u });
-      return;
-    }
-    const d = drag.current;
-    if (!d) return;
-    const dy = e.clientY - d.y;
-    if (!d.moved && Math.abs(dy) < 6) return;
-    d.moved = true;
-    if (cur.z <= fitZ * 1.002) return; // (the whole day: nothing to scroll)
-    const t = performance.now();
-    // (How fast, for the coast: ms of the day per ms, smoothed.)
-    if (t > d.lastT) d.vel = 0.7 * d.vel + (0.3 * ((-(e.clientY - d.lastY) / cur.z) * HOUR)) / (t - d.lastT);
-    d.lastY = e.clientY;
-    d.lastT = t;
-    setView({ z: cur.z, u: clampU(d.u - (dy / cur.z) * HOUR) });
-  };
-  const onPointerUp = (e: React.PointerEvent) => {
-    touches.current.delete(e.pointerId);
-    if (touches.current.size >= 1) return; // (still a finger down)
-    const d = drag.current;
-    const pinched = !!pinch.current;
-    drag.current = null;
-    pinch.current = null;
-    if (d && !d.moved && !pinched) {
-      // A tap: open or close.
-      onOpen(!open);
-      tap();
-      sleep();
-      return;
-    }
-    // Let go while moving: it coasts, slowing down (like any list).
-    const cur = viewRef.current;
-    if (d && !pinched && cur && Math.abs(d.vel) * 16 > 0.5 * (HOUR / cur.z) && performance.now() - d.lastT < 80) {
-      coast.current = { vel: d.vel, t: performance.now() };
-      const step = (t: number) => {
-        const c = coast.current;
-        const now = viewRef.current;
-        if (!c || !now) return;
-        const dt = Math.min(40, t - c.t);
-        c.t = t;
-        const nu = clampU(now.u + c.vel * dt);
-        setView({ z: now.z, u: nu });
-        c.vel *= 0.14 ** (dt / 1000);
-        // (Stopped: slower than a pixel a frame, or at an end.)
-        if (Math.abs(c.vel * 16) * (now.z / HOUR) < 1 || nu === dayStart || nu === lastMoment) {
-          coast.current = null;
-          sleep();
-          return;
-        }
-        anim.current = requestAnimationFrame(step);
-      };
-      anim.current = requestAnimationFrame(step);
-      return;
-    }
-    sleep();
-  };
-
-  // The pointer's moment, to the map: while opened, or while you're scrolling it (and a moment after).
-  const pointing = !whole && view !== null && (open || active) ? u : null;
+  // The pointer's moment, to the map: while opened, or while you're scrolling it.
+  const pointing = !whole && z > 0 && (open || active) ? u : null;
   const pointed = pointing === null ? null : Math.round(pointing / 30_000) * 30_000; // (every 30 s: not every frame)
   const tell = useRef(onPoint);
   useEffect(() => {
@@ -256,32 +308,51 @@ export default function PhoneDayBar({
     tell.current?.(pointed);
   }, [pointed]);
 
-  // ---- What's drawn ----
-  const { placed, gaps } = layOut(blocks, dayStart, dayEnd, now);
-  const byId = new Map(activities.map((a) => [a.id, a]));
-  const inView = (a: number, b: number) => y(b) > -20 && y(a) < H + 20;
-  // (Too short to look like a block at this zoom: left out until you zoom in.)
-  const tallEnough = (a: number, b: number) => y(b) - y(a) - GAP >= 2 * RADIUS;
+  // ---- The top: what's running, or (while you scroll, and 3 s after) what the pointer's on ----
   const running = [...blocks].reverse().find((b) => !b.ended_at);
   const runningJob = running?.activity_id ? byId.get(running.activity_id) : undefined;
   const runColor = live && running ? (runningJob?.color ?? "#7f5539") : null;
-  const lightTop = !!runColor && isLight(runColor);
-  const every = z >= 40 ? 1 : z >= 20 ? 3 : 6; // (hour labels: fewer zoomed out)
+  const showPointed = active && !!pointedItem;
+  // (What it's showing, kept while it fades back to what's running.)
+  const [p, setP] = useState<Item | null>(null);
+  if (showPointed && pointedItem !== p) setP(pointedItem);
+  const pJob = p?.block?.activity_id ? byId.get(p.block.activity_id) : undefined;
+  const pColor = p?.block ? (pJob?.color ?? "#a98467") : null;
+  const pName = p ? (p.block ? (pJob?.name ?? "Something") : "Untracked") : "";
+  const pWhere = p ? whereAt(visits, u, live ? now : dayEnd) : null;
+  const fade = showPointed ? "opacity-100" : "pointer-events-none opacity-0 transition-opacity duration-500";
+
+  const colored = open && !!runColor;
+  // (The top's color reaches right to the bar's rounded edges: no rim of paper.)
+  const topColor = open ? (showPointed ? pColor : runColor) : null;
+  const headerRef = useRef<HTMLDivElement>(null);
+  const [headerH, setHeaderH] = useState(0);
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setHeaderH(el.offsetHeight));
+    ro.observe(el);
+    setHeaderH(el.offsetHeight);
+    return () => ro.disconnect();
+  }, []);
+
+  // ---- Hours down the side (opened) ----
+  const every = Z >= 40 ? 1 : Z >= 20 ? 3 : 6;
   const hours: { t: number; label: string }[] = [];
   for (let t = dayStart; t <= dayEnd + 1; t += HOUR) {
     const hour = Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: tz }).format(t));
-    if (hour % every !== 0 || !inView(t, t)) continue;
-    hours.push({ t, label: `${hour % 12 || 12}${hour < 12 ? "a" : "p"}` });
+    if (hour % every === 0 && t <= barEnd + HOUR / 2) hours.push({ t, label: `${hour % 12 || 12}${hour < 12 ? "a" : "p"}` });
   }
 
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
-  const colored = open && !!runColor;
   const go = (d: string | null) => {
     const q = new URLSearchParams(window.location.search);
     if (!d || d === today) q.delete("day");
     else q.set("day", d);
     router.push(`?${q}`);
   };
+  const barLen = yOf(barEnd) + 2 * EDGE;
+  const lineX = open ? { left: 42, right: 10 } : { left: 6, right: 6 }; // (the pointer: across the bar)
 
   return (
     <div
@@ -290,59 +361,65 @@ export default function PhoneDayBar({
       tabIndex={0}
       aria-expanded={open}
       aria-label={open ? "Close the day" : "Open the day"}
+      onClick={() => {
+        onOpen(!open);
+        post("tap");
+      }}
       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && onOpen(!open)}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
-      className="absolute left-3 z-40 touch-none select-none"
+      // (Fingers on it: the app's tabs hold still, so a pinch or a scroll doesn't swipe to Home.)
+      onTouchStart={() => post("hold")}
+      onTouchEnd={(e) => e.touches.length === 0 && post("release")}
+      onTouchCancel={(e) => e.touches.length === 0 && post("release")}
+      className="absolute left-3 z-40 select-none"
       style={{ ...style, width: open ? "min(65vw, 22rem)" : BAR_CLOSED, transition: "width 320ms cubic-bezier(0.22,1,0.36,1)" }}
     >
-      <div className="absolute inset-0 flex flex-col overflow-hidden rounded-[18px] bg-paper/95 shadow-[0_6px_24px_rgb(62_40_27/0.18)] ring-1 ring-line backdrop-blur">
-        {/* What you're doing, and where you are. Opened: in the job's color. */}
-        <div
-          className={`shrink-0 transition-colors duration-300 ${open ? "px-2.5 pb-2.5 pt-3" : "px-1.5 pb-1.5 pt-2.5"}`}
-          style={colored ? { background: runColor! } : undefined}
-        >
+      <div
+        className="absolute inset-0 flex flex-col overflow-hidden rounded-[18px] shadow-[0_6px_24px_rgb(62_40_27/0.18)] ring-1 ring-line"
+        style={{ background: topColor ? `linear-gradient(${topColor} 0 ${headerH}px, var(--paper) ${headerH}px)` : "var(--paper)" }}
+      >
+        {/* What you're doing (or, scrolling, what the pointer's on), and where you are. */}
+        <div ref={headerRef} className={`relative shrink-0 ${open ? "px-3.5 pb-3 pt-3" : "px-1.5 pb-1.5 pt-2.5"}`} style={colored ? { background: runColor! } : undefined}>
+          {/* Scrolling, opened: the top in the pointed-at thing's color (straight in; fading out). */}
+          {open && p && <div aria-hidden="true" className={`absolute inset-0 ${fade}`} style={{ background: pColor ?? STRIPES }} />}
           {open ? (
-            <div className={`min-w-0 px-1 ${colored ? (lightTop ? "text-ink" : "text-white") : "text-ink"}`}>
-              <p className={`text-[11px] ${colored ? "opacity-80" : "text-muted"}`}>{live ? (running ? "Doing now" : "Nothing running") : longDay(dayKey)}</p>
-              {live && running && (
-                <p className="flex items-baseline gap-2">
-                  <span className="min-w-0 flex-1 truncate text-[15px] font-semibold leading-tight">{runningJob?.name ?? "Something"}</span>
-                  <span className="num shrink-0 text-[13px] font-semibold">{span(now - +new Date(running.started_at))}</span>
-                </p>
-              )}
-              {live && stayed && (
-                <p className={`mt-0.5 truncate text-[12px] ${colored ? "opacity-85" : "text-muted"}`}>
-                  {stayed.at ? (
-                    <>
-                      At <span className="font-semibold">{stayed.at}</span> since {clock(stayed.since, tz)}
-                    </>
-                  ) : (
-                    <>On the way since {clock(stayed.since, tz)}</>
-                  )}
-                </p>
+            <div className="relative">
+              <div className={showPointed ? "opacity-0" : "opacity-100 transition-opacity duration-500"}>
+                <Top colored={colored} color={runColor} live={live} running={running ?? null} name={runningJob?.name ?? "Something"} now={now} stayed={stayed} tz={tz} dayKey={dayKey} />
+              </div>
+              {p && (
+                <div aria-hidden={!showPointed} className={`absolute inset-0 ${fade} ${pColor && !isLight(pColor) ? "text-white" : "text-ink"}`}>
+                  <p className="num text-[11px] opacity-85">
+                    {clock(new Date(p.start), tz)}–{p.block && !p.block.ended_at ? "now" : clock(new Date(p.end), tz)} · {span(p.end - p.start)}
+                  </p>
+                  <p className="truncate text-[15px] font-semibold leading-tight">{pName}</p>
+                  {pWhere && <p className="mt-0.5 truncate text-[12px] opacity-85">{pWhere}</p>}
+                </div>
               )}
             </div>
           ) : (
-            // Closed: just the color of what's running, pulsing, and how long.
+            // Closed: the color of what's running, pulsing, and how long (scrolling: what the
+            // pointer's on, its name on a string beside it).
             <div className="flex flex-col items-center gap-1">
               <span className="relative grid size-5 place-items-center">
-                {runColor && <span className="absolute inline-flex size-5 animate-ping rounded-full opacity-30" style={{ background: runColor }} />}
-                <span className="relative size-3 rounded-full ring-2 ring-paper" style={{ background: runColor ?? "var(--line)" }} />
+                {runColor && !showPointed && <span className="absolute inline-flex size-5 animate-ping rounded-full opacity-30" style={{ background: runColor }} />}
+                <span
+                  className={`relative size-3 rounded-full ring-2 ring-paper ${showPointed ? "" : "transition-colors duration-500"}`}
+                  style={{ background: showPointed ? (pColor ?? "var(--line)") : (runColor ?? "var(--line)") }}
+                />
               </span>
-              <span className="num text-[10px] font-semibold leading-none text-ink">{live && running ? span(now - +new Date(running.started_at)) : "–"}</span>
+              <span className="num text-[10px] font-semibold leading-none text-ink">
+                {showPointed && p ? span(p.end - p.start) : live && running ? span(now - +new Date(running.started_at)) : "–"}
+              </span>
             </div>
           )}
-          {/* The two views (as the website's two zoom icons), and opened, other days. Opened, they
-              line up with the bar's edge below (past the hour labels). */}
-          <div className={`mt-2 flex items-center gap-1.5 ${open ? "pl-8" : "justify-center"}`} onPointerDown={stop} onPointerUp={stop}>
-            <div className={`flex rounded-full p-0.5 ${colored ? "bg-black/15" : "bg-surface"} ${open ? "flex-row" : "flex-col"}`}>
-              <ZoomButton label="Zoom in on now" on={!whole} onClick={() => glideTo(zoomedIn())}>
+          {/* The two views (as the website's two zoom icons) and, opened, other days: all in a row
+              from the left, evenly spaced. */}
+          <div className={`relative mt-2.5 flex items-center gap-1.5 ${open ? "" : "flex-col"}`} onClick={stop} onTouchStart={stop}>
+            <div className={`flex rounded-full p-0.5 ${topColor ? "bg-black/15" : "bg-surface"} ${open ? "flex-row" : "flex-col"}`}>
+              <ZoomButton label="Zoom in on now" on={!whole} onClick={zoomIn}>
                 {ZOOM_IN}
               </ZoomButton>
-              <ZoomButton label="The whole day" on={whole} onClick={() => glideTo(wholeDay())}>
+              <ZoomButton label="The whole day" on={whole} onClick={zoomOut}>
                 {ZOOM_OUT}
               </ZoomButton>
             </div>
@@ -352,59 +429,50 @@ export default function PhoneDayBar({
               </span>
             )}
             {open && !live && (
-              <button type="button" onClick={() => go(null)} className="ml-auto rounded-full bg-surface px-3 py-1.5 text-[12px] font-semibold text-ink">
+              <button type="button" onClick={() => go(null)} className="h-9 rounded-full bg-paper px-3.5 text-[12px] font-semibold text-ink shadow-sm">
                 Today
               </button>
             )}
           </div>
         </div>
 
-        {/* The day, top to bottom. Opened: the hours down its left side. */}
-        <div className={`flex min-h-0 flex-1 ${open ? "px-2.5 pb-2.5 pt-2" : "px-1.5 pb-1.5 pt-1.5"}`}>
-          {open && (
-            <div className="relative w-8 shrink-0 overflow-hidden">
-              {hours.map((m) => (
-                <span key={m.t} className="num absolute right-1.5 -translate-y-1/2 text-[10px] leading-none text-muted" style={{ top: Math.min(H + 1, Math.max(8, y(m.t) + 3)) }}>
-                  {m.label}
-                </span>
-              ))}
-            </div>
-          )}
-          {/* (Its corners follow the entries': their 6 px, plus the 3 px they sit in from its edge.) */}
-          <div className="relative min-w-0 flex-1 overflow-hidden bg-paper ring-1 ring-line" style={{ borderRadius: RADIUS + 3 }}>
-            {/* (Everything 3 px in from the edges, as on the website; y is from this box's top.) */}
-            <div ref={frame} className="absolute inset-[3px]">
-              {gaps
-                .filter((g) => inView(g.start, g.end) && tallEnough(g.start, g.end))
-                .map((g) => (
-                  <div
-                    key={g.start}
-                    aria-hidden="true"
-                    className="absolute inset-x-0 bg-[repeating-linear-gradient(135deg,var(--line)_0_6px,transparent_6px_12px)]"
-                    style={{ top: y(g.start) + GAP / 2, height: y(g.end) - y(g.start) - GAP, borderRadius: RADIUS }}
-                  />
-                ))}
-              {placed
-                .filter((p) => inView(p.start, p.end) && tallEnough(p.start, p.end))
-                .map((p) => {
-                  const a = p.block.activity_id ? byId.get(p.block.activity_id) : undefined;
-                  const h = y(p.end) - y(p.start) - GAP;
-                  const inner = p.lane > 0; // (inside something else: narrower, on its right side, on top)
+        {/* The day, top to bottom, scrolling under the pointer. Opened: the hours down its left. */}
+        <div className={`relative min-h-0 flex-1 ${open ? "px-2.5 pb-2.5 pt-1" : "px-1.5 pb-1.5 pt-1"}`}>
+          <div
+            ref={box}
+            onScroll={onScroll}
+            className={`relative size-full overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${whole ? "overflow-hidden" : "overflow-y-auto"}`}
+            style={{ touchAction: "pan-y" }}
+          >
+            <div className="relative flex" style={{ paddingTop: pad, paddingBottom: pad, height: whole ? H || undefined : barLen + 2 * pad }}>
+              {open && (
+                <div className="relative w-8 shrink-0">
+                  {hours.map((m) => (
+                    <span key={m.t} className="num absolute right-1.5 -translate-y-1/2 text-[10px] leading-none text-muted" style={{ top: Math.max(6, EDGE + yOf(m.t)) }}>
+                      {m.label}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {/* The bar itself: its outline from midnight to midnight (today: to now). */}
+              <div className="relative min-w-0 flex-1 self-start bg-paper ring-1 ring-line" style={{ height: barLen, borderRadius: RADIUS + EDGE }}>
+                {items.map((x) => {
+                  const a = x.block?.activity_id ? byId.get(x.block.activity_id) : undefined;
+                  const h = yOf(x.b) - yOf(x.a) - GAP;
                   const color = a?.color ?? "#a98467";
+                  const top = EDGE + yOf(x.a) + GAP / 2;
+                  const sideX = x.inner ? "left-[45%] right-[3px] z-10 ring-2 ring-paper" : "inset-x-[3px]";
+                  if (!x.block)
+                    return <div key={x.key} aria-hidden="true" className={`absolute ${sideX}`} style={{ top, height: h, borderRadius: RADIUS, background: STRIPES }} />;
                   return (
-                    <div
-                      key={p.block.id}
-                      className={`absolute overflow-hidden ${inner ? "left-[45%] right-0 z-10 ring-2 ring-paper" : "inset-x-0"}`}
-                      style={{ top: y(p.start) + GAP / 2, height: h, background: color, borderRadius: RADIUS }}
-                    >
-                      {open && !inner && h >= 18 && (
-                        <span
-                          className={`pointer-events-none block truncate px-2 text-[11px] font-semibold leading-tight ${h >= 34 ? "pt-1" : "pt-[3px]"} ${isLight(color) ? "text-ink" : "text-white"}`}
-                        >
+                    <div key={x.key} className={`absolute ${sideX} [overflow:clip]`} style={{ top, height: h, background: color, borderRadius: RADIUS }}>
+                      {/* Its name, staying at the top while you scroll through it. */}
+                      {open && !x.inner && h >= 24 && (
+                        <span className={`pointer-events-none sticky top-0 block truncate px-2.5 pt-1.5 text-[13px] font-semibold leading-tight ${isLight(color) ? "text-ink" : "text-white"}`}>
                           {a?.name ?? "Something"}
-                          {h >= 34 && (
-                            <span className="block text-[10px] font-normal opacity-85">
-                              {clock(new Date(p.start), tz)}–{p.block.ended_at ? clock(new Date(p.end), tz) : "now"}
+                          {h >= 44 && (
+                            <span className="block text-[11px] font-normal opacity-85">
+                              {clock(new Date(x.start), tz)}–{x.block.ended_at ? clock(new Date(x.end), tz) : "now"}
                             </span>
                           )}
                         </span>
@@ -412,22 +480,78 @@ export default function PhoneDayBar({
                     </div>
                   );
                 })}
-              {/* Now: a thin line across. */}
-              {live && inView(now, now) && <div aria-hidden="true" className="absolute inset-x-[-3px] z-20 h-px bg-ink/50" style={{ top: y(now) }} />}
-              {/* The pointer, in the middle (zoomed in). */}
-              {!whole && view && <div aria-hidden="true" className="absolute inset-x-[-3px] z-30 h-0.5 -translate-y-1/2 bg-ink" style={{ top: H / 2 }} />}
+              </div>
             </div>
           </div>
+          {/* The pointer, in the middle (zoomed in). */}
+          {!whole && z > 0 && <div aria-hidden="true" className="pointer-events-none absolute z-30 h-0.5 -translate-y-1/2 bg-ink" style={{ top: 4 + H / 2, ...lineX }} />}
         </div>
       </div>
       {/* The pointer's time, just right of the bar, over the map. */}
-      {!whole && view && (
-        <span aria-hidden="true" className="pointer-events-none absolute left-full z-50 ml-1 flex -translate-y-1/2 items-center gap-1" style={{ top: frameTop + H / 2 }}>
+      {!whole && z > 0 && (
+        <span aria-hidden="true" className="pointer-events-none absolute left-full z-50 ml-1 flex -translate-y-1/2 items-center gap-1" style={{ top: boxTop + H / 2 }}>
           <svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true">
             <path d="M0 5L8 0v10z" fill="var(--ink)" />
           </svg>
           <span className="num whitespace-nowrap rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-ink shadow">{clock(new Date(u), tz)}</span>
         </span>
+      )}
+      {/* Closed, scrolling: what the pointer's on, on a string from the top dot (fading away after). */}
+      {!open && p && (
+        <span aria-hidden="true" className={`pointer-events-none absolute left-[calc(50%+6px)] top-[20px] z-50 flex -translate-y-1/2 items-center ${fade}`}>
+          <span className="h-px w-9 bg-ink/60" />
+          <span className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-paper px-2.5 py-1 text-[12px] font-semibold text-ink shadow-md ring-1 ring-line">
+            <span className="size-2.5 rounded-full" style={{ background: pColor ?? STRIPES }} />
+            {pName}
+          </span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+// The top, opened: what's running and where you are (or, another day, which day).
+function Top({
+  colored,
+  color,
+  live,
+  running,
+  name,
+  now,
+  stayed,
+  tz,
+  dayKey,
+}: {
+  colored: boolean;
+  color: string | null;
+  live: boolean;
+  running: Block | null;
+  name: string;
+  now: number;
+  stayed: { at: string | null; since: string } | null;
+  tz: string;
+  dayKey: string;
+}) {
+  const ink = colored && color ? (isLight(color) ? "text-ink" : "text-white") : "text-ink";
+  return (
+    <div className={`min-w-0 ${ink}`}>
+      <p className={`text-[11px] ${colored ? "opacity-80" : "text-muted"}`}>{live ? (running ? "Doing now" : "Nothing running") : longDay(dayKey)}</p>
+      {live && running && (
+        <p className="flex items-baseline gap-2">
+          <span className="min-w-0 flex-1 truncate text-[15px] font-semibold leading-tight">{name}</span>
+          <span className="num shrink-0 text-[13px] font-semibold">{span(now - +new Date(running.started_at))}</span>
+        </p>
+      )}
+      {live && stayed && (
+        <p className={`mt-0.5 truncate text-[12px] ${colored ? "opacity-85" : "text-muted"}`}>
+          {stayed.at ? (
+            <>
+              At <span className="font-semibold">{stayed.at}</span> since {clock(stayed.since, tz)}
+            </>
+          ) : (
+            <>On the way since {clock(stayed.since, tz)}</>
+          )}
+        </p>
       )}
     </div>
   );
@@ -442,7 +566,7 @@ function ZoomButton({ label, on, onClick, children }: { label: string; on: boole
       onClick={(e) => {
         e.stopPropagation();
         onClick();
-        tap();
+        post("tap");
       }}
       className={`grid size-8 place-items-center rounded-full transition-colors duration-200 ${on ? "bg-paper text-ink shadow-sm" : "text-ink/60"}`}
     >
@@ -451,9 +575,17 @@ function ZoomButton({ label, on, onClick, children }: { label: string; on: boole
   );
 }
 
-// A tap you can feel: the app turns this into a haptic (MapCard.swift).
-function tap() {
-  (window as unknown as { webkit?: { messageHandlers?: { mbm?: { postMessage: (m: string) => void } } } }).webkit?.messageHandlers?.mbm?.postMessage("tap");
+// Where you were at a moment: the stop you were at, or on the way.
+function whereAt(visits: Visit[], t: number, end: number) {
+  const v = visits.find((x) => +new Date(x.arrived_at) <= t && t < (x.departed_at ? +new Date(x.departed_at) : end));
+  if (v) return `At ${v.place ?? v.auto_name ?? "a stop"}`;
+  return visits.length ? "On the way" : null;
+}
+
+// To the app (MapCard.swift): "tap" and "tick" (haptics: a tap, moving onto something else),
+// "bump" (reaching an end), "hold"/"release" (its tabs hold still while you touch the bar).
+function post(m: string) {
+  (window as unknown as { webkit?: { messageHandlers?: { mbm?: { postMessage: (m: string) => void } } } }).webkit?.messageHandlers?.mbm?.postMessage(m);
 }
 
 // (Light enough that ink reads better on it than white.)
