@@ -99,6 +99,8 @@ export default function PhoneDayBar({
   onPoint,
   onTopHeight,
   goTo = null,
+  peeking = false,
+  marks = null,
   style,
 }: {
   blocks: Block[];
@@ -114,6 +116,8 @@ export default function PhoneDayBar({
   onPoint?: (at: number | null) => void; // the pointer's moment, to light up on the map (null: nothing)
   onTopHeight?: (px: number) => void; // how tall its top card is (the map's close-up matches it)
   goTo?: { t: number; n: number } | null; // scroll to this moment (n: bumped each time)
+  peeking?: boolean; // a press-and-hold on the map: the top card and the pointer step aside for its close-up
+  marks?: { start: number; end: number }[] | null; // …and what's under the finger: lit, the rest dulled, the bar fitted to it
   style?: React.CSSProperties; // (where it sits: clear of the clock, and above the app's tab bar)
 }) {
   const router = useRouter();
@@ -299,6 +303,27 @@ export default function PhoneDayBar({
     anim.current = requestAnimationFrame(step);
   };
   useEffect(() => () => cancelAnimationFrame(anim.current), []);
+  // Something held on the map: the bar glides to fit all of its times (with a little room), and
+  // back to where it was once you let go.
+  const before = useRef<{ z: number; u: number } | null>(null);
+  const marksKey = marks?.map((m) => `${m.start}-${m.end}`).join(",") ?? "";
+  useEffect(() => {
+    if (H <= 0) return;
+    if (marks?.length) {
+      before.current ??= { z: zRef.current, u: readU() };
+      const a = Math.max(dayStart, Math.min(...marks.map((m) => m.start)));
+      const b = Math.min(dayEnd, Math.max(...marks.map((m) => m.end)));
+      const room = Math.max(b - a, 20 * 60_000) * 1.3; // (30% more, and never under ~25 minutes)
+      glideTo(Math.min(MAX_ZOOM, Math.max(fitZ, (H / room) * HOUR)), (a + b) / 2);
+    } else if (before.current) {
+      const back = before.current;
+      before.current = null;
+      glideTo(Math.max(back.z, fitZ), back.u);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when what's held changes
+  }, [marksKey, H]);
+  const marked = (x: { a: number; b: number }) => !marks?.length || marks.some((m) => m.start < x.b && m.end > x.a);
+
   // Asked to go to a moment (a stop or route held on the map): glide there.
   useEffect(() => {
     if (!goTo) return;
@@ -494,7 +519,7 @@ export default function PhoneDayBar({
         {/* What you're doing (or, scrolling, what the pointer's on), and where you are. */}
         <div
           ref={topCard}
-          className={`relative shrink-0 overflow-hidden rounded-[18px] bg-paper shadow-[0_6px_24px_rgb(62_40_27/0.18)] ${topColor ? "" : "ring-1 ring-line"} ${open ? "px-3.5 pb-3 pt-3" : "px-1.5 pb-2 pt-2.5"}`}
+          className={`relative shrink-0 overflow-hidden rounded-[18px] bg-paper transition-opacity duration-200 ${peeking ? "pointer-events-none opacity-0" : ""} shadow-[0_6px_24px_rgb(62_40_27/0.18)] ${topColor ? "" : "ring-1 ring-line"} ${open ? "px-3.5 pb-3 pt-3" : "px-1.5 pb-2 pt-2.5"}`}
           style={colored ? { background: runColor! } : undefined}
         >
           {/* Scrolling, opened: the top in the pointed-at thing's color (straight in; fading out). */}
@@ -591,19 +616,8 @@ export default function PhoneDayBar({
                 </div>
               )}
               {/* The bar itself: its outline from midnight to midnight (today: to now). */}
-              <div className="relative min-w-0 flex-1 self-start bg-paper" style={{ height: barLen, borderRadius: RADIUS + EDGE }}>
-                {/* Its outline only at the ends: across the top and bottom, its rounded corners
-                    fading away as they turn down the sides (no lines down the sides). */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 top-0 h-5 border-x border-t border-line [mask-image:linear-gradient(to_bottom,black,transparent)]"
-                  style={{ borderTopLeftRadius: RADIUS + EDGE, borderTopRightRadius: RADIUS + EDGE }}
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-5 border-x border-b border-line [mask-image:linear-gradient(to_top,black,transparent)]"
-                  style={{ borderBottomLeftRadius: RADIUS + EDGE, borderBottomRightRadius: RADIUS + EDGE }}
-                />
+              {/* (Its outline drawn inside its edge, so the right side isn't cut off by the scrolling box.) */}
+              <div className="relative min-w-0 flex-1 self-start bg-paper shadow-[inset_0_0_0_1px_var(--line)]" style={{ height: barLen, borderRadius: RADIUS + EDGE }}>
                 {/* Past the ends: lines out into the space past the day, the middle one longest, to
                     the sun (before the day starts) and the moon (after), reaching 16 px short of
                     the edge. Opened: one more either side of it, shorter, to a cloud up top
@@ -636,9 +650,15 @@ export default function PhoneDayBar({
                   const top = EDGE + yOf(x.a) + GAP / 2;
                   const sideX = x.inner ? "left-[45%] right-[3px] z-10 ring-2 ring-paper" : "inset-x-[3px]";
                   if (!x.block)
-                    return <div key={x.key} {...pressProps(x)} className={`absolute ${sideX}`} style={{ top, height: h, borderRadius: RADIUS, background: STRIPES, ...swell(x) }} />;
+                    return <div key={x.key} {...pressProps(x)} className={`absolute ${sideX} transition-[opacity,filter] duration-300 ${marked(x) ? "" : "opacity-30"}`} style={{ top, height: h, borderRadius: RADIUS, background: STRIPES, ...swell(x) }} />;
                   return (
-                    <div key={x.key} {...pressProps(x)} className={`absolute ${sideX} [overflow:clip]`} style={{ top, height: h, background: color, borderRadius: RADIUS, ...swell(x) }}>
+                    <div
+                      key={x.key}
+                      {...pressProps(x)}
+                      // (Something held on the map: the rest dulled.)
+                      className={`absolute ${sideX} [overflow:clip] transition-[opacity,filter] duration-300 ${marked(x) ? "" : "opacity-35 saturate-[0.3]"}`}
+                      style={{ top, height: h, background: color, borderRadius: RADIUS, ...swell(x) }}
+                    >
                       {/* Its name, staying at the top while you scroll through it. */}
                       {/* (Only with as much room under it as over it: 6 px each side.) */}
                       {open && !x.inner && h >= TITLE_H && (
@@ -664,12 +684,12 @@ export default function PhoneDayBar({
       </div>
       {/* The pointer: one line from the bar's left edge, across it and out to its time. */}
       {!whole && z > 0 && (
-        <span aria-hidden="true" className="pointer-events-none absolute z-50 h-0.5 -translate-y-1/2 bg-ink" style={{ top: boxTop + H / 2, left: lineX.left, right: -6 }} />
+        <span aria-hidden="true" className={`pointer-events-none absolute z-50 h-0.5 -translate-y-1/2 bg-ink transition-opacity duration-200 ${peeking ? "opacity-0" : ""}`} style={{ top: boxTop + H / 2, left: lineX.left, right: -6 }} />
       )}
       {/* The pointer's time, just right of the bar, over the map: hour over minutes, stacked, on a
           small paper card (not a pill like the map's stop names). */}
       {!whole && z > 0 && (
-        <span aria-hidden="true" className="pointer-events-none absolute left-full z-50 ml-1.5 flex -translate-y-1/2 items-center" style={{ top: boxTop + H / 2 }}>
+        <span aria-hidden="true" className={`pointer-events-none absolute left-full z-50 ml-1.5 flex -translate-y-1/2 items-center transition-opacity duration-200 ${peeking ? "opacity-0" : ""}`} style={{ top: boxTop + H / 2 }}>
           <span className="num flex w-9 flex-col items-center rounded-[10px] bg-paper py-1 leading-none text-ink shadow-md ring-1 ring-ink/15">
             <span className="text-[14px] font-semibold">{stack(u, tz).h}</span>
             <span className="mt-0.5 text-[14px] font-semibold">{stack(u, tz).m}</span>

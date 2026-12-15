@@ -370,6 +370,8 @@ function DayMapAll({
   const [peekUsed, setPeekUsed] = useState(false); // (its close-up map is made the first time, then kept: each new one is a map load)
   const peekLit = peekAt?.hit ? (peekAt.hit.kind === "stop" ? { trip: new Set<string>(), stops: new Set(samePlace(visits, peekAt.hit.v).map((x) => x.id)) } : { trip: new Set([peekAt.hit.t.key]), stops: new Set<string>() }) : null;
   const lit = pointed ? { trip: new Set(pointed.trips), stops: new Set(pointed.stops) } : (peekLit ?? barLit);
+  // (What the camera follows: not what a press-and-hold lights up, or the map moved under your finger.)
+  const litToFollow = pointed ? lit : barLit;
 
   // Pointing at something on the map: light it up here, and tell the day bar its times.
   const point = (p: { trips: string[]; stops: string[]; guesses?: string[]; waits?: Span[]; busName?: string | null; x: number; y: number; under?: number; gap?: number } | null) => {
@@ -539,7 +541,7 @@ function DayMapAll({
         className="size-full"
       >
         {!follow && <FitTo spots={all} top={topCover} bottom={bottomCover} left={leftCover} again={refit + (refitFrom ?? 0)} />}
-        {follow && <Follow spots={followSpots(lit, visits, trips, all)} cover={follow} what={lit ? [...lit.trip, ...lit.stops].sort().join("|") : "all"} />}
+        {follow && <Follow spots={followSpots(litToFollow, visits, trips, all)} cover={follow} what={litToFollow ? [...litToFollow.trip, ...litToFollow.stops].sort().join("|") : "all"} />}
         {walk && <Walker trips={trips} walk={walk} />}
         {peek && (
           <PeekHold
@@ -550,7 +552,14 @@ function DayMapAll({
               setPeekUsed(true);
               peek.onStart?.();
             }}
-            onMove={setPeekAt}
+            onMove={(p) => {
+              setPeekAt(p);
+              if (!p) peek.onStop?.(); // (the hold's over, however it ended)
+              const h = p?.hit ?? null;
+              peek.onHover?.(
+                h ? (h.kind === "stop" ? samePlace(visits, h.v).map((x) => ({ start: +new Date(x.arrived_at), end: x.departed_at ? +new Date(x.departed_at) : Date.now() })) : [{ start: h.t.start, end: h.t.end }]) : null,
+              );
+            }}
             onEnd={(hit) => {
               setPeekAt(null);
               peek.onPick?.(hit ? (hit.kind === "stop" ? { start: +new Date(hit.v.arrived_at), end: hit.v.departed_at ? +new Date(hit.v.departed_at) : Date.now(), kind: "still" } : { start: hit.t.start, end: hit.t.end, kind: "moving" }) : null);
@@ -755,14 +764,31 @@ function DayMapAll({
           {/* The spot under your finger. */}
           <span aria-hidden="true" className="absolute left-1/2 top-1/2 h-5 w-px -translate-x-1/2 -translate-y-1/2 bg-ink/70" />
           <span aria-hidden="true" className="absolute left-1/2 top-1/2 h-px w-5 -translate-x-1/2 -translate-y-1/2 bg-ink/70" />
-          {peekAt?.hit && (
-            <p className="absolute inset-x-2 bottom-2 truncate rounded-full bg-paper/95 px-3 py-1 text-[12px] font-semibold text-ink shadow ring-1 ring-line">
-              {peekAt.hit.kind === "stop"
-                ? `${peekAt.hit.v.place ?? peekAt.hit.v.auto_name ?? "A stop"} · ${clock(peekAt.hit.v.arrived_at, tz)}–${peekAt.hit.v.departed_at ? clock(peekAt.hit.v.departed_at, tz) : "now"}`
-                : `On the way · ${clock(new Date(peekAt.hit.t.start), tz)}–${clock(new Date(peekAt.hit.t.end), tz)} · ${span(peekAt.hit.t.end - peekAt.hit.t.start)}`}
-            </p>
-          )}
         </div>
+      )}
+      {/* Under the close-up: what's under your finger, its times, and how long (in bold). */}
+      {peek && peekAt?.hit && (
+        <p
+          className="pointer-events-none absolute z-40 flex items-center gap-2 overflow-hidden whitespace-nowrap rounded-full bg-paper px-3.5 py-1.5 text-[13px] text-ink shadow-[0_4px_14px_rgb(62_40_27/0.2)] ring-1 ring-line"
+          style={{ left: peek.box.left, maxWidth: `calc(100% - ${peek.box.left + peek.box.right}px)`, top: peek.box.top + peek.box.height + 8 }}
+        >
+          {(() => {
+            const h = peekAt.hit;
+            const [name, a, b, until] =
+              h.kind === "stop"
+                ? [h.v.place ?? h.v.auto_name ?? "A stop", +new Date(h.v.arrived_at), h.v.departed_at ? +new Date(h.v.departed_at) : null, points.length ? +new Date(points[points.length - 1].at) : +new Date(h.v.arrived_at)]
+                : ["On the way", h.t.start, h.t.end, h.t.end];
+            return (
+              <>
+                <span className="min-w-0 truncate font-semibold">{name}</span>
+                <span className="num shrink-0 text-muted">
+                  {clock(new Date(a), tz)}–{b ? clock(new Date(b), tz) : "now"}
+                </span>
+                <span className="num shrink-0 rounded-full bg-surface px-2 py-px text-[12px] font-bold">{span((b ?? until) - a)}</span>
+              </>
+            );
+          })()}
+        </p>
       )}
       {/* (Below whatever floats over the top of the map, the day's bar: it used to hide under it.) */}
       {moving && (
@@ -3092,6 +3118,8 @@ export type Peek = {
   onStart?: () => void; // the hold began (the app's day bar closes)
   onPick?: (span: { start: number; end: number; kind: "still" | "moving" } | null) => void; // let go: what was under your finger
   onTap?: () => void; // a plain tap on the map
+  onHover?: (spans: { start: number; end: number }[] | null) => void; // while holding: the times of what's under your finger
+  onStop?: () => void; // the hold's over (let go, or a second finger)
 };
 type PeekHit = { kind: "stop"; v: Visit } | { kind: "trip"; t: Trip };
 
@@ -3178,6 +3206,7 @@ function PeekHold({
       timer = setTimeout(() => {
         if (!down) return;
         active = true;
+        map.setOptions({ gestureHandling: "none", draggable: false });
         send("longpress");
         latest.current.onStart();
         look(down.x, down.y);
@@ -3208,16 +3237,27 @@ function PeekHold({
     const cancel = () => {
       clearTimeout(timer);
       cancelAnimationFrame(frame);
-      if (active) latest.current.onMove(null);
+      if (active) {
+        latest.current.onMove(null);
+        map.setOptions({ gestureHandling: "greedy", draggable: true });
+      }
       down = null;
       active = false;
       hit = null;
     };
+    // (Holding: the map's own pointer handling gets nothing either.)
+    const still = (e: PointerEvent) => {
+      if (!active) return;
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    el.addEventListener("pointermove", still, { capture: true });
     el.addEventListener("touchstart", start, { capture: true, passive: true });
     el.addEventListener("touchmove", move, { capture: true, passive: false });
     el.addEventListener("touchend", end, { capture: true });
     el.addEventListener("touchcancel", cancel, { capture: true });
     return () => {
+      el.removeEventListener("pointermove", still, { capture: true });
       el.removeEventListener("touchstart", start, { capture: true });
       el.removeEventListener("touchmove", move, { capture: true });
       el.removeEventListener("touchend", end, { capture: true });

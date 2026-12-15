@@ -33,8 +33,10 @@ export default function PhoneMap({ day, today, top, bottom, look = null, route =
   // A stop or route you pressed and held on the map, then let go of: lit up and zoomed to (until
   // you tap the map), the day bar gone to its time.
   const [picked, setPicked] = useState<{ start: number; end: number; kind: "still" | "moving" } | null>(null);
-  const [goTo, setGoTo] = useState<{ t: number; n: number } | null>(null);
+  const pickedNow = useRef(false); // (a hold just ended on something: its times stay on the day bar)
   const [topH, setTopH] = useState(120);
+  const [peeking, setPeeking] = useState(false); // (pressing and holding on the map)
+  const [marks, setMarks] = useState<{ start: number; end: number }[] | null>(null); // (…and the times of what's under the finger)
   const focus = useMemo(
     () => (picked ? { start: picked.start, end: picked.end, kind: picked.kind } : pointAt === null ? null : { start: pointAt - 90_000, end: pointAt + 90_000, kind: "any" as const }),
     [pointAt, picked],
@@ -61,7 +63,8 @@ export default function PhoneMap({ day, today, top, bottom, look = null, route =
   // (The whole screen; the app's tab bar floats over the bottom, so the day fits above it, and the
   // "whole day" button sits above it. The top: the phone's clock and battery.)
   return (
-    <div className="absolute inset-0">
+    // (No iOS text selection or callout from pressing and holding: it got in the way of the map's own.)
+    <div className="absolute inset-0 select-none [-webkit-touch-callout:none] [-webkit-user-select:none]">
       <Inner
         look={look}
         route={route}
@@ -84,16 +87,27 @@ export default function PhoneMap({ day, today, top, bottom, look = null, route =
         leftCover={12 + BAR_CLOSED}
         follow={picked ? { top: barTop + 8, bottom: overBar, left: 12 + BAR_CLOSED } : null}
         peek={{
-          // (Beside the day bar's top card, as tall as it, to the right edge.)
-          box: { left: 12 + BAR_CLOSED + 8, top: barTop, right: 12, height: topH },
-          onStart: () => setOpen(false),
+          // (Across the screen, where the day bar's top card was (it steps aside), as tall as it.)
+          box: { left: 12, top: barTop, right: 12, height: topH },
+          onStart: () => {
+            setOpen(false);
+            setPeeking(true);
+          },
+          onHover: setMarks,
+          onStop: () => {
+            setPeeking(false);
+            if (!pickedNow.current) setMarks(null);
+          },
+          // Let go on something: it stays lit, and the day bar stays fitted to it (its times kept).
           onPick: (span) => {
             setPicked(span);
-            if (span) setGoTo((g) => ({ t: span.start + Math.min(span.end - span.start, 60_000) / 2, n: (g?.n ?? 0) + 1 }));
+            pickedNow.current = !!span;
           },
           onTap: () => {
-            if (open) setOpen(false);
-            else setPicked(null);
+            if (open) return setOpen(false);
+            setPicked(null);
+            setMarks(null);
+            pickedNow.current = false;
           },
         }}
         onMoving={onMoving}
@@ -113,7 +127,8 @@ export default function PhoneMap({ day, today, top, bottom, look = null, route =
         onOpen={setOpen}
         onPoint={setPointAt}
         onTopHeight={setTopH}
-        goTo={goTo}
+        peeking={peeking}
+        marks={marks}
         // (Down past the folded tab bar, which sits over its bottom: just clear of the home bar.)
         style={{ top: barTop, bottom: bottom + 8 }}
       />
