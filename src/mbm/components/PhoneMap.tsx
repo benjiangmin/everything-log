@@ -33,13 +33,14 @@ export default function PhoneMap({ day, today, top, bottom, look = null, route =
   // A stop or route you pressed and held on the map, then let go of: lit up and zoomed to (until
   // you tap the map), the day bar gone to its time.
   const [picked, setPicked] = useState<{ start: number; end: number; kind: "still" | "moving" } | null>(null);
-  const pickedNow = useRef(false); // (a hold just ended on something: its times stay on the day bar)
   const [topH, setTopH] = useState(120);
   const [peeking, setPeeking] = useState(false); // (pressing and holding on the map)
   const [marks, setMarks] = useState<{ start: number; end: number }[] | null>(null); // (…and the times of what's under the finger)
+  // (The pointer past now, later today: nothing to light up, and no "No location recorded then".)
+  const pointing = pointAt !== null && pointAt <= now ? pointAt : null;
   const focus = useMemo(
-    () => (picked ? { start: picked.start, end: picked.end, kind: picked.kind } : pointAt === null ? null : { start: pointAt - 90_000, end: pointAt + 90_000, kind: "any" as const }),
-    [pointAt, picked],
+    () => (picked ? { start: picked.start, end: picked.end, kind: picked.kind } : pointing === null ? null : { start: pointing - 90_000, end: pointing + 90_000, kind: "any" as const }),
+    [pointing, picked],
   );
   // The whole-day button: shows while you move the map (not when the map moves itself, as it
   // fits the day), and fades out 3 seconds after it stops.
@@ -85,10 +86,10 @@ export default function PhoneMap({ day, today, top, bottom, look = null, route =
         topCover={barTop}
         bottomCover={overBar}
         leftCover={12 + BAR_CLOSED}
-        follow={picked ? { top: barTop + 8, bottom: overBar, left: 12 + BAR_CLOSED } : null}
         peek={{
-          // (Across the screen, where the day bar's top card was (it steps aside), as tall as it.)
-          box: { left: 12, top: barTop, right: 12, height: topH },
+          // (Across the screen at the top, over everything, a little over twice as tall as the day
+          // bar's top card.)
+          box: { left: 12, top: barTop, right: 12, height: Math.round(topH * 2.2) },
           onStart: () => {
             setOpen(false);
             setPeeking(true);
@@ -96,18 +97,13 @@ export default function PhoneMap({ day, today, top, bottom, look = null, route =
           onHover: setMarks,
           onStop: () => {
             setPeeking(false);
-            if (!pickedNow.current) setMarks(null);
+            setMarks(null);
           },
-          // Let go on something: it stays lit, and the day bar stays fitted to it (its times kept).
-          onPick: (span) => {
-            setPicked(span);
-            pickedNow.current = !!span;
-          },
+          // Let go on something: it stays lit on the map (the map stays where it is) until you tap.
+          onPick: setPicked,
           onTap: () => {
             if (open) return setOpen(false);
             setPicked(null);
-            setMarks(null);
-            pickedNow.current = false;
           },
         }}
         onMoving={onMoving}

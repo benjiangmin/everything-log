@@ -33,6 +33,7 @@ const WHOLE_PAD = 10; // the whole day: room above midnight and below the next, 
 const REST = 2000; // after you stop scrolling, back to what's running
 const TITLE_H = 6 + 17 + 6; // an entry tall enough for its name (13 px text) with 6 px above and below
 const TITLE_TIME_H = 6 + 17 + 14 + 6; // …and its times under it (11 px)
+const SQUEEZE = 2 * RADIUS + 2; // (an entry too short to show, drawn while it's held over on the map)
 const STRIPES = "repeating-linear-gradient(135deg, var(--line) 0 6px, var(--paper) 6px 12px)";
 
 const SUN = (
@@ -303,25 +304,27 @@ export default function PhoneDayBar({
     anim.current = requestAnimationFrame(step);
   };
   useEffect(() => () => cancelAnimationFrame(anim.current), []);
-  // Something held on the map: the bar glides to fit all of its times (with a little room), and
-  // back to where it was once you let go.
+  // Pressing and holding on the map: the bar glides out to the whole day, and back to where it
+  // was once you let go.
   const before = useRef<{ z: number; u: number } | null>(null);
-  const marksKey = marks?.map((m) => `${m.start}-${m.end}`).join(",") ?? "";
   useEffect(() => {
     if (H <= 0) return;
-    if (marks?.length) {
+    if (peeking) {
       before.current ??= { z: zRef.current, u: readU() };
-      const a = Math.max(dayStart, Math.min(...marks.map((m) => m.start)));
-      const b = Math.min(dayEnd, Math.max(...marks.map((m) => m.end)));
-      const room = Math.max(b - a, 20 * 60_000) * 1.3; // (30% more, and never under ~25 minutes)
-      glideTo(Math.min(MAX_ZOOM, Math.max(fitZ, (H / room) * HOUR)), (a + b) / 2);
+      glideTo(fitZ, mid);
     } else if (before.current) {
       const back = before.current;
       before.current = null;
       glideTo(Math.max(back.z, fitZ), back.u);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when what's held changes
-  }, [marksKey, H]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only as a hold begins or ends
+  }, [peeking]);
+  // (Entries under what's held that aren't drawn at this zoom.)
+  const squeezed = useMemo(() => {
+    if (!marks?.length) return [];
+    const shown = new Set(items.map((x) => x.key));
+    return layOut(blocks, dayStart, dayEnd, barEnd).placed.filter((p) => !shown.has(p.block.id) && marks.some((m) => m.start < p.end && m.end > p.start));
+  }, [marks, items, blocks, dayStart, dayEnd, barEnd]);
   const marked = (x: { a: number; b: number }) => !marks?.length || marks.some((m) => m.start < x.b && m.end > x.a);
 
   // Asked to go to a moment (a stop or route held on the map): glide there.
@@ -519,7 +522,7 @@ export default function PhoneDayBar({
         {/* What you're doing (or, scrolling, what the pointer's on), and where you are. */}
         <div
           ref={topCard}
-          className={`relative shrink-0 overflow-hidden rounded-[18px] bg-paper transition-opacity duration-200 ${peeking ? "pointer-events-none opacity-0" : ""} shadow-[0_6px_24px_rgb(62_40_27/0.18)] ${topColor ? "" : "ring-1 ring-line"} ${open ? "px-3.5 pb-3 pt-3" : "px-1.5 pb-2 pt-2.5"}`}
+          className={`relative shrink-0 overflow-hidden rounded-[18px] bg-paper shadow-[0_6px_24px_rgb(62_40_27/0.18)] ${topColor ? "" : "ring-1 ring-line"} ${open ? "px-3.5 pb-3 pt-3" : "px-1.5 pb-2 pt-2.5"}`}
           style={colored ? { background: runColor! } : undefined}
         >
           {/* Scrolling, opened: the top in the pointed-at thing's color (straight in; fading out). */}
@@ -643,6 +646,22 @@ export default function PhoneDayBar({
                       </span>
                     </span>
                   ))}
+                {/* Held over on the map but too short to show at this zoom: drawn anyway, at its time,
+                    just tall enough to see, over what's there (nothing else moves). */}
+                {marks?.length
+                  ? squeezed.map((p) => {
+                      const a = p.block.activity_id ? byId.get(p.block.activity_id) : undefined;
+                      const mid0 = EDGE + yOf((p.start + p.end) / 2);
+                      return (
+                        <div
+                          key={`sq${p.block.id}`}
+                          aria-hidden="true"
+                          className="absolute inset-x-[3px] z-20 shadow-md ring-2 ring-paper"
+                          style={{ top: mid0 - SQUEEZE / 2, height: SQUEEZE, background: a?.color ?? "#a98467", borderRadius: RADIUS }}
+                        />
+                      );
+                    })
+                  : null}
                 {items.map((x) => {
                   const a = x.block?.activity_id ? byId.get(x.block.activity_id) : undefined;
                   const h = yOf(x.b) - yOf(x.a) - GAP;

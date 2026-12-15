@@ -732,64 +732,72 @@ function DayMapAll({
       </Map>
       {/* The close-up while you press and hold: the map under your finger, nearer, a crosshair on
           the spot, and what's there. */}
-      {peek && peekUsed && (
-        <div
-          aria-hidden={!peekAt}
-          className={`pointer-events-none absolute z-40 overflow-hidden rounded-[18px] bg-paper shadow-[0_6px_24px_rgb(62_40_27/0.25)] ring-1 ring-line transition-opacity duration-150 ${peekAt ? "opacity-100" : "opacity-0"}`}
-          style={peek.box}
-        >
-          <Map
-            id="peek"
-            styles={stylesFor(Math.min(20, zoom + 2), dark, look, paintHere.route)}
-            backgroundColor={ground}
-            center={peekAt?.at ?? all[0] ?? { lat: 43.0731, lng: -89.4012 }}
-            zoom={Math.min(20, Math.round(zoom) + 2)}
-            gestureHandling="none"
-            disableDefaultUI
-            keyboardShortcuts={false}
-            clickableIcons={false}
-            className="size-full"
+      {/* (Over everything, the phone app's day bar too: in the page's body.) */}
+      {peek &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <>
+        {peek && peekUsed && (
+          <div
+            aria-hidden={!peekAt}
+            className={`pointer-events-none fixed z-[60] overflow-hidden rounded-[18px] bg-paper shadow-[0_6px_24px_rgb(62_40_27/0.25)] ring-1 ring-line transition-opacity duration-150 ${peekAt ? "opacity-100" : "opacity-0"}`}
+            style={peek.box}
           >
-            {trips.map((t) => {
-              const on = peekAt?.hit?.kind === "trip" && peekAt.hit.t.key === t.key;
-              return <TripLine key={t.key} pieces={t.pieces} joins={t.joins} lit={on} faded={!!peekAt?.hit && !on} hidden={loadingTrip(t)} />;
-            })}
-            {peekAt?.hit?.kind === "stop" && peekAt.hit.v.outline && <Building outline={peekAt.hit.v.outline} />}
-            {visits.map((v) => (
-              <HtmlMarker key={v.id} position={{ lat: v.lat, lng: v.lng }} zIndex={1} passive>
-                <span className="block size-3 rounded-full border-2 border-[#3e281b] bg-[#faf6f0] shadow" />
-              </HtmlMarker>
-            ))}
-          </Map>
-          {/* The spot under your finger. */}
-          <span aria-hidden="true" className="absolute left-1/2 top-1/2 h-5 w-px -translate-x-1/2 -translate-y-1/2 bg-ink/70" />
-          <span aria-hidden="true" className="absolute left-1/2 top-1/2 h-px w-5 -translate-x-1/2 -translate-y-1/2 bg-ink/70" />
-        </div>
-      )}
-      {/* Under the close-up: what's under your finger, its times, and how long (in bold). */}
-      {peek && peekAt?.hit && (
-        <p
-          className="pointer-events-none absolute z-40 flex items-center gap-2 overflow-hidden whitespace-nowrap rounded-full bg-paper px-3.5 py-1.5 text-[13px] text-ink shadow-[0_4px_14px_rgb(62_40_27/0.2)] ring-1 ring-line"
-          style={{ left: peek.box.left, maxWidth: `calc(100% - ${peek.box.left + peek.box.right}px)`, top: peek.box.top + peek.box.height + 8 }}
-        >
-          {(() => {
-            const h = peekAt.hit;
-            const [name, a, b, until] =
-              h.kind === "stop"
-                ? [h.v.place ?? h.v.auto_name ?? "A stop", +new Date(h.v.arrived_at), h.v.departed_at ? +new Date(h.v.departed_at) : null, points.length ? +new Date(points[points.length - 1].at) : +new Date(h.v.arrived_at)]
-                : ["On the way", h.t.start, h.t.end, h.t.end];
-            return (
-              <>
-                <span className="min-w-0 truncate font-semibold">{name}</span>
-                <span className="num shrink-0 text-muted">
-                  {clock(new Date(a), tz)}–{b ? clock(new Date(b), tz) : "now"}
-                </span>
-                <span className="num shrink-0 rounded-full bg-surface px-2 py-px text-[12px] font-bold">{span((b ?? until) - a)}</span>
-              </>
-            );
-          })()}
-        </p>
-      )}
+            <Map
+              id="peek"
+              styles={stylesFor(Math.min(20, zoom + 2), dark, look, paintHere.route)}
+              backgroundColor={ground}
+              center={peekAt?.at ?? all[0] ?? { lat: 43.0731, lng: -89.4012 }}
+              zoom={Math.min(20, Math.round(zoom) + 2)}
+              gestureHandling="none"
+              disableDefaultUI
+              keyboardShortcuts={false}
+              clickableIcons={false}
+              className="size-full"
+            >
+              {trips.map((t) => {
+                const on = peekAt?.hit?.kind === "trip" && peekAt.hit.t.key === t.key;
+                return <TripLine key={t.key} pieces={t.pieces} joins={t.joins} lit={on} faded={!!peekAt?.hit && !on} hidden={loadingTrip(t)} />;
+              })}
+              {peekAt?.hit?.kind === "stop" && peekAt.hit.v.outline && <Building outline={peekAt.hit.v.outline} />}
+              {visits.map((v) => (
+                <HtmlMarker key={v.id} position={{ lat: v.lat, lng: v.lng }} zIndex={1} passive>
+                  <span className="block size-3 rounded-full border-2 border-[#3e281b] bg-[#faf6f0] shadow" />
+                </HtmlMarker>
+              ))}
+            </Map>
+            {/* The spot under your finger. */}
+            <span aria-hidden="true" className="absolute left-1/2 top-1/2 h-5 w-px -translate-x-1/2 -translate-y-1/2 bg-ink/70" />
+            <span aria-hidden="true" className="absolute left-1/2 top-1/2 h-px w-5 -translate-x-1/2 -translate-y-1/2 bg-ink/70" />
+          </div>
+        )}
+        {/* Under the close-up: what's under your finger, its times, and how long (in bold). */}
+        {peek && peekAt?.hit && (
+          <p
+            className="pointer-events-none fixed z-[60] flex items-center gap-2 overflow-hidden whitespace-nowrap rounded-full bg-paper px-3.5 py-1.5 text-[13px] text-ink shadow-[0_4px_14px_rgb(62_40_27/0.2)] ring-1 ring-line"
+            style={{ left: peek.box.left, maxWidth: `calc(100% - ${peek.box.left + peek.box.right}px)`, top: peek.box.top + peek.box.height + 8 }}
+          >
+            {(() => {
+              const h = peekAt.hit;
+              const [name, a, b, until] =
+                h.kind === "stop"
+                  ? [h.v.place ?? h.v.auto_name ?? "A stop", +new Date(h.v.arrived_at), h.v.departed_at ? +new Date(h.v.departed_at) : null, points.length ? +new Date(points[points.length - 1].at) : +new Date(h.v.arrived_at)]
+                  : ["On the way", h.t.start, h.t.end, h.t.end];
+              return (
+                <>
+                  <span className="min-w-0 truncate font-semibold">{name}</span>
+                  <span className="num shrink-0 text-muted">
+                    {clock(new Date(a), tz)}–{b ? clock(new Date(b), tz) : "now"}
+                  </span>
+                  <span className="num shrink-0 rounded-full bg-surface px-2 py-px text-[12px] font-bold">{span((b ?? until) - a)}</span>
+                </>
+              );
+            })()}
+          </p>
+        )}
+          </>,
+          document.body,
+        )}
       {/* (Below whatever floats over the top of the map, the day's bar: it used to hide under it.) */}
       {moving && (
         <div
