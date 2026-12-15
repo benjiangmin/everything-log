@@ -513,7 +513,19 @@ export default function PhoneDayBar({
                 </div>
               )}
               {/* The bar itself: its outline from midnight to midnight (today: to now). */}
-              <div className="relative min-w-0 flex-1 self-start bg-paper ring-1 ring-line" style={{ height: barLen, borderRadius: RADIUS + EDGE }}>
+              <div className="relative min-w-0 flex-1 self-start bg-paper" style={{ height: barLen, borderRadius: RADIUS + EDGE }}>
+                {/* Its outline only at the ends: across the top and bottom, its rounded corners
+                    fading away as they turn down the sides (no lines down the sides). */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-5 border-x border-t border-line [mask-image:linear-gradient(to_bottom,black,transparent)]"
+                  style={{ borderTopLeftRadius: RADIUS + EDGE, borderTopRightRadius: RADIUS + EDGE }}
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-5 border-x border-b border-line [mask-image:linear-gradient(to_top,black,transparent)]"
+                  style={{ borderBottomLeftRadius: RADIUS + EDGE, borderBottomRightRadius: RADIUS + EDGE }}
+                />
                 {/* Past the ends: lines out into the space past the day, the middle one longest, to
                     the sun (before the day starts) and the moon (after), reaching 16 px short of
                     the edge. Opened: four more either side of it, evenly across the bar and
