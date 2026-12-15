@@ -370,7 +370,8 @@ export default function PhoneDayBar({
               ))}
             </div>
           )}
-          <div className="relative min-w-0 flex-1 overflow-hidden rounded-control bg-paper ring-1 ring-line">
+          {/* (Its corners follow the entries': their 6 px, plus the 3 px they sit in from its edge.) */}
+          <div className="relative min-w-0 flex-1 overflow-hidden bg-paper ring-1 ring-line" style={{ borderRadius: RADIUS + 3 }}>
             {/* (Everything 3 px in from the edges, as on the website; y is from this box's top.) */}
             <div ref={frame} className="absolute inset-[3px]">
               {gaps
