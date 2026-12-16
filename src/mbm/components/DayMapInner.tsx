@@ -99,7 +99,13 @@ function DayMapAll({
   beside = null,
   busStops = [],
   peek = null,
+  layer = false,
+  until = null,
+  who = null,
 }: {
+  who?: Who | null; // (Compare) this person at a moment: their picture on their route or at their stop
+  layer?: boolean; // (Compare) only the drawing (routes, stops, buildings), onto a map that's already there: no map of its own, no camera, nothing to click
+  until?: number | null; // (Compare) only the trips begun by this time (each drawn in by walk as it's played)
   peek?: Peek | null; // (the phone app's map) press and hold to look closer: see PeekHold
   busStops?: BusStop[]; // (103) your bus stops: a wait at one is drawn as a dot on the route
   beside?: React.ReactNode; // (the phone's full-screen map of someone's day: its bar's zoom buttons, next to "Whole day")
@@ -492,58 +498,13 @@ function DayMapAll({
   // Dots recorded inside a stop's building are you inside it: not shown.
   const outdoorDots = points.filter((p) => !visits.some((v) => nearOutline(v.outline, p.lat, p.lng, 0)));
 
-  return (
-    <div ref={box} className="relative size-full" style={{ background: ground }} onMouseLeave={() => pointed && point(null)}>
-    {all.length > 0 && !follow && refitFrom === undefined && <WholeDay bottom={bottomCover} onClick={() => setRefit((n) => n + 1)} beside={beside} />}
-    <APIProvider apiKey={KEY}>
-      <Map
-        styles={stylesFor(zoom, dark, look, paintHere.route)}
-        backgroundColor={ground}
-        onTilesLoaded={() => setPainted(true)}
-        onZoomChanged={(e) => setZoom(e.detail.zoom)}
-        onCameraChanged={onMoving ? () => onMoving(true) : undefined}
-        onIdle={onMoving ? () => onMoving(false) : undefined}
-        defaultCenter={all[0] ?? { lat: 43.0731, lng: -89.4012 }}
-        defaultZoom={15}
-        gestureHandling={gestures}
-        disableDefaultUI
-        // (On a phone, no "Keyboard shortcuts" link in the corner: no keyboard there. Google's logo
-        // and "Map data" stay: its terms ask for them.)
-        keyboardShortcuts={!small}
-        clickableIcons={false}
-        draggableCursor={moving ? "crosshair" : undefined}
-        onClick={(e) => {
-          if (gestures === "none" || viewOnly) return;
-          const at = e.detail.latLng;
-          if (!moving) {
-            setOpen(null); // (a click off the stop closes its popup; a drag doesn't)
-            // Clicked a trip: its menu (the untracked one first, where paths overlap).
-            const under = pointed ? trips.filter((x) => pointed.trips.includes(x.key)) : [];
-            const t = under.find((x) => tripRow(x, blocks, activities, tz).untracked) ?? under[0];
-            setReportText("");
-            setStars(0);
-            // (Not enough room above the click, under the bars over the map: it opens below it.)
-            const below = !!pointed && pointed.y - coveredIn(box.current) < 190;
-            setAdding(t && pointed ? { trip: t, x: pointed.x, y: pointed.y, below, untracked: tripRow(t, blocks, activities, tz).untracked ?? false } : null);
-            return;
-          }
-          if (!at) return;
-          const v = moving;
-          setMoving(null);
-          runMove(async () => {
-            const no = await cantMoveTo(v.id, at.lat, at.lng);
-            if (no) return setMoveNote(no);
-            const res = await moveStop(v.id, at.lat, at.lng);
-            setMoveNote(res.ok ? null : res.message);
-            if (res.ok && v.placeId) lookedUp.delete(v.placeId); // (its building is looked up again at the new spot)
-          });
-        }}
-        className="size-full"
-      >
-        {!follow && <FitTo spots={all} top={topCover} bottom={bottomCover} left={leftCover} again={refit + (refitFrom ?? 0)} />}
-        {follow && <Follow spots={followSpots(litToFollow, visits, trips, all)} cover={follow} what={litToFollow ? [...litToFollow.trip, ...litToFollow.stops].sort().join("|") : "all"} />}
+  const inner = (
+    <>
+        {!layer && !follow && <FitTo spots={all} top={topCover} bottom={bottomCover} left={leftCover} again={refit + (refitFrom ?? 0)} />}
+        {!layer && follow && <Follow spots={followSpots(litToFollow, visits, trips, all)} cover={follow} what={litToFollow ? [...litToFollow.trip, ...litToFollow.stops].sort().join("|") : "all"} />}
         {walk && <Walker trips={trips} walk={walk} />}
-        {peek && (
+        {who && <WhoMarker who={who} trips={trips} visits={visits} />}
+        {!layer && peek && (
           <PeekHold
             box={box}
             visits={visits}
@@ -575,7 +536,7 @@ function DayMapAll({
         {trips.map((t) => {
           const on = lit?.trip.has(t.key) ?? false;
           return (
-            <TripLine key={t.key} pieces={t.pieces} joins={t.joins} lit={on} faded={dimming && !on} hidden={loadingTrip(t) || (!!walk && t.end > walk.start && t.start < walk.end)} />
+            <TripLine key={t.key} pieces={t.pieces} joins={t.joins} lit={on} faded={dimming && !on} hidden={loadingTrip(t) || (!!walk && t.end > walk.start && t.start < walk.end) || (until !== null && t.start > until)} />
           );
         })}
         {/* Loose ends: where a trip begins or ends away from any stop (where the phone started or
@@ -729,6 +690,65 @@ function DayMapAll({
             </KeepInView>
           </InfoWindow>
         )}
+    </>
+  );
+  // (Compare: just this person's drawing, on the map it's put in. Its zoom, for the labels, from that map.)
+  if (layer)
+    return (
+      <>
+        <ZoomOf onZoom={setZoom} />
+        {inner}
+      </>
+    );
+  return (
+    <div ref={box} className="relative size-full" style={{ background: ground }} onMouseLeave={() => pointed && point(null)}>
+    {all.length > 0 && !follow && refitFrom === undefined && <WholeDay bottom={bottomCover} onClick={() => setRefit((n) => n + 1)} beside={beside} />}
+    <APIProvider apiKey={KEY}>
+      <Map
+        styles={stylesFor(zoom, dark, look, paintHere.route)}
+        backgroundColor={ground}
+        onTilesLoaded={() => setPainted(true)}
+        onZoomChanged={(e) => setZoom(e.detail.zoom)}
+        onCameraChanged={onMoving ? () => onMoving(true) : undefined}
+        onIdle={onMoving ? () => onMoving(false) : undefined}
+        defaultCenter={all[0] ?? { lat: 43.0731, lng: -89.4012 }}
+        defaultZoom={15}
+        gestureHandling={gestures}
+        disableDefaultUI
+        // (On a phone, no "Keyboard shortcuts" link in the corner: no keyboard there. Google's logo
+        // and "Map data" stay: its terms ask for them.)
+        keyboardShortcuts={!small}
+        clickableIcons={false}
+        draggableCursor={moving ? "crosshair" : undefined}
+        onClick={(e) => {
+          if (gestures === "none" || viewOnly) return;
+          const at = e.detail.latLng;
+          if (!moving) {
+            setOpen(null); // (a click off the stop closes its popup; a drag doesn't)
+            // Clicked a trip: its menu (the untracked one first, where paths overlap).
+            const under = pointed ? trips.filter((x) => pointed.trips.includes(x.key)) : [];
+            const t = under.find((x) => tripRow(x, blocks, activities, tz).untracked) ?? under[0];
+            setReportText("");
+            setStars(0);
+            // (Not enough room above the click, under the bars over the map: it opens below it.)
+            const below = !!pointed && pointed.y - coveredIn(box.current) < 190;
+            setAdding(t && pointed ? { trip: t, x: pointed.x, y: pointed.y, below, untracked: tripRow(t, blocks, activities, tz).untracked ?? false } : null);
+            return;
+          }
+          if (!at) return;
+          const v = moving;
+          setMoving(null);
+          runMove(async () => {
+            const no = await cantMoveTo(v.id, at.lat, at.lng);
+            if (no) return setMoveNote(no);
+            const res = await moveStop(v.id, at.lat, at.lng);
+            setMoveNote(res.ok ? null : res.message);
+            if (res.ok && v.placeId) lookedUp.delete(v.placeId); // (its building is looked up again at the new spot)
+          });
+        }}
+        className="size-full"
+      >
+        {inner}
       </Map>
       {/* The close-up while you press and hold: the map under your finger, nearer, a crosshair on
           the spot, and what's there. */}
@@ -1900,7 +1920,7 @@ function followSpots(lit: { trip: Set<string>; stops: Set<string> } | null, visi
 // screen, and never zooms back in. It used to fit again every time, so it zoomed in on a route and
 // then back out halfway along it.)
 // (cover.left: something down the left side, Reflect's list: what's shown stays clear of it too.)
-function Follow({ spots, cover, what }: { spots: Spot[]; cover: { top: number; bottom: number; left?: number }; what: string }) {
+export function Follow({ spots, cover, what }: { spots: Spot[]; cover: { top: number; bottom: number; left?: number; right?: number }; what: string }) {
   const map = useMap();
   const core = useMapsLibrary("core");
   const key = spots.length ? `${spots.length}:${spots[0].lat.toFixed(5)},${spots[0].lng.toFixed(5)}:${spots.at(-1)!.lat.toFixed(5)}` : "";
@@ -1908,6 +1928,7 @@ function Follow({ spots, cover, what }: { spots: Spot[]; cover: { top: number; b
   useEffect(() => {
     if (!map || !core || !spots.length) return;
     const left = cover.left ?? 0;
+    const right = cover.right ?? 0;
     const h = map.getDiv().clientHeight || 600;
     const w = map.getDiv().clientWidth || 800;
     if (shown.current === what) {
@@ -1920,7 +1941,7 @@ function Follow({ spots, cover, what }: { spots: Spot[]; cover: { top: number; b
       const clear = spots.every((s) => {
         const x = ((s.lng - c.lng()) * 111_320 * cos) / perPx + w / 2;
         const y = h / 2 - ((s.lat - c.lat()) * 111_320) / perPx;
-        return x >= left + 10 && x <= w - 10 && y >= cover.top + 10 && y <= h - cover.bottom - 10;
+        return x >= left + 10 && x <= w - right - 10 && y >= cover.top + 10 && y <= h - cover.bottom - 10;
       });
       if (clear) return;
     }
@@ -1930,8 +1951,8 @@ function Follow({ spots, cover, what }: { spots: Spot[]; cover: { top: number; b
     const want = cover.top + cover.bottom + 80;
     const k = want > room ? room / want : 1;
     const wideRoom = Math.max(0, w - 200);
-    const kw = left + 100 > wideRoom ? wideRoom / (left + 100) : 1;
-    const pad = { top: Math.round((cover.top + 40) * k), bottom: Math.round((cover.bottom + 40) * k), left: Math.round((left + 40) * kw) || 60, right: 60 };
+    const kw = left + right + 100 > wideRoom ? wideRoom / (left + right + 100) : 1;
+    const pad = { top: Math.round((cover.top + 40) * k), bottom: Math.round((cover.bottom + 40) * k), left: Math.round((left + 40) * kw) || 60, right: Math.round((right + 40) * kw) || 60 };
     const bounds = new core.LatLngBounds();
     for (const s of spots) bounds.extend(s);
     const ne = bounds.getNorthEast();
@@ -1946,7 +1967,7 @@ function Follow({ spots, cover, what }: { spots: Spot[]; cover: { top: number; b
       // (And a little west of it, by half the width covered on the left: it's in the middle of what's clear.)
       map.panTo({
         lat: c.lat() - (((cover.bottom - cover.top) / 2) * perPx) / 111_320,
-        lng: c.lng() - ((left / 2) * perPx) / (111_320 * Math.cos((c.lat() * Math.PI) / 180)),
+        lng: c.lng() - (((left - right) / 2) * perPx) / (111_320 * Math.cos((c.lat() * Math.PI) / 180)),
       });
       return;
     }
@@ -1956,7 +1977,7 @@ function Follow({ spots, cover, what }: { spots: Spot[]; cover: { top: number; b
     });
     return () => once.remove();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when what's shown changes
-  }, [map, core, key, what, cover.top, cover.bottom, cover.left]);
+  }, [map, core, key, what, cover.top, cover.bottom, cover.left, cover.right]);
   return null;
 }
 
@@ -3285,4 +3306,74 @@ function pxToSegment(x: number, y: number, ax: number, ay: number, bx: number, b
   const dy = by - ay;
   const k = dx || dy ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))) : 0;
   return Math.hypot(x - (ax + k * dx), y - (ay + k * dy));
+}
+
+// (Compare) The zoom of the map a drawing's been put on (it has no map of its own to ask).
+function ZoomOf({ onZoom }: { onZoom: (z: number) => void }) {
+  const map = useMap();
+  useEffect(() => {
+    if (!map) return;
+    const tell = () => onZoom(map.getZoom() ?? 15);
+    tell();
+    const l = map.addListener("zoom_changed", tell);
+    return () => l.remove();
+  }, [map, onZoom]);
+  return null;
+}
+
+// (Compare) Someone at a moment: at the stop they were at, or along the route they were on (the
+// one drawn, so the picture rides the snapped line), else at the stop they last left. Their
+// picture ringed in their route's color, what they were doing under it. Where that is goes back
+// (onAt) for the camera.
+export type Who = { t: number; avatar: string | null; name: string; ring: string; doing: { name: string; color: string } | null; onAt?: (at: Spot | null) => void };
+function WhoMarker({ who, trips, visits }: { who: Who; trips: Trip[]; visits: Visit[] }) {
+  const t = who.t;
+  let at: Spot | null = null;
+  const v = visits.find((x) => +new Date(x.arrived_at) <= t && t < (x.departed_at ? +new Date(x.departed_at) : Infinity));
+  if (v) at = { lat: v.lat, lng: v.lng };
+  else {
+    const trip = trips.find((x) => x.start <= t && t < x.end);
+    if (trip) {
+      const path = trip.pieces.flatMap((p) => p.path);
+      if (path.length) {
+        const dist = [0];
+        for (let i = 1; i < path.length; i++) dist.push(dist[i - 1] + metres(path[i - 1], path[i]));
+        const want = ((t - trip.start) / Math.max(1, trip.end - trip.start)) * dist[dist.length - 1];
+        let i = 1;
+        while (i < path.length && dist[i] < want) i++;
+        if (i >= path.length) at = path[path.length - 1];
+        else {
+          const k = dist[i] - dist[i - 1] ? (want - dist[i - 1]) / (dist[i] - dist[i - 1]) : 0;
+          at = { lat: path[i - 1].lat + (path[i].lat - path[i - 1].lat) * k, lng: path[i - 1].lng + (path[i].lng - path[i - 1].lng) * k };
+        }
+      }
+    }
+    if (!at) {
+      const before = visits.filter((x) => +new Date(x.arrived_at) <= t).at(-1) ?? visits[0];
+      if (before) at = { lat: before.lat, lng: before.lng };
+    }
+  }
+  const tell = useRef(who.onAt);
+  useEffect(() => {
+    tell.current = who.onAt;
+  });
+  const key = at ? `${at.lat.toFixed(5)},${at.lng.toFixed(5)}` : "";
+  useEffect(() => {
+    tell.current?.(at);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- (each time it moves a little)
+  }, [key]);
+  if (!at) return null;
+  return (
+    <HtmlMarker position={at} zIndex={20} passive>
+      <span className="flex flex-col items-center">
+        <span className="rounded-full p-[3px] shadow-lg" style={{ background: who.ring }}>
+          <Avatar src={who.avatar} name={who.name} size={40} />
+        </span>
+        <span className="mt-1 flex max-w-40 items-center gap-1.5 whitespace-nowrap rounded-full bg-paper px-2 py-0.5 text-[11px] font-semibold text-ink shadow ring-1 ring-line">
+          <span className="size-2 shrink-0 rounded-full" style={{ background: who.doing?.color ?? "var(--line)" }} />
+          <span className="truncate">{who.doing?.name ?? who.name}</span>
+        </span>
+      </span>
+    </HtmlMarker>
+  );
 }

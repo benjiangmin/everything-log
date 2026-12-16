@@ -12,6 +12,7 @@ import DayMap from "./DayMap";
 import type { Focus } from "./DayMapInner";
 import { layOut } from "./segments";
 import { useDayPoints } from "@/mbm/useDayPoints";
+import { playFor } from "@/mbm/playFor";
 
 // Reflect: the day played back, one thing at a time. The map behind follows along (the place you
 // were, lit up; a commute walked along its route), the bar fills in as the time goes by, and the
@@ -103,13 +104,6 @@ function Player({ day, today, title, name, prev, next }: { day: Day; today: bool
       }
       const best = [...by].sort((x, y) => y[1] - x[1])[0];
       return best && best[1] >= 2 * 60_000 ? { name: best[0], ms: best[1] } : null;
-    };
-    const playFor = (ms: number, moving: boolean, gap: boolean) => {
-      const min = ms / 60_000;
-      let t = Math.min(6500, Math.max(2600, 2400 + 1100 * Math.log2(1 + min / 20)));
-      if (moving) t = Math.max(t, 5200);
-      if (gap) t = Math.max(2200, t * 0.7);
-      return t;
     };
 
     // The main line of the day (the first row on the bar) and the untracked stretches; anything

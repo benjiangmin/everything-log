@@ -1,4 +1,4 @@
-import type { Visit } from "@/mbm/data";
+import type { Activity, Block, Visit } from "@/mbm/data";
 import type { Trip } from "@/mbm/trips";
 import type { Profile } from "@/app/mbm/social/actions";
 
@@ -23,4 +23,15 @@ export function friendVisits(stops: NonNullable<Profile["stops"]>): Visit[] {
 export function friendDrawn(p: Pick<Profile, "drawn">): Trip[] | null {
   const t = p.drawn?.trips;
   return Array.isArray(t) && t.length ? (t as Trip[]) : null;
+}
+
+// Their bar's parts as entries (each name and color a stand-in job), for their map and bars.
+export function friendBlocks(slices: NonNullable<Profile["bar"]>): { blocks: Block[]; activities: Activity[] } {
+  const activities = new Map<string, Activity>();
+  const blocks = slices.map((s, i) => {
+    const id = `${s.name}|${s.color}`;
+    if (!activities.has(id)) activities.set(id, { id, name: s.name, color: s.color, last_used_at: "" });
+    return { id: `slice-${i}`, started_at: s.start, ended_at: s.end, activity_id: id, note: null, source: "manual" as const, confirmed: true };
+  });
+  return { blocks, activities: [...activities.values()] };
 }
