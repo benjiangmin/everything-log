@@ -102,7 +102,9 @@ function DayMapAll({
   layer = false,
   until = null,
   who = null,
+  hideStops = null,
 }: {
+  hideStops?: Set<string> | null; // (Compare) stops drawn by Compare instead (a building you both went to: one marker for the two of you)
   who?: Who | null; // (Compare) this person at a moment: their picture on their route or at their stop
   layer?: boolean; // (Compare) only the drawing (routes, stops, buildings), onto a map that's already there: no map of its own, no camera, nothing to click
   until?: number | null; // (Compare) only the trips begun by this time (each drawn in by walk as it's played)
@@ -463,6 +465,14 @@ function DayMapAll({
   // Where each stop's name goes: spread out so they don't pile up (see stopLabels.ts), redone as
   // you zoom. (Your stop's name goes under it, under your picture: that and the picture are kept
   // clear.)
+  // (Compare: only the stops reached so far, and not the ones Compare draws itself.)
+  // (Keyed on how many are reached, not the time itself: that changes every frame.)
+  const reached = until === null ? visits.length : visits.filter((v) => +new Date(v.arrived_at) <= until).length;
+  const shownStops = useMemo(
+    () => (until === null && !hideStops ? visits : visits.filter((v) => (until === null || +new Date(v.arrived_at) <= until) && !hideStops?.has(v.id))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- (until: only through reached)
+    [visits, reached, hideStops],
+  );
   const small = useSmall();
   const DOT = small ? 12 : 16;
   const LABEL_H = small ? 17 : 20;
@@ -472,16 +482,17 @@ function DayMapAll({
       const { x, y } = worldPxOf(here.at, zoom);
       keep.push({ l: x - 24, t: y - DOT / 2 - 64, r: x + 24, b: y - DOT / 2 + 2 }); // (your picture)
     }
-    const stops = visits
+    const stops = shownStops
       .filter((v) => (v.place ?? v.auto_name) && !(here && liveColor && (here.stop === v.id || hereSpot.has(v.id))))
       .map((v) => {
         const name = (v.place ?? v.auto_name)!;
         return { id: v.id, lat: v.lat, lng: v.lng, name, width: textWidth(name, small) + (small ? 12 : 16), first: !!v.place };
       });
     return placeLabels(stops, zoom, { dot: DOT, h: LABEL_H, gap: 3, keep });
-  }, [visits, zoom, here, liveColor, hereSpot, small, DOT, LABEL_H]);
+  }, [shownStops, zoom, here, liveColor, hereSpot, small, DOT, LABEL_H]);
   const nothingLit = !pointed && lit !== null && lit.stops.size === 0 && lit.trip.size === 0;
-  const dimming = (lit !== null && !nothingLit) || !!pin?.at;
+  // (Compare: nothing dimmed or recolored: each of you always in your own route color.)
+  const dimming = !layer && ((lit !== null && !nothingLit) || !!pin?.at);
   if (!KEY) {
     return (
       <p className="grid size-full place-items-center px-6 text-center text-sm text-muted">
@@ -536,12 +547,12 @@ function DayMapAll({
         {trips.map((t) => {
           const on = lit?.trip.has(t.key) ?? false;
           return (
-            <TripLine key={t.key} pieces={t.pieces} joins={t.joins} lit={on} faded={dimming && !on} hidden={loadingTrip(t) || (!!walk && t.end > walk.start && t.start < walk.end) || (until !== null && t.start > until)} />
+            <TripLine key={t.key} pieces={t.pieces} joins={t.joins} lit={on && !layer} faded={dimming && !on} hidden={loadingTrip(t) || (!!walk && t.end > walk.start && t.start < walk.end) || (until !== null && t.start > until)} />
           );
         })}
         {/* Loose ends: where a trip begins or ends away from any stop (where the phone started or
             stopped recording, or where you are now). Hover for when. */}
-        {trips.flatMap((t) => {
+        {trips.filter((t) => until === null || t.start <= until).flatMap((t) => {
           const ends: { at: Spot; label: string }[] = [];
           if (t.looseStart) ends.push({ at: t.looseStart, label: `Recording picks up here · ${clock(new Date(t.start), tz)}` });
           if (t.looseEnd) ends.push({ at: t.looseEnd, label: `Last recorded here · ${clock(new Date(t.end), tz)}` });
@@ -574,7 +585,7 @@ function DayMapAll({
         )}
         {pin?.at && <ShowSpot at={pin.at} />}
         {here && liveColor && <MeHere at={here.at} color={liveColor} me={me} onStop={!!here.stop} />}
-        {visits.map((v) => {
+        {shownStops.map((v) => {
           const name = v.place ?? v.auto_name;
           const on = lit?.stops.has(v.id) ?? false;
           const dim = dimming && !on;
@@ -621,7 +632,7 @@ function DayMapAll({
             </HtmlMarker>
           );
         })}
-        {rideWaits.map((w) => (
+        {rideWaits.filter((w) => until === null || w.start <= until).map((w) => (
           <HtmlMarker key={w.key} position={w.at} zIndex={1}>
             <WaitRing
               dim={dimming && pointed?.waits?.[0] !== w}
@@ -643,7 +654,7 @@ function DayMapAll({
           </InfoWindow>
         )}
         <BusNamer waits={busWaits} onName={(id, name) => setBusNames((n) => ({ ...n, [id]: name }))} />
-        {busWaits.map((w) => (
+        {busWaits.filter((w) => until === null || w.waits[0].start <= until).map((w) => (
           <HtmlMarker key={w.stop.id} position={{ lat: w.stop.lat, lng: w.stop.lng }} zIndex={2}>
             <BusDot
               name={busNames[w.stop.id] ?? w.stop.name ?? null}

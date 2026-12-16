@@ -13,10 +13,11 @@ import { useDayPoints } from "@/mbm/useDayPoints";
 import { useRouteColor } from "@/mbm/mapLook";
 import { isRouteColor, paintOf, type RouteColor } from "@/mbm/mapLooks";
 import { friendBlocks, friendDrawn, friendVisits } from "@/mbm/friendDay";
+import { contains } from "@/mbm/buildings";
 import { playFor } from "@/mbm/playFor";
 import { layOut } from "./segments";
 import Avatar from "./Avatar";
-import type { Layer, Live } from "./CompareMaps";
+import type { Layer, Live, Shared } from "./CompareMaps";
 
 const Maps = dynamic(() => import("./CompareMaps"), { ssr: false, loading: () => <div className="size-full bg-surface" /> });
 
@@ -220,16 +221,21 @@ export default function Compare({
   const live = people.map((x, i): Live => {
     const s = current[i];
     const pos = at[i];
-    // (What the camera keeps in view: where you are, and on a trip, the whole of it.)
+    // (What the camera keeps in view: where you are, and all of what you're doing now: a trip's
+    // whole route, the stop you're at. The whole of it, so it isn't chased along.)
     const tripDots = s?.moving ? x.layer.points.filter((d) => +new Date(d.at) >= s.start && +new Date(d.at) <= s.end).map((d) => ({ lat: d.lat, lng: d.lng })) : [];
+    const stops = s && !s.moving ? x.layer.visits.filter((v) => +new Date(v.arrived_at) < s.end && (v.departed_at ? +new Date(v.departed_at) : Infinity) > s.start && +new Date(v.arrived_at) <= t).map((v) => ({ lat: v.lat, lng: v.lng })) : [];
     return {
       focus: s ? { start: s.start, end: s.end, kind: s.moving ? "moving" : s.gap ? "any" : "still" } : null,
-      walk: s && (s.moving || s.gap) ? { start: s.start, end: s.end, t, color: s.moving ? s.color : "#7f5539" } : null,
+      // (Drawn in your route's color, as it stays once drawn.)
+      walk: s && (s.moving || s.gap) ? { start: s.start, end: s.end, t, color: x.ring } : null,
       who: { t, avatar: x.avatar, name: x.name, ring: x.ring, doing: s && !s.gap ? { name: s.name, color: s.color } : null, onAt: i === 0 ? onAt0 : onAt1 },
-      spots: [...(pos ? [pos] : []), ...thin(tripDots)],
-      what: s ? `${i}:${s.start}` : `${i}:none`,
+      spots: [...(pos ? [pos] : []), ...thin(tripDots), ...stops],
     };
   }) as unknown as readonly [Live, Live];
+
+  // ---- Buildings you both went to (one marker each), and where your paths crossed ----
+  const { shared, hide, crossings } = useMemo(() => meet(people[0].layer.visits, people[1].layer.visits, people[0].layer.points, people[1].layer.points, timeline?.from ?? dayStart, Math.min(timeline?.to ?? dayEnd, now)), [people, timeline, dayStart, dayEnd, now]);
 
   const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia("(min-width: 1024px)").matches, () => false);
 
@@ -250,7 +256,7 @@ export default function Compare({
   return (
     <div className="relative size-full">
       <div className="pointer-events-none absolute inset-0">
-        <Maps layers={[people[0].layer, people[1].layer]} live={live} t={t} tz={tz} split={split} cover={{ top: 84, bottom: 260, side: wide ? 356 : 0 }} />
+        <Maps layers={[people[0].layer, people[1].layer]} live={live} people={people} shared={shared} hide={hide} t={t} tz={tz} split={split} cover={{ top: 84, bottom: 260, side: wide ? 356 : 0 }} />
       </div>
 
       {/* Top: back, and what you're looking at. */}
@@ -324,7 +330,7 @@ export default function Compare({
         <Story person={people[1]} t={t} tz={tz} label={`${people[1].name}'s day so far`} right />
       </div>
 
-      {done && <Summary people={people} onAgain={() => (setP(0), setPlaying(true))} back={`/social/${them.username}`} />}
+      {done && <Summary people={people} crossings={crossings} tz={tz} onAgain={() => (setP(0), setPlaying(true))} back={`/social/${them.username}`} />}
     </div>
   );
 }
@@ -564,30 +570,14 @@ function DayChips({ them }: { them: Profile }) {
   );
 }
 
-// At the end: the two days side by side.
-function Summary({ people, onAgain, back }: { people: readonly Person[]; onAgain: () => void; back: string }) {
-  const top = (x: Person) => {
-    const by = new Map<string, { color: string; ms: number }>();
-    for (const s of x.slices) {
-      const cur = by.get(s.name) ?? { color: s.color, ms: 0 };
-      cur.ms += s.end - s.start;
-      by.set(s.name, cur);
-    }
-    return [...by.entries()].sort((a, b) => b[1].ms - a[1].ms).slice(0, 3);
-  };
-  // Time at the same place at the same time (stops within 150 m of each other).
-  let together = 0;
-  for (const a of people[0].layer.visits)
-    for (const b of people[1].layer.visits) {
-      const end = (v: Visit) => (v.departed_at ? +new Date(v.departed_at) : +new Date(v.arrived_at));
-      const overlap = Math.min(end(a), end(b)) - Math.max(+new Date(a.arrived_at), +new Date(b.arrived_at));
-      if (overlap > 0 && metres(a, b) < 150) together += overlap;
-    }
+// At the end: the two days side by side, and where your paths crossed.
+function Summary({ people, crossings, tz, onAgain, back }: { people: readonly Person[]; crossings: Crossing[]; tz: string; onAgain: () => void; back: string }) {
+  const total = crossings.reduce((n, c) => n + (c.end - c.start), 0);
+  const ring = (i: number) => people[i].ring;
   return (
-    <div className="absolute inset-0 z-30 grid place-items-center bg-ink/30 p-4 backdrop-blur-[2px]">
+    <div className="absolute inset-0 z-30 grid place-items-center overflow-y-auto bg-ink/30 p-4 backdrop-blur-[2px]">
       <div className="w-full max-w-2xl rounded-card bg-paper p-6 shadow-2xl ring-1 ring-line">
         <h2 className="font-display text-2xl font-semibold text-ink">Your days, side by side</h2>
-        {together > 0 && <p className="mt-1 text-sm text-muted">Together (same place, same time) for {span(together)}.</p>}
         <div className="mt-5 grid grid-cols-2 gap-5">
           {people.map((x, i) => (
             <div key={i} className="rounded-card bg-surface p-4">
@@ -605,18 +595,55 @@ function Summary({ people, onAgain, back }: { people: readonly Person[]; onAgain
                 <dt className="text-muted">Moved</dt>
                 <dd className="num text-right font-semibold text-ink">{x.km.toFixed(1)} km</dd>
               </dl>
-              <ul className="mt-3 space-y-1.5">
-                {top(x).map(([name, v]) => (
-                  <li key={name} className="flex items-center gap-2 text-sm">
-                    <span className="size-2.5 shrink-0 rounded-full" style={{ background: v.color }} />
-                    <span className="min-w-0 flex-1 truncate text-ink">{name}</span>
-                    <span className="num text-muted">{span(v.ms)}</span>
-                  </li>
-                ))}
-              </ul>
             </div>
           ))}
         </div>
+
+        {/* Where you crossed paths: within 10 m of each other (or in the same building) at the same time. */}
+        <section aria-label="Where your paths crossed" className="relative mt-5 overflow-hidden rounded-card bg-surface p-4">
+          <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1" style={{ background: `linear-gradient(90deg, ${ring(0)}, ${ring(1)})` }} />
+          <div className="flex items-center gap-2.5">
+            <span className="flex -space-x-2">
+              {people.map((x, i) => (
+                <span key={i} className="rounded-full p-[2px]" style={{ background: x.ring }}>
+                  <Avatar src={x.avatar} name={x.name} size={22} />
+                </span>
+              ))}
+            </span>
+            <p className="font-display text-[17px] font-semibold text-ink">{crossings.length ? "Where your paths crossed" : "Your paths didn't cross"}</p>
+            {crossings.length > 0 && <span className="num ml-auto text-sm font-semibold text-muted">{span(total)} in all</span>}
+          </div>
+          {crossings.length > 0 && (
+            <ol className="mt-3 space-y-1.5">
+              {crossings.map((c) => (
+                <li key={c.start} className="flex items-center gap-3 rounded-[14px] bg-paper px-3 py-2.5">
+                  <span aria-hidden="true" className="h-8 w-1 shrink-0 rounded-full" style={{ background: `linear-gradient(${ring(0)}, ${ring(1)})` }} />
+                  <span className="min-w-0 flex-1">
+                    {c.names[0] && c.names[1] && c.names[0].toLowerCase() !== c.names[1].toLowerCase() ? (
+                      <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                        {c.names.map((n, i) => (
+                          <span key={i} className="flex min-w-0 items-center gap-1.5 text-[15px] font-semibold text-ink">
+                            <span className="rounded-full p-[1.5px]" style={{ background: ring(i) }}>
+                              <Avatar src={people[i].avatar} name={people[i].name} size={16} />
+                            </span>
+                            <span className="truncate">{n}</span>
+                          </span>
+                        ))}
+                      </span>
+                    ) : (
+                      <span className="block truncate text-[15px] font-semibold text-ink">{c.names[0] ?? c.names[1] ?? "On the move"}</span>
+                    )}
+                    <span className="num block text-xs text-muted">
+                      {clock(new Date(c.start), tz)} – {clock(new Date(c.end), tz)}
+                    </span>
+                  </span>
+                  <span className="num shrink-0 text-sm font-bold text-ink">{span(c.end - c.start)}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+
         <div className="mt-6 flex gap-2">
           <button type="button" onClick={onAgain} className="rounded-full bg-ink px-4 py-2 text-sm font-semibold text-paper">
             Watch again
@@ -628,4 +655,90 @@ function Summary({ people, onAgain, back }: { people: readonly Person[]; onAgain
       </div>
     </div>
   );
+}
+
+// ---- Where you met ----
+
+type Crossing = { start: number; end: number; names: [string | null, string | null] };
+const NEAR = 10; // m: this close at the same moment is crossing paths
+const SAME_SPOT = 40; // m: two stops this close are the same place
+
+// Two stops in the same building: the same real place, one inside the other's building, or right
+// next to each other.
+function sameBuilding(a: Visit, b: Visit) {
+  const ga = a.placeReal?.googleId;
+  if (ga && ga === b.placeReal?.googleId) return true;
+  if (a.placeId && a.placeId === b.placeId) return true;
+  const inside = (o: Visit["outline"], q: { lat: number; lng: number }) => !!o && o.length >= 3 && contains(o, q.lat, q.lng);
+  if (inside(a.outline, b) || inside(b.outline, a) || (b.gps && inside(a.outline, b.gps)) || (a.gps && inside(b.outline, a.gps))) return true;
+  return metres(a, b) < SAME_SPOT;
+}
+
+function meet(mine: Visit[], theirs: Visit[], myDots: RoutePoint[], theirDots: RoutePoint[], from: number, to: number) {
+  // Buildings: every stop of either of you, grouped by building (union-find); a group with both of
+  // you in it is one marker.
+  const all = [...mine.map((v) => ({ v, who: 0 as const })), ...theirs.map((v) => ({ v, who: 1 as const }))];
+  const up = all.map((_, i) => i);
+  const root = (i: number): number => (up[i] === i ? i : (up[i] = root(up[i])));
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) if (sameBuilding(all[i].v, all[j].v)) up[root(i)] = root(j);
+  const groups = new Map<number, typeof all>();
+  all.forEach((x, i) => groups.set(root(i), [...(groups.get(root(i)) ?? []), x]));
+  const shared: Shared[] = [];
+  const hide = [new Set<string>(), new Set<string>()] as const;
+  const groupOf = new Map<string, number>(); // (visit id, per person → its shared building)
+  for (const [g, xs] of groups) {
+    if (!xs.some((x) => x.who === 0) || !xs.some((x) => x.who === 1)) continue;
+    // (Its dot: a stop of yours that's inside the building, or the building's middle, or your stop.)
+    const outline = xs.find((x) => x.v.outline && x.v.outline.length >= 3)?.v.outline;
+    const inside = outline && xs.find((x) => contains(outline, x.v.lat, x.v.lng));
+    const at = inside ? inside.v : outline ? { lat: outline.reduce((n, p) => n + p[0], 0) / outline.length, lng: outline.reduce((n, p) => n + p[1], 0) / outline.length } : xs[0].v;
+    shared.push({ key: `g${g}`, at: { lat: at.lat, lng: at.lng }, stops: xs.map((x) => ({ who: x.who, name: x.v.place ?? x.v.auto_name, arrived: +new Date(x.v.arrived_at) })) });
+    for (const x of xs) {
+      hide[x.who].add(x.v.id);
+      groupOf.set(`${x.who}:${x.v.id}`, g);
+    }
+  }
+
+  // Crossings: each minute, where each of you was (at a stop, or along your dots); within NEAR of
+  // each other, or both in the same building, is together. Minutes in a row make one crossing.
+  const dots = [myDots, theirDots].map((d) => [...d].map((p) => ({ t: +new Date(p.at), lat: p.lat, lng: p.lng })).sort((a, b) => a.t - b.t));
+  const stops = [mine, theirs];
+  const cursor = [0, 0];
+  const where = (who: 0 | 1, t: number) => {
+    const v = stops[who].find((x) => +new Date(x.arrived_at) <= t && t < (x.departed_at ? +new Date(x.departed_at) : Infinity));
+    if (v) return { lat: v.lat, lng: v.lng, v };
+    const d = dots[who];
+    while (cursor[who] + 1 < d.length && d[cursor[who] + 1].t <= t) cursor[who]++;
+    const a = d[cursor[who]];
+    const b = d[cursor[who] + 1];
+    if (!a || a.t > t || !b || b.t - a.t > 5 * 60_000) return a && Math.abs(a.t - t) < 60_000 ? { lat: a.lat, lng: a.lng, v: null } : null;
+    const k = (t - a.t) / Math.max(1, b.t - a.t);
+    return { lat: a.lat + (b.lat - a.lat) * k, lng: a.lng + (b.lng - a.lng) * k, v: null };
+  };
+  const crossings: Crossing[] = [];
+  let open: { start: number; last: number; names: [Map<string, number>, Map<string, number>] } | null = null;
+  const close = () => {
+    if (!open) return;
+    const most = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    crossings.push({ start: open.start, end: open.last + 60_000, names: [most(open.names[0]), most(open.names[1])] });
+    open = null;
+  };
+  for (let t = Math.ceil(from / 60_000) * 60_000; t <= to; t += 60_000) {
+    const a = where(0, t);
+    const b = where(1, t);
+    const same =
+      !!a && !!b && ((a.v && b.v && groupOf.get(`0:${a.v.id}`) !== undefined && groupOf.get(`0:${a.v.id}`) === groupOf.get(`1:${b.v.id}`)) || metres(a, b) <= NEAR);
+    if (!same) {
+      if (open && t - open.last > 2 * 60_000) close(); // (a minute or two apart is still together)
+      continue;
+    }
+    open ??= { start: t, last: t, names: [new Map(), new Map()] };
+    open.last = t;
+    [a, b].forEach((x, i) => {
+      const n = x.v ? (x.v.place ?? x.v.auto_name) : null;
+      if (n) open!.names[i].set(n, (open!.names[i].get(n) ?? 0) + 1);
+    });
+  }
+  close();
+  return { shared, hide, crossings };
 }

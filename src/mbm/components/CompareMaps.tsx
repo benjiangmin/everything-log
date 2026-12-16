@@ -1,19 +1,21 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
-import { APIProvider, Map as GoogleMap } from "@vis.gl/react-google-maps";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { APIProvider, Map as GoogleMap, useMap } from "@vis.gl/react-google-maps";
 import { readDark, readDarkServer, subscribeDark } from "@/components/ui/theme";
 import type { Activity, Block, LockedTrip, RoutePoint, Visit } from "@/mbm/data";
 import type { Trip } from "@/mbm/trips";
 import { useMapLook } from "@/mbm/mapLook";
 import { paintOf, type RouteColor } from "@/mbm/mapLooks";
-import { groundFor, KEY, stylesFor } from "./mapBits";
-import DayMapInner, { Follow, type Focus, type Who } from "./DayMapInner";
+import { groundFor, HtmlMarker, KEY, stylesFor } from "./mapBits";
+import Avatar from "./Avatar";
+import DayMapInner, { type Focus, type Who } from "./DayMapInner";
 
 // Compare's maps: one map with both of you on it, or (when you're far apart) one map each, side by
 // side. Each of you drawn by the Day page's own map (DayMapInner as a layer): the same snapped
-// routes, stops and buildings as your Day page and their profile. The camera: the Day page's own
-// (Follow), keeping what each of you is doing in view.
+// routes, stops and buildings as your Day page and their profile. A building you both went to is
+// one marker, with each of your names for it. The camera (Camera, below) keeps what you're both
+// doing in view, and doesn't change its mind.
 
 export type Layer = {
   visits: Visit[];
@@ -28,11 +30,16 @@ export type Layer = {
   route: RouteColor;
   theirs: boolean; // (someone else's day: drawn from what they share, nothing saved)
 };
-export type Live = { focus: Focus | null; walk: { start: number; end: number; t: number; color: string } | null; who: Who; spots: { lat: number; lng: number }[]; what: string };
+export type Live = { focus: Focus | null; walk: { start: number; end: number; t: number; color: string } | null; who: Who; spots: { lat: number; lng: number }[] };
+// A building you both went to: where its marker goes, and each of your stops there.
+export type Shared = { key: string; at: { lat: number; lng: number }; stops: { who: 0 | 1; name: string | null; arrived: number }[] };
 
 export default function CompareMaps({
   layers,
   live,
+  people,
+  shared,
+  hide,
   t,
   tz,
   split,
@@ -40,6 +47,9 @@ export default function CompareMaps({
 }: {
   layers: readonly [Layer, Layer];
   live: readonly [Live, Live];
+  people: readonly { name: string; avatar: string | null; ring: string }[];
+  shared: Shared[];
+  hide: readonly [Set<string>, Set<string>]; // (each of your stops drawn as a Shared one instead)
   t: number;
   tz: string;
   split: boolean;
@@ -49,7 +59,7 @@ export default function CompareMaps({
   const look = useMapLook();
   if (!KEY) return <p className="m-6 rounded-card bg-surface px-5 py-4 text-sm text-muted">The map needs NEXT_PUBLIC_GOOGLE_MAPS_KEY.</p>;
   const first = live[0].spots[0] ?? live[1].spots[0] ?? layers[0].visits[0] ?? layers[1].visits[0] ?? { lat: 43.0731, lng: -89.4012 };
-  const map = (id: string, which: number[], side: { left: number; right: number }) => (
+  const map = (id: string, which: (0 | 1)[], side: { left: number; right: number }) => (
     <GoogleMap
       id={id}
       defaultCenter={first}
@@ -84,9 +94,14 @@ export default function CompareMaps({
           walk={live[i].walk}
           until={t}
           who={live[i].who}
+          hideStops={hide[i]}
         />
       ))}
-      <Follow spots={which.flatMap((i) => live[i].spots)} cover={{ top: cover.top, bottom: cover.bottom, ...side }} what={which.map((i) => live[i].what).join("|")} />
+      {shared.map((s) => {
+        const here = s.stops.filter((x) => which.includes(x.who) && x.arrived <= t);
+        return here.length ? <SharedStop key={s.key} at={s.at} stops={here} people={people} /> : null;
+      })}
+      <Camera spots={which.flatMap((i) => live[i].spots)} cover={{ top: cover.top, bottom: cover.bottom, ...side }} />
     </GoogleMap>
   );
   return (
@@ -102,4 +117,108 @@ export default function CompareMaps({
       )}
     </APIProvider>
   );
+}
+
+// A building you both went to: one dot, and over it each of your names for it, with your picture
+// (one name, both pictures, when you call it the same thing).
+function SharedStop({ at, stops, people }: { at: { lat: number; lng: number }; stops: Shared["stops"]; people: readonly { name: string; avatar: string | null; ring: string }[] }) {
+  const names = new Map<string, Set<0 | 1>>();
+  for (const s of stops) {
+    const n = s.name ?? "Unnamed stop";
+    const k = [...names.keys()].find((x) => x.toLowerCase() === n.toLowerCase()) ?? n;
+    names.set(k, (names.get(k) ?? new Set()).add(s.who));
+  }
+  return (
+    <HtmlMarker position={at} zIndex={4} passive>
+      <span className="flex flex-col items-center">
+        <span className="mb-1 flex flex-col items-stretch gap-0.5 rounded-[12px] bg-paper/95 p-1 shadow-md ring-1 ring-[#3e281b]/15">
+          {[...names.entries()].map(([name, who]) => (
+            <span key={name} className="flex items-center gap-1.5 whitespace-nowrap py-px pl-0.5 pr-2 text-[12px] font-semibold text-[#3e281b]">
+              <span className="flex -space-x-1.5">
+                {[...who].sort().map((w) => (
+                  <span key={w} className="rounded-full p-[1.5px]" style={{ background: people[w].ring }}>
+                    <Avatar src={people[w].avatar} name={people[w].name} size={16} />
+                  </span>
+                ))}
+              </span>
+              <span className="max-w-[11rem] truncate">{name}</span>
+            </span>
+          ))}
+        </span>
+        <span className="block size-4 rounded-full border-2 border-[#3e281b] bg-[#faf6f0] shadow" />
+      </span>
+    </HtmlMarker>
+  );
+}
+
+// The camera: everything both of you are doing now kept in the clear part of the map (not under
+// the bars and lists over it). It moves straight away when something's out of view, zoomed out
+// as far as it takes. It only zooms in when what's there has stayed small for a while (HOLD), so
+// a short stop between two trips doesn't zoom in and straight back out again.
+const HOLD = 1500; // ms
+const CLOSEST = 17;
+function Camera({ spots, cover }: { spots: { lat: number; lng: number }[]; cover: { top: number; bottom: number; left: number; right: number } }) {
+  const map = useMap();
+  const latest = useRef({ spots, cover });
+  const closerSince = useRef<number | null>(null);
+  const [again, setAgain] = useState(0);
+  const key = spots.map((s) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`).join(";");
+  useEffect(() => {
+    latest.current = { spots, cover };
+  });
+  useEffect(() => {
+    const { spots, cover } = latest.current;
+    if (!map || !spots.length) return;
+    const div = map.getDiv();
+    const w = div.clientWidth || 800;
+    const h = div.clientHeight || 600;
+    // (Room to show things in: the map less what covers it, less a margin. Never less than a bit.)
+    const roomW = Math.max(120, w - cover.left - cover.right - 80);
+    const roomH = Math.max(120, h - cover.top - cover.bottom - 80);
+    // Web Mercator, in world pixels at zoom 0 (256 across).
+    const X = (lng: number) => ((lng + 180) / 360) * 256;
+    const Y = (lat: number) => {
+      const s = Math.sin((lat * Math.PI) / 180);
+      return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256;
+    };
+    const xs = spots.map((s) => X(s.lng));
+    const ys = spots.map((s) => Y(s.lat));
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const fit = Math.min(CLOSEST, Math.floor(Math.min(Math.log2(roomW / Math.max(1e-9, x1 - x0)), Math.log2(roomH / Math.max(1e-9, y1 - y0)))));
+    const z = map.getZoom() ?? fit;
+    const c = map.getCenter();
+    // Where each spot is on screen now: all in the clear part?
+    const clear =
+      !!c &&
+      spots.every((s, i) => {
+        const k = 2 ** z;
+        const sx = (xs[i] - X(c.lng())) * k + w / 2;
+        const sy = (ys[i] - Y(c.lat())) * k + h / 2;
+        return sx >= cover.left + 20 && sx <= w - cover.right - 20 && sy >= cover.top + 20 && sy <= h - cover.bottom - 20;
+      });
+    let to: number | null = null;
+    if (!clear) to = Math.min(fit, z); // (out of view: go to it now, zoomed out if it takes that, never in)
+    else if (fit > z) {
+      // (Could be closer: only once it's stayed that way a while.)
+      const now = performance.now();
+      closerSince.current ??= now;
+      if (now - closerSince.current >= HOLD) to = fit;
+      else {
+        const wait = setTimeout(() => setAgain((n) => n + 1), HOLD - (now - closerSince.current) + 20);
+        return () => clearTimeout(wait);
+      }
+    }
+    if (fit <= z) closerSince.current = null;
+    if (to === null) return;
+    closerSince.current = null;
+    // The middle of it, in the middle of the clear part of the map.
+    const k = 2 ** to;
+    const cx = (x0 + x1) / 2 - ((cover.right - cover.left) / 2) / k;
+    const cy = (y0 + y1) / 2 + ((cover.bottom - cover.top) / 2) / k;
+    const lng = (cx / 256) * 360 - 180;
+    const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * cy) / 256))) * 180) / Math.PI;
+    if (to !== z) map.setZoom(to);
+    map.panTo({ lat, lng });
+  }, [map, key, again, cover.top, cover.bottom, cover.left, cover.right]);
+  return null;
 }

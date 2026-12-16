@@ -615,7 +615,7 @@ function Wide({ p, tz, renderedAt, pinnedBars }: { p: Profile; tz: string; rende
           {!self && p.sees.map && p.sees.bar && (
             <Link
               href={`/social/${p.username}/compare${p.today ? "" : `?day=${p.day}`}`}
-              className="flex items-center justify-center gap-2 rounded-full bg-ink px-4 py-3 text-sm font-semibold text-paper transition-[filter,transform] hover:brightness-110 active:scale-[0.99]"
+              className="flex items-center justify-center gap-2 rounded-[12px] bg-ink px-4 py-3 text-sm font-semibold text-paper transition-[filter,transform] hover:brightness-110 active:scale-[0.99]"
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                 <circle cx="8" cy="9" r="3.2" />
