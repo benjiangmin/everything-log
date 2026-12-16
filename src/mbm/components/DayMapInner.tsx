@@ -473,11 +473,18 @@ function DayMapAll({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- (until: only through reached)
     [visits, reached, hideStops],
   );
+  // (Compare: the stop this person's at now, if any; their picture is lifted over it.)
+  const whoStop = who ? (visits.find((x) => +new Date(x.arrived_at) <= who.t && who.t < (x.departed_at ? +new Date(x.departed_at) : Infinity)) ?? null) : null;
   const small = useSmall();
   const DOT = small ? 12 : 16;
   const LABEL_H = small ? 17 : 20;
   const labels = useMemo(() => {
     const keep = [];
+    // (Compare: someone's picture lifted over the stop they're at: names kept out from under it.)
+    if (whoStop) {
+      const { x, y } = worldPxOf(whoStop, zoom);
+      keep.push({ l: x - 26 + (who?.nudge ?? 0), t: y - LIFT - 48, r: x + 26 + (who?.nudge ?? 0), b: y - LIFT + 2 });
+    }
     if (here && liveColor) {
       const { x, y } = worldPxOf(here.at, zoom);
       keep.push({ l: x - 24, t: y - DOT / 2 - 64, r: x + 24, b: y - DOT / 2 + 2 }); // (your picture)
@@ -489,7 +496,7 @@ function DayMapAll({
         return { id: v.id, lat: v.lat, lng: v.lng, name, width: textWidth(name, small) + (small ? 12 : 16), first: !!v.place };
       });
     return placeLabels(stops, zoom, { dot: DOT, h: LABEL_H, gap: 3, keep });
-  }, [shownStops, zoom, here, liveColor, hereSpot, small, DOT, LABEL_H]);
+  }, [shownStops, zoom, here, liveColor, hereSpot, small, DOT, LABEL_H, whoStop, who?.nudge]);
   const nothingLit = !pointed && lit !== null && lit.stops.size === 0 && lit.trip.size === 0;
   // (Compare: nothing dimmed or recolored: each of you always in your own route color.)
   const dimming = !layer && ((lit !== null && !nothingLit) || !!pin?.at);
@@ -3336,7 +3343,11 @@ function ZoomOf({ onZoom }: { onZoom: (z: number) => void }) {
 // one drawn, so the picture rides the snapped line), else at the stop they last left. Their
 // picture ringed in their route's color, what they were doing under it. Where that is goes back
 // (onAt) for the camera.
-export type Who = { t: number; avatar: string | null; name: string; ring: string; doing: { name: string; color: string } | null; onAt?: (at: Spot | null) => void };
+// (Compare) Someone's picture: on their route as they go, or, at a stop, lifted over it on a
+// string (LIFT px from the dot's middle) so the stop's name shows under it. Over the routes and
+// stops (the routes never cover anything). nudge: moved sideways, when you're both at one place.
+export type Who = { t: number; avatar: string | null; name: string; ring: string; nudge?: number; onAt?: (at: Spot | null) => void };
+const LIFT = 40;
 function WhoMarker({ who, trips, visits }: { who: Who; trips: Trip[]; visits: Visit[] }) {
   const t = who.t;
   let at: Spot | null = null;
@@ -3374,17 +3385,35 @@ function WhoMarker({ who, trips, visits }: { who: Who; trips: Trip[]; visits: Vi
     // eslint-disable-next-line react-hooks/exhaustive-deps -- (each time it moves a little)
   }, [key]);
   if (!at) return null;
+  const nudge = who.nudge ?? 0;
+  const face = (
+    <span className="block rounded-full p-[3px] shadow-lg" style={{ background: who.ring }}>
+      <Avatar src={who.avatar} name={who.name} size={40} />
+    </span>
+  );
+  if (!v)
+    // (On the move: on the route, its middle on where they are.)
+    return (
+      <HtmlMarker position={at} zIndex={20} passive above>
+        <span className="block" style={{ transform: `translate(${nudge}px, 50%)` }}>
+          {face}
+        </span>
+      </HtmlMarker>
+    );
+  // (At a stop: the string from the dot's middle up (under the stop and its name), the picture on top.)
+  const DOT_MID = 8;
   return (
-    <HtmlMarker position={at} zIndex={20} passive>
-      <span className="flex flex-col items-center">
-        <span className="rounded-full p-[3px] shadow-lg" style={{ background: who.ring }}>
-          <Avatar src={who.avatar} name={who.name} size={40} />
+    <>
+      <HtmlMarker position={at} zIndex={0} passive above>
+        <svg width={Math.abs(nudge) * 2 + 4} height={LIFT + DOT_MID} aria-hidden="true" className="block overflow-visible">
+          <line x1={Math.abs(nudge) + 2} y1={LIFT + DOT_MID} x2={Math.abs(nudge) + 2 + nudge} y2={0} stroke={who.ring} strokeWidth={2} strokeLinecap="round" />
+        </svg>
+      </HtmlMarker>
+      <HtmlMarker position={at} zIndex={20} passive above>
+        <span className="block" style={{ transform: `translate(${nudge}px, ${-(LIFT + DOT_MID)}px)` }}>
+          {face}
         </span>
-        <span className="mt-1 flex max-w-40 items-center gap-1.5 whitespace-nowrap rounded-full bg-paper px-2 py-0.5 text-[11px] font-semibold text-ink shadow ring-1 ring-line">
-          <span className="size-2 shrink-0 rounded-full" style={{ background: who.doing?.color ?? "var(--line)" }} />
-          <span className="truncate">{who.doing?.name ?? who.name}</span>
-        </span>
-      </span>
-    </HtmlMarker>
+      </HtmlMarker>
+    </>
   );
 }

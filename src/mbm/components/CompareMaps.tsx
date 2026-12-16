@@ -119,8 +119,9 @@ export default function CompareMaps({
   );
 }
 
-// A building you both went to: one dot, and over it each of your names for it, with your picture
-// (one name, both pictures, when you call it the same thing).
+// A building you both went to: one dot, and under it each of your names for it, with your picture
+// (one name, both pictures, when you call it the same thing). In the stops' own brown; under the
+// dot, as your pictures go over it. Over the routes, like every stop.
 function SharedStop({ at, stops, people }: { at: { lat: number; lng: number }; stops: Shared["stops"]; people: readonly { name: string; avatar: string | null; ring: string }[] }) {
   const names = new Map<string, Set<0 | 1>>();
   for (const s of stops) {
@@ -129,15 +130,16 @@ function SharedStop({ at, stops, people }: { at: { lat: number; lng: number }; s
     names.set(k, (names.get(k) ?? new Set()).add(s.who));
   }
   return (
-    <HtmlMarker position={at} zIndex={4} passive>
-      <span className="flex flex-col items-center">
-        <span className="mb-1 flex flex-col items-stretch gap-0.5 rounded-[12px] bg-paper/95 p-1 shadow-md ring-1 ring-[#3e281b]/15">
+    <HtmlMarker position={at} zIndex={2} passive above>
+      <span className="relative block">
+        <span className="block size-4 rounded-full border-2 border-[#3e281b] bg-[#faf6f0] shadow" />
+        <span className="absolute left-1/2 top-full mt-1 flex -translate-x-1/2 flex-col items-center gap-0.5">
           {[...names.entries()].map(([name, who]) => (
-            <span key={name} className="flex items-center gap-1.5 whitespace-nowrap py-px pl-0.5 pr-2 text-[12px] font-semibold text-[#3e281b]">
+            <span key={name} className="flex items-center gap-1 whitespace-nowrap rounded-full bg-[#3e281b] py-0.5 pl-0.5 pr-2 text-[11px] font-semibold text-[#faf6f0] shadow-sm">
               <span className="flex -space-x-1.5">
                 {[...who].sort().map((w) => (
                   <span key={w} className="rounded-full p-[1.5px]" style={{ background: people[w].ring }}>
-                    <Avatar src={people[w].avatar} name={people[w].name} size={16} />
+                    <Avatar src={people[w].avatar} name={people[w].name} size={14} />
                   </span>
                 ))}
               </span>
@@ -145,7 +147,6 @@ function SharedStop({ at, stops, people }: { at: { lat: number; lng: number }; s
             </span>
           ))}
         </span>
-        <span className="block size-4 rounded-full border-2 border-[#3e281b] bg-[#faf6f0] shadow" />
       </span>
     </HtmlMarker>
   );

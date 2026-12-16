@@ -229,7 +229,8 @@ export default function Compare({
       focus: s ? { start: s.start, end: s.end, kind: s.moving ? "moving" : s.gap ? "any" : "still" } : null,
       // (Drawn in your route's color, as it stays once drawn.)
       walk: s && (s.moving || s.gap) ? { start: s.start, end: s.end, t, color: x.ring } : null,
-      who: { t, avatar: x.avatar, name: x.name, ring: x.ring, doing: s && !s.gap ? { name: s.name, color: s.color } : null, onAt: i === 0 ? onAt0 : onAt1 },
+      // (Both at one place: side by side, not one on top of the other.)
+      who: { t, avatar: x.avatar, name: x.name, ring: x.ring, nudge: !split && at[0] && at[1] && apart < 40 ? (i === 0 ? -24 : 24) : 0, onAt: i === 0 ? onAt0 : onAt1 },
       spots: [...(pos ? [pos] : []), ...thin(tripDots), ...stops],
     };
   }) as unknown as readonly [Live, Live];
@@ -439,22 +440,23 @@ function Story({ person, t, tz, label, right = false }: { person: Person; t: num
             const now = i === shown.length - 1 && t < s.end;
             const ms = now ? Math.max(60_000, t - s.start) : s.end - s.start;
             return (
-              <li key={s.start} className={`reflect-in relative flex gap-3 rounded-[16px] px-2 py-2.5 transition-colors ${now ? "bg-surface/80" : ""}`}>
+              // (The one playing now: in brown, its words in paper.)
+              <li key={s.start} className={`reflect-in relative flex gap-3 rounded-[16px] px-2 py-2.5 transition-colors ${now ? "bg-[#3e281b] text-[#faf6f0]" : ""}`}>
                 <span aria-hidden="true" className="relative flex w-3 shrink-0 justify-center">
                   <span className="absolute inset-y-[-10px] w-[3px] rounded-full" style={{ background: s.gap ? "var(--line)" : `color-mix(in srgb, ${s.color} 45%, transparent)` }} />
-                  <span className="relative mt-1.5 size-3 rounded-full ring-[3px] ring-paper" style={{ background: s.color }} />
+                  <span className={`relative mt-1.5 size-3 rounded-full ring-[3px] ${now ? "ring-[#faf6f0]" : "ring-paper"}`} style={{ background: s.color }} />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline justify-between gap-2">
-                    <span className={`truncate font-display text-[15px] font-semibold ${s.gap ? "text-muted" : ""}`}>{s.name}</span>
-                    <span className="num shrink-0 text-sm font-semibold" style={{ color: s.gap ? "var(--muted)" : s.color }}>
+                    <span className={`truncate font-display text-[15px] font-semibold ${now ? "" : s.gap ? "text-muted" : ""}`}>{s.name}</span>
+                    <span className="num shrink-0 text-sm font-semibold" style={{ color: now ? "#faf6f0" : s.gap ? "var(--muted)" : s.color }}>
                       {span(ms)}
                     </span>
                   </span>
-                  <span className="num block text-xs text-muted">
+                  <span className={`num block text-xs ${now ? "text-[#faf6f0]/70" : "text-muted"}`}>
                     {clock(new Date(s.start), tz)} – {clock(new Date(s.end), tz)}
                   </span>
-                  {s.where && <span className="mt-0.5 block truncate text-xs text-muted">{s.where}</span>}
+                  {s.where && <span className={`mt-0.5 block truncate text-xs ${now ? "text-[#faf6f0]/70" : "text-muted"}`}>{s.where}</span>}
                 </span>
               </li>
             );
