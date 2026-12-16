@@ -73,38 +73,48 @@ async function Test({ searchParams }: { searchParams: Promise<Record<string, str
   return <OutlineTest compared={compared} />;
 }
 
-// Google's building for a place: its outline(s), as [lat, lng] rings, and its entrances.
-async function googleBuilding(placeId: string, key: string): Promise<{ ok: true; outlines: [number, number][][]; entrances: { lat: number; lng: number; preferred: boolean }[]; shape: string } | { ok: false; status: string }> {
+// Google's building for a place (Geocoding API v4, "search destinations": where outlines moved
+// from v3, which answers without them): the place's own outline when it's a building, else the
+// building it's in; and its entrances. As [lat, lng] rings.
+type Poly = { type: string; coordinates: unknown };
+type View = { displayName?: { text?: string }; structureType?: string; displayPolygon?: Poly };
+async function googleBuilding(
+  placeId: string,
+  key: string,
+): Promise<{ ok: true; outlines: [number, number][][]; entrances: { lat: number; lng: number; preferred: boolean }[]; shape: string } | { ok: false; status: string }> {
   try {
-    const url = `https://maps.googleapis.com/maps/api/geocode/json?place_id=${encodeURIComponent(placeId)}&extra_computations=BUILDING_AND_ENTRANCES&key=${encodeURIComponent(key)}`;
-    const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
-    type Buildings = { building_outlines?: { display_polygon?: { type: string; coordinates: unknown } }[] }[];
-    type Entrances = { location: { lat: number; lng: number }; entrance_tags?: string[] }[];
+    const res = await fetch("https://geocode.googleapis.com/v4/geocode/destinations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": "*" },
+      body: JSON.stringify({ place: `places/${placeId}` }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
     const body = (await res.json()) as {
-      status: string;
-      error_message?: string;
-      buildings?: Buildings;
-      entrances?: Entrances;
-      results?: { buildings?: Buildings; entrances?: Entrances; types?: string[] }[];
+      error?: { status?: string; message?: string };
+      destinations?: {
+        primary?: View;
+        containingPlaces?: View[];
+        entrances?: { location?: { latitude?: number; longitude?: number; lat?: number; lng?: number }; tags?: string[]; entranceTags?: string[] }[];
+      }[];
     };
-    // (Where its answer has what: the keys at the top and in the first result, to see it.)
-    const r0 = body.results?.[0];
-    const shape = `top: ${Object.keys(body).join(", ")} · result: ${r0 ? Object.keys(r0).join(", ") : "none"} · types: ${(r0?.types ?? []).join(", ")}`;
-    // (The building can be at the top, or in the result.)
-    if (!body.buildings && r0?.buildings) body.buildings = r0.buildings;
-    if (!body.entrances && r0?.entrances) body.entrances = r0.entrances;
     // (Google's message, never the key: it isn't in it, but just in case.)
-    if (body.status !== "OK") return { ok: false, status: `${body.status}${body.error_message ? `: ${body.error_message.split(key).join("…")}` : ""}` };
+    if (!res.ok || body.error) return { ok: false, status: `${body.error?.status ?? res.status}${body.error?.message ? `: ${body.error.message.split(key).join("…")}` : ""}` };
+    const d = body.destinations?.[0];
+    const views = [d?.primary, ...(d?.containingPlaces ?? [])].filter((v): v is View => !!v);
+    // (What it said each was, for reading the result: a POINT inside a BUILDING inside GROUNDS…)
+    const shape = views.map((v) => `${v.structureType ?? "?"}${v.displayPolygon ? "▢" : ""} ${v.displayName?.text ?? ""}`.trim()).join(" ⊂ ") || "nothing";
+    const building = views.find((v) => v.structureType === "BUILDING" && v.displayPolygon);
     const outlines: [number, number][][] = [];
-    for (const b of body.buildings ?? [])
-      for (const o of b.building_outlines ?? []) {
-        const p = o.display_polygon;
-        if (!p) continue;
-        // GeoJSON: [lng, lat]. A Polygon's outer ring, or each MultiPolygon piece's.
-        const rings = p.type === "MultiPolygon" ? (p.coordinates as number[][][][]).map((x) => x[0]) : [(p.coordinates as number[][][])[0]];
-        for (const r of rings) if (r?.length >= 3) outlines.push(r.map(([lng, lat]) => [lat, lng] as [number, number]));
-      }
-    const entrances = (body.entrances ?? []).map((e) => ({ lat: e.location.lat, lng: e.location.lng, preferred: (e.entrance_tags ?? []).includes("PREFERRED") }));
+    const p = building?.displayPolygon;
+    if (p) {
+      // GeoJSON: [lng, lat]. A Polygon's outer ring, or each MultiPolygon piece's.
+      const rings = p.type === "MultiPolygon" ? (p.coordinates as number[][][][]).map((x) => x[0]) : [(p.coordinates as number[][][])[0]];
+      for (const r of rings) if (r?.length >= 3) outlines.push(r.map(([lng, lat]) => [lat, lng] as [number, number]));
+    }
+    const entrances = (d?.entrances ?? [])
+      .map((e) => ({ lat: e.location?.latitude ?? e.location?.lat, lng: e.location?.longitude ?? e.location?.lng, preferred: [...(e.tags ?? []), ...(e.entranceTags ?? [])].includes("PREFERRED") }))
+      .filter((e): e is { lat: number; lng: number; preferred: boolean } => typeof e.lat === "number" && typeof e.lng === "number");
     return { ok: true, outlines, entrances, shape };
   } catch (e) {
     return { ok: false, status: e instanceof Error ? e.message : "failed" };
