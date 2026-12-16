@@ -158,6 +158,9 @@ function SharedStop({ at, stops, people }: { at: { lat: number; lng: number }; s
 const HOLD = 1500; // ms
 const CLOSEST = 17;
 const GLIDE = 900; // ms
+const SIDE = 130; // px: kept clear either side of the dots (a stop's name can sit beside it)
+const ABOVE = 110; // px: over the top one (a picture resting on a name)
+const BELOW = 50; // px: under the bottom one (a name can go under its dot)
 // Web Mercator, in world pixels at zoom 0 (256 across).
 const X = (lng: number) => ((lng + 180) / 360) * 256;
 const Y = (lat: number) => {
@@ -184,9 +187,11 @@ function Camera({ spots, cover }: { spots: { lat: number; lng: number }[]; cover
     const div = map.getDiv();
     const w = div.clientWidth || 800;
     const h = div.clientHeight || 600;
-    // (Room to show things in: the map less what covers it, less a margin. Never less than a bit.)
-    const roomW = Math.max(120, w - cover.left - cover.right - 100);
-    const roomH = Math.max(120, h - cover.top - cover.bottom - 100);
+    // (Room to show things in: the map less what covers it, less room round the dots for what's
+    // drawn beside and over them: a name either side (SIDE), a picture and a name above (ABOVE).
+    // Never less than a bit.)
+    const roomW = Math.max(120, w - cover.left - cover.right - 2 * SIDE);
+    const roomH = Math.max(120, h - cover.top - cover.bottom - ABOVE - BELOW);
     const xs = spots.map((s) => X(s.lng));
     const ys = spots.map((s) => Y(s.lat));
     const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
@@ -199,7 +204,7 @@ function Camera({ spots, cover }: { spots: { lat: number; lng: number }[]; cover
     const clear = xs.every((x, i) => {
       const sx = (x - now.x) * k0 + w / 2;
       const sy = (ys[i] - now.y) * k0 + h / 2;
-      return sx >= cover.left + 24 && sx <= w - cover.right - 24 && sy >= cover.top + 24 && sy <= h - cover.bottom - 24;
+      return sx >= cover.left + SIDE / 2 && sx <= w - cover.right - SIDE / 2 && sy >= cover.top + ABOVE * 0.75 && sy <= h - cover.bottom - BELOW / 2;
     });
     let to: number | null = null;
     if (!clear) to = Math.min(fit, now.z); // (out of view: there now, zoomed out if it takes that, never in)
@@ -217,7 +222,8 @@ function Camera({ spots, cover }: { spots: { lat: number; lng: number }[]; cover
     closerSince.current = null;
     // The middle of it, in the middle of the clear part of the map.
     const k = 2 ** to;
-    const target = { x: (x0 + x1) / 2 - (cover.left - cover.right) / 2 / k, y: (y0 + y1) / 2 - (cover.top - cover.bottom) / 2 / k, z: to };
+    // (A little low, by what's drawn above the dots.)
+    const target = { x: (x0 + x1) / 2 - (cover.left - cover.right) / 2 / k, y: (y0 + y1) / 2 - (cover.top + ABOVE - cover.bottom - BELOW) / 2 / k, z: to };
     // Glide there from where the camera is right now.
     cancelAnimationFrame(glide.current?.raf ?? 0);
     const c1 = map.getCenter();
