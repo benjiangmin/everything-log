@@ -9,6 +9,7 @@ import { createPortal } from "react-dom";
 import { forgetDrawings, forgetDrawingsLike, lockDay, saveDrawn, unlockDay, lookupPlaceOutline, moveStop, myPlaces, pastDrawings, rememberedRoute, removeStop, markBusStop, markBusStopAt, unmarkBusStop, nameBusStop, reportRoute, saveDrawing, savedDrawings, trustedRoutes, saveBlock, setPlaceOutline, setStopOutline, setStopPlace, stopWasReally, trailCells, type PlaceLite, type PlacePick } from "@/app/mbm/actions";
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 import Avatar from "./Avatar";
+import TimeSpan from "./TimeSpan";
 
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { PATH_ENGINE } from "@/mbm/engine";
@@ -164,7 +165,13 @@ function DayMapAll({
   // map (another day) never flashes white, at night especially.
   const [painted, setPainted] = useState(false);
   // What the pointer is on: trips under it (several, where paths overlap) or a stop.
-  const [pointed, setPointed] = useState<{ trips: string[]; stops: string[]; guesses?: string[]; waits?: Span[]; busName?: string | null; x: number; y: number; cover?: number; under?: number; gap?: number } | null>(null);
+  const [pointed, setPointed] = useState<{ trips: string[]; stops: string[]; guesses?: string[]; waits?: Span[]; busName?: string | null; x: number; y: number; cover?: number; under?: number; gap?: number; avoid?: Box } | null>(null);
+  // Where the bubble goes, kept up to date as the pointer moves (the bubble moved straight there),
+  // and what it's about: the map's only drawn again when what's pointed at changes. (It was drawn
+  // again, and the day bar told, on every move of the pointer: the bubble lagged behind.)
+  const tipAt = useRef<{ x: number; y: number; under?: number; gap?: number; cover: number; avoid?: Box }>({ x: 0, y: 0, cover: 0 });
+  const tipMove = useRef<(() => void) | null>(null);
+  const pointedSig = useRef("");
   const [openBus, setOpenBus] = useState<BusWait | null>(null);
   const [openWait, setOpenWait] = useState<RideWait | null>(null);
   // (103) Waiting at one of your bus stops this day: each time your dots stayed by it (35 m) a
@@ -390,7 +397,7 @@ function DayMapAll({
   // or a wobble at a thing's edge, doesn't flash everything back and forth. Pointing at something
   // straight away.
   const letGo = useRef(0);
-  type Pointing = { trips: string[]; stops: string[]; guesses?: string[]; waits?: Span[]; busName?: string | null; x: number; y: number; under?: number; gap?: number };
+  type Pointing = { trips: string[]; stops: string[]; guesses?: string[]; waits?: Span[]; busName?: string | null; x: number; y: number; under?: number; gap?: number; avoid?: Box };
   const point = (p: Pointing | null) => {
     window.clearTimeout(letGo.current);
     if (p) return pointNow(p);
@@ -400,7 +407,13 @@ function DayMapAll({
     // (Just to look at: no bubbles. Someone's profile still lights up what you point at, and tells
     // their bar: onPointer.)
     if (p && viewOnly && !onPointer) return;
-    setPointed(p && { ...p, cover: coveredIn(box.current) });
+    if (p) {
+      tipAt.current = { x: p.x, y: p.y, under: p.under, gap: p.gap, avoid: p.avoid, cover: coveredIn(box.current) };
+      const sig = JSON.stringify([p.trips, p.stops, p.guesses ?? [], (p.waits ?? []).map((w) => w.start), p.busName ?? null]);
+      if (sig === pointedSig.current) return tipMove.current?.(); // (the same thing: just the bubble moves)
+      pointedSig.current = sig;
+    } else pointedSig.current = "";
+    setPointed(p && { ...p, cover: tipAt.current.cover });
     if (!onPointer) return;
     if (!p) return onPointer(null);
     const at = p.stops.length ? placeTime(visits.filter((v) => p.stops.includes(v.id)), blocks, activities, day, { visits, points, trips }) : null;
@@ -418,10 +431,28 @@ function DayMapAll({
   };
   // A stop's bubble: always in the same place, centered over its marker (not wherever the
   // pointer came in), with room between them (gap).
-  const overStop = (el: HTMLElement) => {
+  // (v: its building kept clear too, by AVOID px: the bubble never over any of it.)
+  const overStop = (el: HTMLElement, v?: Visit) => {
     const r = box.current?.getBoundingClientRect();
     const m = el.getBoundingClientRect();
-    return r ? { x: m.left + m.width / 2 - r.left, y: m.top - r.top, under: m.bottom - r.top, gap: 22 } : { x: 0, y: 0 };
+    if (!r) return { x: 0, y: 0 };
+    const x = m.left + m.width / 2 - r.left;
+    let avoid: Box = { l: m.left - r.left, t: m.top - r.top, r: m.right - r.left, b: m.bottom - r.top };
+    const o = v?.outline;
+    if (o && o.length >= 3) {
+      // (The building, on screen: where its corners are from the stop's spot (the marker's
+      // bottom middle), at this zoom.)
+      const at = worldPxOf(v, zoom);
+      const ax = x;
+      const ay = m.bottom - r.top;
+      for (const [la, ln] of o) {
+        const p = worldPxOf({ lat: la, lng: ln }, zoom);
+        const px = ax + (p.x - at.x);
+        const py = ay + (p.y - at.y);
+        avoid = { l: Math.min(avoid.l, px), t: Math.min(avoid.t, py), r: Math.max(avoid.r, px), b: Math.max(avoid.b, py) };
+      }
+    }
+    return { x, y: m.top - r.top, under: m.bottom - r.top, gap: 22, avoid };
   };
   // Where you are now (today only): the stop you haven't left, if it's the latest thing the phone
   // knows (or the last stop, while your newest dot is still in its building); otherwise the last dot.
@@ -490,7 +521,7 @@ function DayMapAll({
   // (Compare: the stop this person's at now, if any; their picture sits on its name.)
   const whoStop = who ? (visits.find((x) => +new Date(x.arrived_at) <= who.t && who.t < (x.departed_at ? +new Date(x.departed_at) : Infinity)) ?? null) : null;
   const small = useSmall();
-  const DOT = small ? 12 : 16;
+  const DOT = small ? 24 : 32; // (doubled, Dec 15: to see how it looks)
   const LABEL_H = small ? 17 : 20;
   const labels = useMemo(() => {
     const keep = [];
@@ -637,7 +668,7 @@ function DayMapAll({
                   point(null);
                   setOpen(v);
                 }}
-                onMouseEnter={(e) => gestures !== "none" && open?.id !== v.id && point({ trips: [], stops: samePlace(visits, v).map((x) => x.id), ...overStop(e.currentTarget) })}
+                onMouseEnter={(e) => gestures !== "none" && open?.id !== v.id && point({ trips: [], stops: samePlace(visits, v).map((x) => x.id), ...overStop(e.currentTarget, v) })}
                 onMouseLeave={() => point(null)}
                 aria-label={name ?? "Unnamed stop"}
                 className={`relative flex cursor-pointer flex-col items-center transition-[opacity,transform] duration-150 ${dim ? "opacity-35" : ""} ${on && !replay ? "scale-125" : ""}`}
@@ -775,8 +806,8 @@ function DayMapAll({
             setReportText("");
             setStars(0);
             // (Not enough room above the click, under the bars over the map: it opens below it.)
-            const below = !!pointed && pointed.y - coveredIn(box.current) < 190;
-            setAdding(t && pointed ? { trip: t, x: pointed.x, y: pointed.y, below, untracked: tripRow(t, blocks, activities, tz).untracked ?? false } : null);
+            const below = !!pointed && tipAt.current.y - coveredIn(box.current) < 190;
+            setAdding(t && pointed ? { trip: t, x: tipAt.current.x, y: tipAt.current.y, below, untracked: tripRow(t, blocks, activities, tz).untracked ?? false } : null);
             return;
           }
           if (!at) return;
@@ -1023,11 +1054,9 @@ function DayMapAll({
       )}
       {pointed && !moving && !adding && !viewOnly && (
         <Tip
-          x={pointed.x}
-          y={pointed.y}
-          under={pointed.under}
-          gap={pointed.gap}
-          cover={pointed.cover ?? 0}
+          atRef={tipAt}
+          moverRef={tipMove}
+          tz={tz}
           heading={!pointed.stops.length && pointed.trips.length > 1 ? `${pointed.trips.length} trips here` : undefined}
           rows={[
             ...(pointed.waits ?? []).map((w) => busRow(w, tz, pointed.busName, blocks, activities)),
@@ -1040,7 +1069,8 @@ function DayMapAll({
   );
 }
 
-type Row = { key: string; color: string; title: string; detail: string; untracked?: boolean; hint?: string; how?: How };
+// (start–end and ms: when, and for how long, one line: TimeSpan.)
+type Row = { key: string; color: string; title: string; start: number; end: number; ms?: number; untracked?: boolean; hint?: string; how?: How };
 
 // How a trip went: the way it spent the most time moving (walk, bike, or a ride), a ride that
 // waited at a bus stop being a bus. No dots: by its overall pace.
@@ -1071,7 +1101,8 @@ function tripRow(t: Trip, blocks: Block[], activities: Activity[], tz: string, g
     color: best?.color ?? "#7f5539",
     title: `${best?.name ?? "Commute detected"}${guess ? " ✦" : ""}`,
     hint: best ? undefined : "click to add",
-    detail: `${clock(new Date(t.start), tz)} – ${clock(new Date(t.end), tz)} · ${span(t.end - t.start)}`,
+    start: t.start,
+    end: t.end,
     untracked: !best,
     how: howOf(t),
   };
@@ -1157,10 +1188,14 @@ function placeTime(group: Visit[], blocks: Block[], activities: Activity[], day:
   return { tracked, untracked, untrackedMs: total(untracked) };
 }
 
+// (Each thing done there: from when it first started there to when it last ended, and how long in
+// all, which is less when it was there more than once.)
 function stopRows(group: Visit[], blocks: Block[], activities: Activity[], day: Span | null, around?: Around): Row[] {
-  const { tracked, untrackedMs } = placeTime(group, blocks, activities, day, around);
-  const rows: Row[] = tracked.map((t) => ({ key: t.activity.id, color: t.activity.color, title: t.activity.name, detail: span(t.ms) }));
-  if (untrackedMs >= 60_000) rows.push({ key: "untracked", color: "#d6cbbd", title: "Untracked", detail: span(untrackedMs) });
+  const { tracked, untracked, untrackedMs } = placeTime(group, blocks, activities, day, around);
+  const rows: Row[] = tracked.map((t) => ({ key: t.activity.id, color: t.activity.color, title: t.activity.name, start: t.spans[0].start, end: t.spans[t.spans.length - 1].end, ms: t.ms }));
+  const gaps = untracked.filter((u) => u.end > u.start);
+  if (untrackedMs >= 60_000 && gaps.length)
+    rows.push({ key: "untracked", color: "#d6cbbd", title: "Untracked", start: Math.min(...gaps.map((u) => u.start)), end: Math.max(...gaps.map((u) => u.end)), ms: untrackedMs });
   return rows;
 }
 
@@ -1182,36 +1217,61 @@ function samePlace(visits: Visit[], v: Visit): Visit[] {
 // The little speech bubble by the pointer: everything under it (overlapping paths all listed).
 // (under: where the thing pointed at ends, if it's below the pointer spot, like a stop's dot;
 // gap: the space between them.)
-function Tip({ x, y, rows: all, heading, cover = 0, under, gap = 14 }: { x: number; y: number; rows: Row[]; heading?: string; cover?: number; under?: number; gap?: number }) {
+type Box = { l: number; t: number; r: number; b: number };
+const AVOID = 10; // px: kept clear of what a bubble's about (a stop's building)
+function Tip({
+  atRef,
+  moverRef,
+  rows: all,
+  heading,
+  tz,
+}: {
+  atRef: React.RefObject<{ x: number; y: number; under?: number; gap?: number; cover: number; avoid?: Box }>;
+  moverRef: React.RefObject<(() => void) | null>;
+  rows: Row[];
+  heading?: string;
+  tz: string;
+}) {
   const viewOnly = useContext(ViewOnly);
   const rows = viewOnly ? all.map((r) => (r.hint ? { ...r, hint: undefined, title: r.title.replace("Commute detected", "On the move") } : r)) : all;
   const ref = useRef<HTMLDivElement>(null);
-  // Placed once it's drawn and its size is known: above the pointer; under it when that runs into
-  // the top (or what covers the map); beside it when neither fits (the bottom of the map or the
-  // window cut it off).
+  // Placed (and placed again as the pointer moves, straight from where it is: mover) once it's
+  // drawn and its size is known: above the pointer; under it when that runs into the top (or what
+  // covers the map); beside it when neither fits (the bottom of the map or the window cut it off).
+  // Never over what it's about (avoid), with room to spare.
   useLayoutEffect(() => {
-    const el = ref.current;
-    const box = el?.offsetParent as HTMLElement | null;
-    if (!el || !box) return;
-    const b = box.getBoundingClientRect();
-    const w = el.offsetWidth;
-    const h = el.offsetHeight;
-    const topLimit = Math.max(cover, -b.top) + 8;
-    const bottomLimit = Math.min(b.height, window.innerHeight - b.top) - 8;
-    const aboveTop = y - gap - h;
-    const belowTop = (under ?? y) + gap + 4;
-    let left = x - w / 2;
-    let top: number;
-    if (aboveTop >= topLimit) top = aboveTop;
-    else if (belowTop + h <= bottomLimit) top = belowTop;
-    else {
-      top = Math.max(topLimit, Math.min(y - h / 2, bottomLimit - h));
-      left = x + gap + 6 + w <= b.width - 8 ? x + gap + 6 : x - gap - 6 - w;
-    }
-    left = Math.max(8, Math.min(left, b.width - w - 8));
-    el.style.left = `${left}px`;
-    el.style.top = `${top}px`;
-    el.style.visibility = "visible";
+    const place = () => {
+      const el = ref.current;
+      const box = el?.offsetParent as HTMLElement | null;
+      if (!el || !box) return;
+      const { x, y, under, gap = 14, cover = 0, avoid } = atRef.current;
+      const b = box.getBoundingClientRect();
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      const topLimit = Math.max(cover, -b.top) + 8;
+      const bottomLimit = Math.min(b.height, window.innerHeight - b.top) - 8;
+      const aboveTop = Math.min(y - gap - h, avoid ? avoid.t - AVOID - h : Infinity);
+      const belowTop = Math.max((under ?? y) + gap + 4, avoid ? avoid.b + AVOID : -Infinity);
+      let left = x - w / 2;
+      let top: number;
+      if (aboveTop >= topLimit) top = aboveTop;
+      else if (belowTop + h <= bottomLimit) top = belowTop;
+      else {
+        top = Math.max(topLimit, Math.min(y - h / 2, bottomLimit - h));
+        const right = avoid ? avoid.r + AVOID : x + gap + 6;
+        const leftSide = avoid ? avoid.l - AVOID - w : x - gap - 6 - w;
+        left = right + w <= b.width - 8 ? right : leftSide;
+      }
+      left = Math.max(8, Math.min(left, b.width - w - 8));
+      el.style.left = `${left}px`;
+      el.style.top = `${top}px`;
+      el.style.visibility = "visible";
+    };
+    place();
+    moverRef.current = place;
+    return () => {
+      if (moverRef.current === place) moverRef.current = null;
+    };
   });
   if (!rows.length) return null;
   return (
@@ -1231,7 +1291,9 @@ function Tip({ x, y, rows: all, heading, cover = 0, under, gap = 14 }: { x: numb
                 {r.title}
                 {r.hint && <span className="whitespace-nowrap font-normal text-paper/50">· {r.hint}</span>}
               </p>
-              <p className="num text-xs text-paper/70">{r.detail}</p>
+              <p className="text-xs text-paper/75">
+                <TimeSpan start={r.start} end={r.end} ms={r.ms} tz={tz} />
+              </p>
             </div>
           </li>
         ))}
@@ -2494,7 +2556,7 @@ function busRow(w: Span, tz: string, name: string | null | undefined, blocks: Bl
     const o = Math.min(w.end, b.ended_at ? +new Date(b.ended_at) : Date.now()) - Math.max(w.start, +new Date(b.started_at));
     if (o > most) [color, most] = [a.color, o];
   }
-  return { key: `bus${w.start}`, color, title: name || "Bus stop", detail: `${clock(new Date(w.start), tz)} – ${clock(new Date(w.end), tz)} · ${span(w.end - w.start)}` };
+  return { key: `bus${w.start}`, color, title: name || "Bus stop", start: w.start, end: w.end };
 }
 
 // Like a stop's marker (same size, the line meets it the same way), in your route's color with
@@ -2597,7 +2659,7 @@ function WaitBox({ wait, tz, onDone }: { wait: RideWait; tz: string; onDone: () 
         </MoreMenu>
       </div>
       <p className="text-sm text-[#2b1c14]">
-        {clock(new Date(wait.start), tz)} – {clock(new Date(wait.end), tz)} · {span(wait.end - wait.start)}
+        <TimeSpan start={wait.start} end={wait.end} tz={tz} />
       </p>
       {message && <p className="text-xs text-[#a3473a]">{message}</p>}
       <div className="mt-1 flex gap-1.5 border-t border-[#e2d5c4] pt-2">

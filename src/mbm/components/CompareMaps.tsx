@@ -9,7 +9,7 @@ import { useMapLook } from "@/mbm/mapLook";
 import { paintOf, type RouteColor } from "@/mbm/mapLooks";
 import { groundFor, HtmlMarker, KEY, stylesFor } from "./mapBits";
 import Avatar from "./Avatar";
-import { namesAt, SHARED_GAP, SHARED_ROW, type Shared } from "./compareBits";
+import { namesAt, SHARED_GAP, SHARED_ROW, STOP_DOT, type Shared } from "./compareBits";
 import DayMapInner, { type Focus, type Who } from "./DayMapInner";
 
 // Compare's maps: one map with both of you on it, or (when you're far apart) one map each, side by
@@ -170,7 +170,7 @@ function SharedStop({
             </span>
           ))}
         </span>
-        <span className="relative z-[1] block size-4 rounded-full border-2 border-[#3e281b] bg-[#faf6f0] shadow" />
+        <span className="relative z-[1] block rounded-full border-2 border-[#3e281b] bg-[#faf6f0] shadow" style={{ width: STOP_DOT, height: STOP_DOT }} />
       </span>
     </HtmlMarker>
   );

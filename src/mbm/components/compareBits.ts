@@ -3,6 +3,7 @@
 // A building you both went to: where its marker goes, and each of your stops there.
 export type Shared = { key: string; at: { lat: number; lng: number }; stops: { id: string; who: 0 | 1; name: string | null; arrived: number; left: number | null }[] };
 
+export const STOP_DOT = 32; // px: a stop's dot, as the Day map draws it (DayMapInner's DOT, on a wide screen)
 export const SHARED_ROW = 20; // px: one name's height (as a stop's)
 export const SHARED_GAP = 2; // px: between names
 

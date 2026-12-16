@@ -1,11 +1,12 @@
 "use client";
 
+import TimeSpan from "./TimeSpan";
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
 import { useSaving } from "./saving";
 import { HowIcon, type How } from "./HowIcon";
 import type { Activity, Block, PhoneUse } from "@/mbm/data";
-import { clock, span, zonedTime } from "@/mbm/time";
+import { clock, zonedTime } from "@/mbm/time";
 import type { Placed } from "./segments";
 import { retimeBlocks } from "@/app/mbm/actions";
 import { undoable } from "@/mbm/undo";
@@ -828,7 +829,7 @@ export default function DayBar({
             <>
               <p className="font-display text-base font-semibold">{hover.phone.kind === "app" ? (hover.phone.app ?? "An app") : "On your phone"}</p>
               <p className="num mt-0.5 text-sm opacity-80">
-                {clock(new Date(hover.start), tz)} – {hover.phone.ended_at ? clock(new Date(hover.end), tz) : "now"} · {span(hover.end - hover.start)}
+                <TimeSpan start={hover.start} end={hover.phone.ended_at ? hover.end : null} ms={hover.end - hover.start} tz={tz} />
               </p>
             </>
           ) : hover.block ? (
@@ -842,8 +843,7 @@ export default function DayBar({
                 </span>
               </p>
               <p className="num mt-0.5 text-sm opacity-80">
-                {clock(hover.block.started_at, tz)} – {hover.block.ended_at ? clock(hover.block.ended_at, tz) : "now"} ·{" "}
-                {span((hover.block.ended_at ? +new Date(hover.block.ended_at) : now) - +new Date(hover.block.started_at))}
+                <TimeSpan start={+new Date(hover.block.started_at)} end={hover.block.ended_at ? +new Date(hover.block.ended_at) : null} now={now} tz={tz} />
               </p>
             </>
           ) : (
@@ -857,7 +857,7 @@ export default function DayBar({
                     {/* (One line, however long the place's name; then the times.) */}
                     <p className="whitespace-nowrap font-display text-base font-semibold">Untracked{part ? <span className="font-normal opacity-80"> · {part.where}</span> : null}</p>
                     <p className="num mt-0.5 text-sm opacity-80">
-                      {clock(new Date(s.start), tz)} – {clock(new Date(s.end), tz)} · {span(s.end - s.start)}
+                      <TimeSpan start={s.start} end={s.end} tz={tz} />
                     </p>
                   </>
                 );

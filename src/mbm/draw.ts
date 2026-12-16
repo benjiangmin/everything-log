@@ -1050,6 +1050,30 @@ export function toPins<T extends { pieces: { path: Spot[] }[]; fromId?: string |
   });
 }
 
+// A filled-in way's end joined to the spot the next piece starts at (e): within SNAP of its end,
+// the end moved there; else the way cut at its point nearest e (not running on past where you were)
+// and a short line on to e.
+const SNAP = 8; // m
+function joinTo(path: Spot[], e: Spot): Spot[] {
+  if (!path.length) return [e];
+  if (metres(e, path[path.length - 1]) <= SNAP) return [...path.slice(0, -1), e];
+  let best = { j: path.length - 1, q: path[path.length - 1], d: metres(e, path[path.length - 1]) };
+  const k = Math.cos((e.lat * Math.PI) / 180);
+  for (let j = 0; j + 1 < path.length; j++) {
+    const a = path[j], b = path[j + 1];
+    const ax = (a.lng - e.lng) * k, ay = a.lat - e.lat, bx = (b.lng - e.lng) * k, by = b.lat - e.lat;
+    const len = (bx - ax) ** 2 + (by - ay) ** 2;
+    const u = len ? Math.max(0, Math.min(1, -(ax * (bx - ax) + ay * (by - ay)) / len)) : 0;
+    const q = { lat: a.lat + u * (b.lat - a.lat), lng: a.lng + u * (b.lng - a.lng) };
+    const d = metres(q, e);
+    if (d < best.d - 0.5) best = { j, q, d };
+  }
+  const head = path.slice(0, best.j + 1);
+  if (metres(head[head.length - 1], best.q) > 0.5) head.push(best.q);
+  if (best.d <= SNAP) return [...head.slice(0, -1), e];
+  return [...head, e];
+}
+
 // A day's trips with each piece's line put in: drawn (its worked-out line, and whether that's a
 // guess), or as it came (a recorded bit with hardly any dots over a real distance is a gap, so
 // it's shown as one). A missed bit then runs from where the piece before it is drawn to end, to
@@ -1070,10 +1094,22 @@ export function assemble(trips: Trip[], drawn: (t: Trip, i: number) => { path: S
         if (!p.missing || p.path.length < 2) return p;
         const before = pieces[i - 1]?.path;
         const after = pieces[i + 1]?.path;
-        const path = [...p.path];
-        if (before?.length) path[0] = before[before.length - 1];
-        if (after?.length) path[path.length - 1] = after[0];
-        return { ...p, path };
+        // (A little gap: the end moved onto the next piece's start. More than that: the filled-in way
+        // cut where it comes nearest to it, and a short line on from there. Moving the end itself
+        // swung the whole last stretch: Google's way along University Ave ended at the Lake St
+        // corner, and moved 25 m up Lake St to the first dot, its 250 m from Park St cut diagonally
+        // through the block, Dec 15. And a line on from the very end, past where you were, can cross
+        // a building: Morgridge, Nov 10.)
+        // (A plain gap, just a line between its two raw ends: those ends moved onto the pieces either
+        // side, as always: raw dots drift (31 m into Morgridge, Nov 10), the pieces' ends don't.)
+        let path = [...p.path];
+        if (path.length <= 2) {
+          if (before?.length) path[0] = before[before.length - 1];
+          if (after?.length) path[path.length - 1] = after[0];
+          return { ...p, path };
+        }
+        if (after?.length) path = joinTo(path, after[0]);
+        if (before?.length) path = joinTo([...path].reverse(), before[before.length - 1]).reverse();        return { ...p, path };
       }),
     };
   });
