@@ -521,6 +521,7 @@ function DayMapAll({
   // (Compare: the stop this person's at now, if any; their picture sits on its name.)
   const whoStop = who ? (visits.find((x) => +new Date(x.arrived_at) <= who.t && who.t < (x.departed_at ? +new Date(x.departed_at) : Infinity)) ?? null) : null;
   const small = useSmall();
+  const TUCK = 3; // px: a stop's dot over the top edge of its name, under it
   const DOT = small ? 24 : 32; // (doubled, Dec 15: to see how it looks)
   const LABEL_H = small ? 17 : 20;
   const labels = useMemo(() => {
@@ -535,12 +536,12 @@ function DayMapAll({
         const name = (v.place ?? v.auto_name)!;
         return { id: v.id, lat: v.lat, lng: v.lng, name, width: textWidth(name, small) + (small ? 12 : 16), first: !!v.place };
       });
-    return placeLabels(stops, zoom, { dot: DOT, h: LABEL_H, gap: 3, keep });
+    return placeLabels(stops, zoom, { dot: DOT, h: LABEL_H, gap: 3, over: TUCK, keep });
   }, [shownStops, zoom, here, liveColor, hereSpot, small, DOT, LABEL_H]);
-  // (Compare) Where someone's picture rests at the stop they're at: its bottom just over the top
-  // of the stop's name (covering a little of it), px above the stop's spot, and sideways (with the
-  // name, if it was moved aside). No name shown: just over the dot. A stop Compare draws itself
-  // (hidden here): Compare says (who.perch).
+  // (Compare) Where someone's picture rests at the stop they're at: on its dot, coming down over
+  // the dot's top a little (its name's under the dot). When its name had to go over the dot (no
+  // room under), on the name instead, covering a little of it. A stop Compare draws itself (hidden
+  // here): Compare says (who.perch).
   const perchOf = (v: Visit | null): { up: number; x: number } | null => {
     if (!v || hideStops?.has(v.id)) return null;
     // (Its name not shown because another stop at the same place shows it (Home!, again): that one.)
@@ -549,10 +550,10 @@ function DayMapAll({
       return l && !l.hidden && (x.place ?? x.auto_name) ? l : null;
     };
     const l = shownAt(v) ?? samePlace(shownStops, v).map(shownAt).find((x) => !!x);
-    if (l) return { up: DOT / 2 - l.y - PERCH_OVER, x: l.x };
-    return { up: DOT + 1, x: 0 };
+    if (l && l.y < 0) return { up: DOT / 2 - l.y - PERCH_OVER, x: l.x };
+    return { up: DOT - PERCH_OVER, x: 0 };
   };
-  const PERCH_OVER = 3; // px: how far the picture comes down over the name
+  const PERCH_OVER = 3; // px: how far the picture comes down over what it rests on
   const nothingLit = !pointed && lit !== null && lit.stops.size === 0 && lit.trip.size === 0;
   // (Compare and Reflect (follow): nothing dimmed or recolored: routes always in their own color.)
   const replay = (layer && !lighting) || !!follow;
@@ -685,7 +686,7 @@ function DayMapAll({
                 />
                 {name && mine && (
                   <span
-                    className={`absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded-full font-semibold shadow-sm ${small ? "px-1.5 py-px text-[10px]" : "px-2 py-0.5 text-[11px]"} ${
+                    className={`absolute left-1/2 top-full -mt-[3px] -translate-x-1/2 whitespace-nowrap rounded-full font-semibold shadow-sm ${small ? "px-1.5 py-px text-[10px]" : "px-2 py-0.5 text-[11px]"} ${
                       v.place ? "bg-[#3e281b] text-[#faf6f0]" : "bg-[#faf6f0] text-[#3e281b] ring-1 ring-[#3e281b]/30"
                     } ${hovered ? "opacity-0" : ""}`}
                   >

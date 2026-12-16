@@ -1,6 +1,7 @@
 // Where each stop's name goes on the map, so names don't sit on top of each other (on a phone they
-// piled up). Each name tries its usual place over its dot first; if that hits a name already placed
-// (or another stop's dot), it tries under the dot, to either side, then higher up, and a name moved
+// piled up). Each name tries its usual place first: right under its dot, the dot over its top edge
+// a little (over: px; Dec 16, with the bigger dots). If that hits a name already placed (or another
+// stop's dot), it tries over the dot, to either side, then further down or up, and a name moved
 // away from its dot gets a string back to it. The same name twice close together (Home, then Home
 // again) is shown once.
 //
@@ -22,14 +23,16 @@ export function worldPx(lat: number, lng: number, zoom: number) {
 
 // dot: the stop dot's size; h: a name's height; gap: between a name and its dot; keep: boxes
 // already taken (your picture over where you are, say), in world px.
-export function placeLabels(stops: LabelIn[], zoom: number, { dot, h, gap, keep = [] }: { dot: number; h: number; gap: number; keep?: Box[] }) {
+export function placeLabels(stops: LabelIn[], zoom: number, { dot, h, gap, over = 0, keep = [] }: { dot: number; h: number; gap: number; over?: number; keep?: Box[] }) {
   const out = new Map<string, LabelOut>();
   const at = new Map(stops.map((s) => [s.id, worldPx(s.lat, s.lng, zoom)]));
-  // Every dot is in the way of every name (a name over someone else's dot hides it).
+  // Every dot is in the way of every other stop's name (a name over someone else's dot hides it).
+  // (Its own dot, it's meant to be tucked under.)
   const taken: Box[] = [...keep];
+  const dots = new Map<string, Box>();
   for (const s of stops) {
     const p = at.get(s.id)!;
-    taken.push({ l: p.x - dot / 2, t: p.y - dot / 2, r: p.x + dot / 2, b: p.y + dot / 2 });
+    dots.set(s.id, { l: p.x - dot / 2, t: p.y - dot / 2, r: p.x + dot / 2, b: p.y + dot / 2 });
   }
   const shown: { name: string; x: number; y: number }[] = [];
   // Named places first (they matter most), then in the order given.
@@ -47,19 +50,20 @@ export function placeLabels(stops: LabelIn[], zoom: number, { dot, h, gap, keep 
     // Places to try, nearest first: [middle x, top y] from the dot's middle, and whether it's far
     // enough from its dot to need a string.
     const tries: [number, number, boolean][] = [
-      [0, -r - gap - h, false], // over the dot (as always)
-      [0, r + gap, false], // under it
+      [0, r - over, false], // under the dot, tucked under its edge (as always)
+      [0, -r - gap - h, false], // over it
       [r + gap + w / 2, -h / 2, false], // to its right
       [-(r + gap + w / 2), -h / 2, false], // to its left
     ];
     for (let k = 1; k <= 4; k++) {
-      tries.push([0, -r - gap - h - k * step, true]); // higher up, on a string
+      tries.push([0, r - over + k * step, true]); // further down, on a string
+      tries.push([0, -r - gap - h - k * step, true]); // higher up
       tries.push([w / 2 + 10, -r - gap - h - k * step + step / 2, true]); // up and right
       tries.push([-(w / 2 + 10), -r - gap - h - k * step + step / 2, true]); // up and left
-      tries.push([0, r + gap + k * step, true]); // lower down
     }
     const boxOf = ([x, y]: [number, number, boolean]): Box => ({ l: p.x + x - w / 2, t: p.y + y, r: p.x + x + w / 2, b: p.y + y + h });
-    const ok = tries.find((t) => !taken.some((b) => hits(boxOf(t), b))) ?? tries[0];
+    const others = [...dots].filter(([id]) => id !== s.id).map(([, b]) => b);
+    const ok = tries.find((t) => !taken.some((b) => hits(boxOf(t), b)) && !others.some((b) => hits(boxOf(t), b))) ?? tries[0];
     taken.push(boxOf(ok));
     shown.push({ name: s.name, x: p.x, y: p.y });
     out.set(s.id, { x: ok[0], y: ok[1], string: ok[2], hidden: false });

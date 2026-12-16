@@ -18,7 +18,7 @@ import { playFor } from "@/mbm/playFor";
 import { layOut } from "./segments";
 import Avatar from "./Avatar";
 import type { Layer, Live } from "./CompareMaps";
-import { namesAt, SHARED_GAP, SHARED_ROW, STOP_DOT, type Shared } from "./compareBits";
+import { STOP_DOT, type Shared } from "./compareBits";
 import type { Who } from "./DayMapInner";
 
 const Maps = dynamic(() => import("./CompareMaps"), { ssr: false, loading: () => <div className="size-full bg-surface" /> });
@@ -279,8 +279,8 @@ export default function Compare({
     const v = x.layer.visits.find((v) => +new Date(v.arrived_at) <= t && t < (v.departed_at ? +new Date(v.departed_at) : Infinity));
     const g = v && hide[i].has(v.id) ? shared.find((g) => g.stops.some((s) => s.id === v.id && s.who === i)) : undefined;
     if (!g) return null;
-    const rows = namesAt(g.stops.filter((s) => s.arrived <= t)).length;
-    return { key: g.key, pin: g.at, rest: { up: STOP_DOT + 3 + rows * SHARED_ROW + (rows - 1) * SHARED_GAP - 3, x: 0 } };
+    // (Its names are under the dot: the picture rests on the dot, a little over its top.)
+    return { key: g.key, pin: g.at, rest: { up: STOP_DOT - 3, x: 0 } };
   });
   const anchor = [0, 1].map((i) => sharedAt[i]?.pin ?? at[i]);
   const together =

@@ -138,9 +138,10 @@ export default function CompareMaps({
   );
 }
 
-// A building you both went to: one dot, and over it each of your names for it, with your picture
+// A building you both went to: one dot, and under it each of your names for it, with your picture
 // (one name, both pictures, when you call it the same thing). Drawn just as every other stop and
-// its name are (the same size, the same brown), over the routes.
+// its name are (the same size, the same brown, the dot over the names' top a little), over the
+// routes.
 // (onHover: once it's played, pointing at it lights up both of your times there.)
 function SharedStop({
   at,
@@ -156,7 +157,7 @@ function SharedStop({
   return (
     <HtmlMarker position={at} zIndex={1} passive={!onHover} above>
       <span className="relative block" onMouseEnter={() => onHover?.(true)} onMouseLeave={() => onHover?.(false)}>
-        <span className="absolute bottom-full left-1/2 mb-[3px] flex -translate-x-1/2 flex-col items-center" style={{ gap: SHARED_GAP }}>
+        <span className="absolute left-1/2 top-full -mt-[3px] flex -translate-x-1/2 flex-col items-center" style={{ gap: SHARED_GAP }}>
           {namesAt(stops).map(([name, who]) => (
             <span key={name} className="flex items-center gap-1 whitespace-nowrap rounded-full bg-[#3e281b] pl-[2px] pr-2 text-[11px] font-semibold leading-none text-[#faf6f0] shadow-sm" style={{ height: SHARED_ROW }}>
               <span className="flex -space-x-1.5">
