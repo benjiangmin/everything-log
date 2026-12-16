@@ -209,6 +209,8 @@ export default function Compare({
   const [pointed, setPointed] = useState<{ i: 0 | 1; spans: { start: number; end: number }[] } | null>(null);
   const onPointer0 = useCallback((spans: { start: number; end: number }[] | null) => setPointed(spans?.length ? { i: 0, spans } : null), []);
   const onPointer1 = useCallback((spans: { start: number; end: number }[] | null) => setPointed(spans?.length ? { i: 1, spans } : null), []);
+  // (Or a building you both went to: both of your times there.)
+  const [sharedOn, setSharedOn] = useState<Shared | null>(null);
   useEffect(() => {
     if (!timeline || !playing || done) return;
     let last = performance.now();
@@ -284,17 +286,30 @@ export default function Compare({
   const current = people.map((x) => x.scenes.find((s) => s.start <= t && t < s.end) ?? null);
   // (Once it's played: all of each day for the camera, shown once.)
   const whole = useMemo(() => people.map((x) => [...x.layer.visits.map((v) => ({ lat: v.lat, lng: v.lng })), ...thin(x.layer.points.map((d) => ({ lat: d.lat, lng: d.lng })))]), [people]);
-  const litIn = (i: 0 | 1): Set<number> =>
-    hover?.i === i
-      ? new Set([hover.s.start])
-      : pointed?.i === i
-        ? new Set(people[i].scenes.filter((s) => pointed.spans.some((x) => Math.min(x.end, s.end) - Math.max(x.start, s.start) > 30_000)).map((s) => s.start))
-        : new Set();
+  // (What each of you has pointed at on the map: your times there, if any.)
+  const spansOn = (i: 0 | 1): { start: number; end: number }[] | null => {
+    if (sharedOn) {
+      const xs = sharedOn.stops.filter((s) => s.who === i).map((s) => ({ start: s.arrived, end: s.left ?? Math.min(dayEnd, now) }));
+      return xs.length ? xs : null;
+    }
+    return pointed?.i === i ? pointed.spans : null;
+  };
+  const anyPointed = !!sharedOn || !!pointed;
+  const litIn = (i: 0 | 1): Set<number> => {
+    if (hover) return hover.i === i ? new Set([hover.s.start]) : new Set();
+    const spans = spansOn(i);
+    return spans ? new Set(people[i].scenes.filter((s) => spans.some((x) => Math.min(x.end, s.end) - Math.max(x.start, s.start) > 30_000)).map((s) => s.start)) : new Set();
+  };
+  // (A building you both went to, pointed at: lit on each of your maps, your stops there.)
+  const sharedFocus = (i: 0 | 1): Live["focus"] => {
+    const spans = sharedOn ? spansOn(i) : null;
+    return spans ? { start: Math.min(...spans.map((x) => x.start)), end: Math.max(...spans.map((x) => x.end)), kind: "still", spans } : null;
+  };
   const live = people.map((x, i): Live => {
     if (explore)
       return {
-        focus: hover?.i === i ? { start: hover.s.start, end: hover.s.end, kind: hover.s.moving ? "moving" : hover.s.gap ? "any" : "still" } : null,
-        dimAll: (hover ?? pointed) ? (hover ?? pointed)!.i !== i : false,
+        focus: hover ? (hover.i === i ? { start: hover.s.start, end: hover.s.end, kind: hover.s.moving ? "moving" : hover.s.gap ? "any" : "still" } : null) : sharedFocus(i as 0 | 1),
+        dimAll: hover ? hover.i !== i : anyPointed && !spansOn(i as 0 | 1),
         onPointer: i === 0 ? onPointer0 : onPointer1,
         walk: null,
         who: null,
@@ -335,7 +350,7 @@ export default function Compare({
   return (
     <div className="relative size-full">
       <div className={`absolute inset-0 ${explore ? "" : "pointer-events-none"}`}>
-        <Maps layers={[people[0].layer, people[1].layer]} live={live} people={people} shared={shared} hide={hide} t={t} tz={tz} split={split} explore={explore} cover={{ top: 84, bottom: 260, left: wide ? STORIES : 0 }} />
+        <Maps layers={[people[0].layer, people[1].layer]} live={live} people={people} shared={shared} hide={hide} t={t} tz={tz} split={split} explore={explore} onShared={setSharedOn} cover={{ top: 84, bottom: 260, left: wide ? STORIES : 0 }} />
       </div>
 
       {/* Top: back, and what you're looking at. */}
@@ -877,7 +892,7 @@ function meet(mine: Visit[], theirs: Visit[], myDots: RoutePoint[], theirDots: R
     const outline = xs.find((x) => x.v.outline && x.v.outline.length >= 3)?.v.outline;
     const inside = outline && xs.find((x) => contains(outline, x.v.lat, x.v.lng));
     const at = inside ? inside.v : outline ? { lat: outline.reduce((n, p) => n + p[0], 0) / outline.length, lng: outline.reduce((n, p) => n + p[1], 0) / outline.length } : xs[0].v;
-    shared.push({ key: `g${g}`, at: { lat: at.lat, lng: at.lng }, stops: xs.map((x) => ({ id: x.v.id, who: x.who, name: x.v.place ?? x.v.auto_name, arrived: +new Date(x.v.arrived_at) })) });
+    shared.push({ key: `g${g}`, at: { lat: at.lat, lng: at.lng }, stops: xs.map((x) => ({ id: x.v.id, who: x.who, name: x.v.place ?? x.v.auto_name, arrived: +new Date(x.v.arrived_at), left: x.v.departed_at ? +new Date(x.v.departed_at) : null })) });
     for (const x of xs) {
       hide[x.who].add(x.v.id);
       groupOf.set(`${x.who}:${x.v.id}`, g);

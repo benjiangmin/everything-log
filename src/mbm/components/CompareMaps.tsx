@@ -51,7 +51,9 @@ export default function CompareMaps({
   split,
   cover,
   explore = false,
+  onShared,
 }: {
+  onShared?: (s: Shared | null) => void; // (once it's played: pointing at a building you both went to)
   explore?: boolean; // (once it's played: the map's yours to move, point at things on; the camera stays put)
   layers: readonly [Layer, Layer];
   live: readonly [Live, Live];
@@ -116,7 +118,7 @@ export default function CompareMaps({
       ))}
       {shared.map((s) => {
         const here = s.stops.filter((x) => which.includes(x.who) && x.arrived <= t);
-        return here.length ? <SharedStop key={s.key} at={s.at} stops={here} people={people} /> : null;
+        return here.length ? <SharedStop key={s.key} at={s.at} stops={here} people={people} onHover={explore && onShared ? (on) => onShared(on ? s : null) : undefined} /> : null;
       })}
       <Camera spots={which.flatMap((i) => live[i].spots)} cover={{ top: cover.top, bottom: cover.bottom, ...side }} free={explore} />
     </GoogleMap>
@@ -139,10 +141,21 @@ export default function CompareMaps({
 // A building you both went to: one dot, and over it each of your names for it, with your picture
 // (one name, both pictures, when you call it the same thing). Drawn just as every other stop and
 // its name are (the same size, the same brown), over the routes.
-function SharedStop({ at, stops, people }: { at: { lat: number; lng: number }; stops: Shared["stops"]; people: readonly { name: string; avatar: string | null; ring: string }[] }) {
+// (onHover: once it's played, pointing at it lights up both of your times there.)
+function SharedStop({
+  at,
+  stops,
+  people,
+  onHover,
+}: {
+  at: { lat: number; lng: number };
+  stops: Shared["stops"];
+  people: readonly { name: string; avatar: string | null; ring: string }[];
+  onHover?: (on: boolean) => void;
+}) {
   return (
-    <HtmlMarker position={at} zIndex={1} passive above>
-      <span className="relative block">
+    <HtmlMarker position={at} zIndex={1} passive={!onHover} above>
+      <span className="relative block" onMouseEnter={() => onHover?.(true)} onMouseLeave={() => onHover?.(false)}>
         <span className="absolute bottom-full left-1/2 mb-[3px] flex -translate-x-1/2 flex-col items-center" style={{ gap: SHARED_GAP }}>
           {namesAt(stops).map(([name, who]) => (
             <span key={name} className="flex items-center gap-1 whitespace-nowrap rounded-full bg-[#3e281b] pl-[2px] pr-2 text-[11px] font-semibold leading-none text-[#faf6f0] shadow-sm" style={{ height: SHARED_ROW }}>
