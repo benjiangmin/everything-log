@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
-import { keepGoingOn, nudges, setPinnedJobs, stopEntry } from "@/app/mbm/actions";
+import { keepGoingOn, nudges, setPinnedJobs, startEntry, stopEntry } from "@/app/mbm/actions";
 import type { Nudge } from "@/mbm/smart";
 import type { Activity, Block, Day } from "@/mbm/data";
 import type { Outline } from "@/mbm/buildings";
@@ -11,7 +11,7 @@ import { undo, undoable } from "@/mbm/undo";
 import { isMoving } from "@/mbm/moving";
 import { openMbm } from "./open";
 import { useSeconds } from "./useSeconds";
-import { rememberDay, savingNow, useSaving } from "./saving";
+import { inBackground, rememberDay, savingNow, useSaving } from "./saving";
 
 // Home's "Right now", in the phone app's spirit: what's running as a big card in its own color
 // (a ticking stopwatch and a round Stop), or a "Start something" card when nothing is; then your
@@ -105,6 +105,20 @@ export default function MbmHome({ day, renderedAt, pins, here = null }: { day: D
     });
 
   const start = (name?: string) => openMbm({ kind: "now", switch: running.length > 0, name });
+  // A pinned job double-clicked: started now, no panel (switched to, if something's going). It
+  // pulls down and springs back as when it's started from its panel. Clicked once: its panel, a
+  // moment later (a double-click begins with a click: the moment is to see if a second comes).
+  const clickWait = useRef(0);
+  const quickStart = (a: Activity) => {
+    if (runningIds.has(a.id)) return; // (going already)
+    setHeld(a.id);
+    window.setTimeout(() => {
+      setHeld(null);
+      setSpringing(a.id);
+    }, 220);
+    inBackground({ label: `start ${a.name.trim()}`, kind: "now" }, () => startEntry({ name: a.name, since: "now", stopRunning: running.length > 0 }));
+  };
+  useEffect(() => () => window.clearTimeout(clickWait.current), []);
 
   const runningIds = new Set(running.map((b) => b.activity_id));
   // Pinned (yours, the same on the phone): up to 6, in your order, always all of them (what's
@@ -152,11 +166,20 @@ export default function MbmHome({ day, renderedAt, pins, here = null }: { day: D
                 <div className="relative w-full">
                   <button
                     type="button"
-                    onClick={() => {
-                      setHeld(a.id);
-                      start(a.name);
+                    onClick={(e) => {
+                      window.clearTimeout(clickWait.current);
+                      if (e.detail >= 2) return quickStart(a);
+                      const open = () => {
+                        setHeld(a.id);
+                        start(a.name);
+                      };
+                      // (From the keyboard (no clicks counted): its panel at once.)
+                      if (e.detail === 0) return open();
+                      clickWait.current = window.setTimeout(open, 250);
                     }}
-                    title={runningIds.has(a.id) ? `${a.name}: going now` : running.length ? `Switch to ${a.name}` : `Start ${a.name}`}
+                    title={
+                      runningIds.has(a.id) ? `${a.name}: going now` : running.length ? `Switch to ${a.name} (double-click: right away)` : `Start ${a.name} (double-click: now)`
+                    }
                     className="flex w-full min-w-0 flex-col items-center gap-2 rounded-[18px] border-[1.5px] border-ink px-2 pb-2.5 pt-3 transition-colors hover:bg-ink/[0.04]"
                   >
                     {/* (Where its icon will go: for now, its first letter on a square in the job's colour.) */}
