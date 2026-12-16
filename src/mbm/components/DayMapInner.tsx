@@ -569,11 +569,19 @@ function DayMapAll({
   // Dots recorded inside a stop's building are you inside it: not shown.
   const outdoorDots = points.filter((p) => !visits.some((v) => nearOutline(v.outline, p.lat, p.lng, 0)));
 
+  // (until: the routes begun but not finished by then, not being walked: drawn in part way.)
+  const underway = until === null ? [] : trips.filter((t) => !loadingTrip(t) && t.start <= until && t.end > until && !(walk && t.end > walk.start && t.start < walk.end));
   const inner = (
     <>
         {!layer && !follow && <FitTo spots={all} top={topCover} bottom={bottomCover} left={leftCover} again={refit + (refitFrom ?? 0)} />}
         {!layer && follow && <Follow spots={followSpots(litToFollow, visits, trips, all)} cover={follow} what={litToFollow ? [...litToFollow.trip, ...litToFollow.stops].sort().join("|") : "all"} />}
         {walk && <Walker trips={trips} walk={walk} />}
+        {/* (until: a route that's begun but not finished by then, and isn't the one being walked: drawn
+            in up to then too, so it only ever grows. Shown whole as soon as it had begun, it flashed
+            whole before its turn, when it began a little before the moving entry it's drawn in with.) */}
+        {until !== null && underway.length > 0 && (
+          <Walker trips={underway} walk={{ start: Math.min(...underway.map((t) => t.start)), end: Math.max(...underway.map((t) => t.end)), t: until, color: paintHere.route }} />
+        )}
         {who && <WhoMarker who={who} trips={trips} visits={visits} perch={perchOf(whoStop)} />}
         {!layer && peek && (
           <PeekHold
@@ -607,7 +615,7 @@ function DayMapAll({
         {trips.map((t) => {
           const on = lit?.trip.has(t.key) ?? false;
           return (
-            <TripLine key={t.key} pieces={t.pieces} joins={t.joins} lit={on && !replay} faded={dimming && !on} hidden={loadingTrip(t) || (!!walk && t.end > walk.start && t.start < walk.end) || (until !== null && t.start > until)} />
+            <TripLine key={t.key} pieces={t.pieces} joins={t.joins} lit={on && !replay} faded={dimming && !on} hidden={loadingTrip(t) || (!!walk && t.end > walk.start && t.start < walk.end) || (until !== null && t.end > until)} />
           );
         })}
         {/* Loose ends: where a trip begins or ends away from any stop (where the phone started or
