@@ -242,7 +242,7 @@ export default function Compare({
     const g = v && hide[i].has(v.id) ? shared.find((g) => g.stops.some((s) => s.id === v.id && s.who === i)) : undefined;
     if (!g) return null;
     const rows = namesAt(g.stops.filter((s) => s.arrived <= t)).length;
-    return { key: g.key, pin: g.at, rest: { up: 16 + 3 + rows * SHARED_ROW + (rows - 1) * SHARED_GAP - 2, x: 0 } };
+    return { key: g.key, pin: g.at, rest: { up: 16 + 3 + rows * SHARED_ROW + (rows - 1) * SHARED_GAP - 3, x: 0 } };
   });
   const anchor = [0, 1].map((i) => sharedAt[i]?.pin ?? at[i]);
   const together =

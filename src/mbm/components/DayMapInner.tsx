@@ -507,7 +507,7 @@ function DayMapAll({
     if (l) return { up: DOT / 2 - l.y - PERCH_OVER, x: l.x };
     return { up: DOT + 1, x: 0 };
   };
-  const PERCH_OVER = 2; // px: how far the picture comes down over the name
+  const PERCH_OVER = 3; // px: how far the picture comes down over the name
   const nothingLit = !pointed && lit !== null && lit.stops.size === 0 && lit.trip.size === 0;
   // (Compare and Reflect (follow): nothing dimmed or recolored: routes always in their own color.)
   const replay = layer || !!follow;
