@@ -13,6 +13,8 @@ import type { Focus } from "./DayMapInner";
 import { layOut } from "./segments";
 import { useDayPoints } from "@/mbm/useDayPoints";
 import { playFor } from "@/mbm/playFor";
+import { useRouteColor } from "@/mbm/mapLook";
+import { paintOf } from "@/mbm/mapLooks";
 
 // Reflect: the day played back, one thing at a time. The map behind follows along (the place you
 // were, lit up; a commute walked along its route), the bar fills in as the time goes by, and the
@@ -250,10 +252,14 @@ function Player({ day, today, title, name, prev, next }: { day: Day; today: bool
     return { start: scene.start, end: scene.end, kind: scene.moving ? "moving" : scene.kind === "gap" ? "any" : "still" };
   }, [stage, scene]);
   const step = Math.round(p * 240) / 240; // (the walker moves in small steps: smooth, without redrawing the map every frame)
+  // (As Compare plays a day: only what's been played so far on the map, each route drawn in, in
+  // your route's color, as it stays once drawn. Before and after: the whole day.)
+  const ink = paintOf(useRouteColor()).route;
   const walk = useMemo(() => {
     if (stage !== "play" || !scene || (!scene.moving && scene.kind !== "gap")) return null;
-    return { start: scene.start, end: scene.end, t: scene.start + step * (scene.end - scene.start), color: scene.moving ? scene.color : "#7f5539" };
-  }, [stage, scene, step]);
+    return { start: scene.start, end: scene.end, t: scene.start + step * (scene.end - scene.start), color: ink };
+  }, [stage, scene, step, ink]);
+  const until = stage === "play" && scene ? scene.start + step * (scene.end - scene.start) : null;
   // (Wide screens: your day so far down the left (320 px + the gap), so the camera keeps what's
   // playing to the right of it, never under it.)
   const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia("(min-width: 1024px)").matches, () => false);
@@ -287,7 +293,7 @@ function Player({ day, today, title, name, prev, next }: { day: Day; today: bool
       {/* (No blur on the map before it starts: blurring a moving map every frame made the intro
           stutter. The intro's own dark wash covers it instead.) */}
       <div className="pointer-events-none absolute inset-0 flex flex-col">
-        {empty ? <div className="size-full bg-[radial-gradient(circle_at_50%_40%,var(--surface),var(--paper))]" /> : <DayMap day={day} focus={focus} walk={walk} follow={follow} gestures="none" bare chrome={false} />}
+        {empty ? <div className="size-full bg-[radial-gradient(circle_at_50%_40%,var(--surface),var(--paper))]" /> : <DayMap day={day} focus={focus} walk={walk} follow={follow} until={until} gestures="none" bare chrome={false} />}
       </div>
       {/* A glow in the color of what's playing, rising from the bottom. */}
       <div aria-hidden="true" className="reflect-glow-layer pointer-events-none absolute inset-0 z-10" />

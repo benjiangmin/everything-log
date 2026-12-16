@@ -112,7 +112,7 @@ function DayMapAll({
   hideStops?: Set<string> | null; // (Compare) stops drawn by Compare instead (a building you both went to: one marker for the two of you)
   who?: Who | null; // (Compare) this person at a moment: their picture on their route or at their stop
   layer?: boolean; // (Compare) only the drawing (routes, stops, buildings), onto a map that's already there: no map of its own, no camera, nothing to click
-  until?: number | null; // (Compare) only the trips begun by this time (each drawn in by walk as it's played)
+  until?: number | null; // (Compare, Reflect) only the trips begun by this time (each drawn in by walk as it's played), the stops reached by then
   peek?: Peek | null; // (the phone app's map) press and hold to look closer: see PeekHold
   busStops?: BusStop[]; // (103) your bus stops: a wait at one is drawn as a dot on the route
   beside?: React.ReactNode; // (the phone's full-screen map of someone's day: its bar's zoom buttons, next to "Whole day")
@@ -549,8 +549,9 @@ function DayMapAll({
   };
   const PERCH_OVER = 3; // px: how far the picture comes down over what it rests on
   const nothingLit = !pointed && lit !== null && lit.stops.size === 0 && lit.trip.size === 0;
-  // (Compare, while it plays: nothing dimmed or recolored: routes always in their own color.)
-  const replay = layer && !lighting;
+  // (Compare while it plays, and Reflect (follow): nothing dimmed or recolored, routes always in
+  // their own color; with until, only what's been reached drawn at all.)
+  const replay = (layer && !lighting) || !!follow;
   const dimming = !replay && ((lit !== null && !nothingLit) || !!pin?.at || dimAll);
   if (!KEY) {
     return (

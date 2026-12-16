@@ -26,11 +26,13 @@ export default function DayMap({
   bare = false,
   walk = null,
   follow = null,
+  until = null,
   chrome = true,
   dots,
 }: {
   walk?: { start: number; end: number; t: number; color: string } | null; // (Reflect: see DayMapInner)
   follow?: { top: number; bottom: number } | null;
+  until?: number | null; // (Reflect: only what's been played so far: see DayMapInner)
   chrome?: boolean; // false: no border or rounded box (Reflect: the map is the whole screen)
   bare?: boolean; // just the map (the day page's map layout puts its own things on top)
   gestures?: "cooperative" | "greedy" | "none"; // greedy: scroll / pinch zooms the map (when it's the screen you're on); none: just to watch (Reflect)
@@ -160,6 +162,7 @@ export default function DayMap({
                 busStops={day.busStops}
                 walk={walk}
                 follow={follow}
+                until={until}
               />
             )}
           </div>
