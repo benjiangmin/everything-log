@@ -2189,6 +2189,7 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
   const legacy = visit.placeReal === undefined; // (047 not run yet: just a name)
   const atPlace = !legacy && !!visit.placeId;
   const [tab, setTab] = useState<"stop" | "place">("stop");
+  const today = useState(() => new Date(visit.arrived_at).toDateString() === new Date().toDateString())[0];
   const mode = !atPlace ? "name" : tab;
   // Naming (no place yet), or the place (Place tab): your name for it, and the actual place.
   const startOwn = visit.placeOwn ?? (visit.placeReal ? "" : (visit.place ?? (legacy ? (visit.auto_name ?? "") : "")));
@@ -2425,6 +2426,11 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
                   </svg>
                 </button>
               </div>
+              {!wrong && (
+                <p className="px-0.5 text-xs text-[#86705f]">
+                  Weren&apos;t actually at {placeName}? Change {today ? "today's" : "this"} stop.
+                </p>
+              )}
               {wrong && (
                 <>
                   <svg viewBox="0 0 24 24" className="mx-auto -my-1 size-4 text-[#86705f]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -2468,7 +2474,8 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
             </>
           ) : (
             <>
-              <p className={label}>Your name for it</p>
+              <p className="px-0.5 text-xs text-[#86705f]">Change your custom name, or change the actual location.</p>
+              <p className={`${label} mt-1`}>Your name for it</p>
               <input value={own} onChange={(e) => setOwn(e.target.value)} placeholder={linked ? `Optional (else “${linked.name}”)` : "Home, Theory… (optional)"} maxLength={80} className={field} />
               <p className={`${label} mt-1`}>Actual place</p>
               {/* (Only places from Google here: this links the place itself to one.) */}
