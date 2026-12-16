@@ -498,10 +498,16 @@ function DayMapAll({
   // (hidden here): Compare says (who.perch).
   const perchOf = (v: Visit | null): { up: number; x: number } | null => {
     if (!v || hideStops?.has(v.id)) return null;
-    const l = labels.get(v.id);
-    if (l && !l.hidden && (v.place ?? v.auto_name)) return { up: DOT / 2 - l.y - 6, x: l.x };
-    return { up: DOT - 3, x: 0 };
+    // (Its name not shown because another stop at the same place shows it (Home!, again): that one.)
+    const shownAt = (x: Visit) => {
+      const l = labels.get(x.id);
+      return l && !l.hidden && (x.place ?? x.auto_name) ? l : null;
+    };
+    const l = shownAt(v) ?? samePlace(shownStops, v).map(shownAt).find((x) => !!x);
+    if (l) return { up: DOT / 2 - l.y - PERCH_OVER, x: l.x };
+    return { up: DOT + 1, x: 0 };
   };
+  const PERCH_OVER = 2; // px: how far the picture comes down over the name
   const nothingLit = !pointed && lit !== null && lit.stops.size === 0 && lit.trip.size === 0;
   // (Compare and Reflect (follow): nothing dimmed or recolored: routes always in their own color.)
   const replay = layer || !!follow;
