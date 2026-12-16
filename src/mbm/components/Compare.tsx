@@ -185,9 +185,30 @@ export default function Compare({
   };
 
   const [p, setP] = useState(0);
-  const [playing, setPlaying] = useState(true);
+  const [playing, setPlaying] = useState(false); // (waits for you to press play)
   const speed = useSyncExternalStore(onSpeed, readSpeed, () => 2);
   const done = !!timeline && p >= timeline.total;
+  // Once it's played (or skipped to the end): the summary, until you close it. Then the map and
+  // the lists are yours: move the map, point at things on it or in the lists, each lighting up the
+  // other (explore). Not before: while it plays, it's the replay's.
+  const [closed, setClosed] = useState(false);
+  const explore = done && closed;
+  const skip = () => {
+    if (!timeline) return;
+    setP(timeline.total);
+    setPlaying(false);
+    setClosed(false);
+  };
+  const again = () => {
+    setP(0);
+    setClosed(false);
+    setPlaying(true);
+  };
+  // What's pointed at: in a list (a thing someone did), or on the map (the times it covers).
+  const [hover, setHover] = useState<{ i: 0 | 1; s: Scene } | null>(null);
+  const [pointed, setPointed] = useState<{ i: 0 | 1; spans: { start: number; end: number }[] } | null>(null);
+  const onPointer0 = useCallback((spans: { start: number; end: number }[] | null) => setPointed(spans?.length ? { i: 0, spans } : null), []);
+  const onPointer1 = useCallback((spans: { start: number; end: number }[] | null) => setPointed(spans?.length ? { i: 1, spans } : null), []);
   useEffect(() => {
     if (!timeline || !playing || done) return;
     let last = performance.now();
@@ -206,12 +227,16 @@ export default function Compare({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === " ") {
         e.preventDefault();
-        setPlaying((v) => !v);
-      } else if (e.key === "Escape") router.push(`/social/${them.username}`);
+        if (done) again();
+        else setPlaying((v) => !v);
+      } else if (e.key === "Escape") {
+        if (done && !closed) setClosed(true); // (the summary first)
+        else router.push(`/social/${them.username}`);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [router, them.username]);
+  }, [router, them.username, done, closed]);
 
   // ---- Where each of you is (from the map: on your snapped route), and the split ----
   // (And where each of your pictures rests at the stop you're at, on its name: rest.)
@@ -227,7 +252,8 @@ export default function Compare({
   }, []);
   const apart = at[0] && at[1] ? metres(at[0], at[1]) : 0;
   const [split, setSplit] = useState(false);
-  if (!split && apart > APART) setSplit(true);
+  if (!split && apart > APART && !explore) setSplit(true);
+  if (split && explore) setSplit(false); // (once it's played: one map, both days)
   if (split && at[0] && at[1] && apart < TOGETHER) setSplit(false);
 
   // ---- Buildings you both went to (one marker each), and where your paths crossed ----
@@ -256,7 +282,24 @@ export default function Compare({
 
   // ---- What each of you is doing now, for the map ----
   const current = people.map((x) => x.scenes.find((s) => s.start <= t && t < s.end) ?? null);
+  // (Once it's played: all of each day for the camera, shown once.)
+  const whole = useMemo(() => people.map((x) => [...x.layer.visits.map((v) => ({ lat: v.lat, lng: v.lng })), ...thin(x.layer.points.map((d) => ({ lat: d.lat, lng: d.lng })))]), [people]);
+  const litIn = (i: 0 | 1): Set<number> =>
+    hover?.i === i
+      ? new Set([hover.s.start])
+      : pointed?.i === i
+        ? new Set(people[i].scenes.filter((s) => pointed.spans.some((x) => Math.min(x.end, s.end) - Math.max(x.start, s.start) > 30_000)).map((s) => s.start))
+        : new Set();
   const live = people.map((x, i): Live => {
+    if (explore)
+      return {
+        focus: hover?.i === i ? { start: hover.s.start, end: hover.s.end, kind: hover.s.moving ? "moving" : hover.s.gap ? "any" : "still" } : null,
+        dimAll: (hover ?? pointed) ? (hover ?? pointed)!.i !== i : false,
+        onPointer: i === 0 ? onPointer0 : onPointer1,
+        walk: null,
+        who: null,
+        spots: whole[i],
+      };
     const s = current[i];
     const pos = at[i];
     // (What the camera keeps in view: where you are, and all of what you're doing now: a trip's
@@ -291,8 +334,8 @@ export default function Compare({
 
   return (
     <div className="relative size-full">
-      <div className="pointer-events-none absolute inset-0">
-        <Maps layers={[people[0].layer, people[1].layer]} live={live} people={people} shared={shared} hide={hide} t={t} tz={tz} split={split} cover={{ top: 84, bottom: 260, left: wide ? STORIES : 0 }} />
+      <div className={`absolute inset-0 ${explore ? "" : "pointer-events-none"}`}>
+        <Maps layers={[people[0].layer, people[1].layer]} live={live} people={people} shared={shared} hide={hide} t={t} tz={tz} split={split} explore={explore} cover={{ top: 84, bottom: 260, left: wide ? STORIES : 0 }} />
       </div>
 
       {/* Top: back, and what you're looking at. */}
@@ -326,13 +369,13 @@ export default function Compare({
       {/* Down each side: what each of you has done so far (you on the left), and the player
           between them along the bottom. */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 top-20 z-20 flex items-end gap-4 p-3 sm:p-5">
-        <Story person={people[0]} t={t} tz={tz} label="Your day so far" />
-        <Story person={people[1]} t={t} tz={tz} label={`${people[1].name}'s day so far`} />
+        <Story person={people[0]} t={t} tz={tz} label={explore ? "Your day" : "Your day so far"} explore={explore} lit={litIn(0)} onHover={(s) => setHover(s ? { i: 0, s } : null)} />
+        <Story person={people[1]} t={t} tz={tz} label={explore ? `${people[1].name}'s day` : `${people[1].name}'s day so far`} explore={explore} lit={litIn(1)} onHover={(s) => setHover(s ? { i: 1, s } : null)} />
         <div className="pointer-events-auto ml-auto min-w-0 max-w-4xl flex-1 rounded-[28px] bg-paper/90 p-4 shadow-2xl shadow-ink/25 ring-1 ring-ink/10 backdrop-blur-xl sm:p-5">
           <div className="mb-3 flex items-center gap-3">
             <button
               type="button"
-              onClick={() => (done ? (setP(0), setPlaying(true)) : setPlaying((v) => !v))}
+              onClick={() => (done ? again() : setPlaying((v) => !v))}
               aria-label={done ? "Play again" : playing ? "Pause" : "Play"}
               className="grid size-12 place-items-center rounded-full bg-accent text-accent-ink shadow-lg shadow-accent/30 transition-transform hover:scale-105 active:scale-95"
             >
@@ -346,8 +389,36 @@ export default function Compare({
                 </svg>
               )}
             </button>
+            {/* Skip to the end: the summary, then the map's yours. */}
+            <button
+              type="button"
+              onClick={skip}
+              disabled={done}
+              aria-label="Skip to the end"
+              title="Skip to the end"
+              className="grid size-10 place-items-center rounded-full bg-surface text-ink ring-1 ring-line transition-[transform,opacity] hover:scale-105 active:scale-95 disabled:pointer-events-none disabled:opacity-35"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M5 5.5v13l9.5-6.5z" />
+                <path d="M16 5h2.6v14H16z" />
+              </svg>
+            </button>
             <p className="num font-display text-3xl font-bold tracking-tight text-ink">{clock(new Date(t), tz)}</p>
             {split && <span className="rounded-full bg-surface px-2.5 py-1 text-xs font-semibold text-muted">{Math.round(apart / 1000)} km apart</span>}
+            {explore ? (
+              // (Once it's played and the summary's closed: it again.)
+              <button
+                type="button"
+                onClick={() => setClosed(false)}
+                className="ml-auto flex items-center gap-1.5 rounded-full bg-ink px-3.5 py-1.5 text-xs font-semibold text-paper transition-transform hover:scale-[1.03] active:scale-95"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+                  <rect x="4" y="4" width="16" height="16" rx="3" />
+                  <path d="M8 9h8M8 13h8M8 17h5" />
+                </svg>
+                See the summary
+              </button>
+            ) : (
             <div className="ml-auto flex items-center gap-1 rounded-full bg-surface p-1 text-xs font-semibold">
               {SPEEDS.map((s) => (
                 <button
@@ -361,12 +432,13 @@ export default function Compare({
                 </button>
               ))}
             </div>
+            )}
           </div>
           <Bars people={people} from={timeline.from} to={timeline.to} t={t} tz={tz} onScrub={(x) => setP(pOf(x))} onScrubStart={() => setPlaying(false)} />
         </div>
       </div>
 
-      {done && <Summary people={people} crossings={crossings} tz={tz} onAgain={() => (setP(0), setPlaying(true))} back={`/social/${them.username}`} />}
+      {done && !closed && <Summary people={people} crossings={crossings} tz={tz} onAgain={again} onClose={() => setClosed(true)} back={`/social/${them.username}`} />}
     </div>
   );
 }
@@ -454,8 +526,32 @@ function thin<T>(xs: T[]) {
 // then them, side by side). The latest is in brown, and the brown stays at the bottom: the list is
 // built from the bottom up (column-reverse), so a new one goes in under the brown's place at once,
 // with no scrolling to catch up; just its words fade in. (Wide screens.)
-function Story({ person, t, tz, label }: { person: Person; t: number; tz: string; label: string }) {
+// (Once it's played: all of it, yours to scroll; what you point at here lights up on the map
+// (onHover), and what you point at on the map lights up here (lit), in the brown, brought into view.)
+function Story({
+  person,
+  t,
+  tz,
+  label,
+  explore = false,
+  lit,
+  onHover,
+}: {
+  person: Person;
+  t: number;
+  tz: string;
+  label: string;
+  explore?: boolean;
+  lit: Set<number>;
+  onHover: (s: Scene | null) => void;
+}) {
   const shown = person.scenes.filter((s) => s.start <= t);
+  const list = useRef<HTMLOListElement>(null);
+  const litKey = [...lit].join(",");
+  useEffect(() => {
+    if (!explore || !litKey) return;
+    list.current?.querySelector<HTMLElement>(`[data-start="${litKey.split(",")[0]}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [explore, litKey]);
   return (
     <aside aria-label={label} className="pointer-events-none hidden max-h-full w-72 shrink-0 flex-col justify-end self-stretch lg:flex">
       <div className="pointer-events-auto flex max-h-full flex-col overflow-hidden rounded-[24px] bg-paper/88 shadow-xl shadow-ink/15 ring-1 ring-ink/10 backdrop-blur-md">
@@ -465,18 +561,23 @@ function Story({ person, t, tz, label }: { person: Person; t: number; tz: string
           </span>
           {label}
         </p>
-        <ol className="flex min-h-0 flex-col-reverse overflow-y-auto px-3 pb-3 [scrollbar-width:none]">
+        <ol ref={list} onMouseLeave={() => explore && onHover(null)} className="flex min-h-0 flex-col-reverse overflow-y-auto px-3 pb-3 [scrollbar-width:none]">
           {!shown.length && <li className="px-2 py-2.5 text-sm text-muted">Nothing yet.</li>}
           {[...shown].reverse().map((s, k) => {
-            const latest = k === 0;
+            const latest = explore ? lit.has(s.start) : k === 0;
             const ms = latest && t < s.end ? Math.max(60_000, t - s.start) : s.end - s.start;
             return (
-              <li key={s.start} className={`relative flex gap-3 rounded-[16px] px-2 py-2.5 ${latest ? "bg-[#3e281b] text-[#faf6f0]" : ""}`}>
+              <li
+                key={s.start}
+                data-start={s.start}
+                onMouseEnter={() => explore && onHover(s)}
+                className={`relative flex gap-3 rounded-[16px] px-2 py-2.5 ${latest ? "bg-[#3e281b] text-[#faf6f0]" : ""} ${explore ? "cursor-default" : ""}`}
+              >
                 <span aria-hidden="true" className="relative flex w-3 shrink-0 justify-center">
                   <span className="absolute inset-y-[-10px] w-[3px] rounded-full" style={{ background: s.gap ? "var(--line)" : `color-mix(in srgb, ${s.color} 45%, transparent)` }} />
                   <span className={`relative mt-1.5 size-3 rounded-full ring-[3px] ${latest ? "ring-[#3e281b]" : "ring-paper"}`} style={{ background: s.color }} />
                 </span>
-                <span className="reflect-in min-w-0 flex-1">
+                <span className={`min-w-0 flex-1 ${explore ? "" : "reflect-in"}`}>
                   <span className="flex items-baseline justify-between gap-2">
                     <span className={`truncate font-display text-[15px] font-semibold ${!latest && s.gap ? "text-muted" : ""}`}>{s.name}</span>
                     <span className="num shrink-0 text-sm font-semibold" style={{ color: latest ? "#faf6f0" : s.gap ? "var(--muted)" : s.color }}>
@@ -644,12 +745,23 @@ function DayChips({ them }: { them: Profile }) {
 }
 
 // At the end: the two days side by side, and where your paths crossed.
-function Summary({ people, crossings, tz, onAgain, back }: { people: readonly Person[]; crossings: Crossing[]; tz: string; onAgain: () => void; back: string }) {
+function Summary({ people, crossings, tz, onAgain, onClose, back }: { people: readonly Person[]; crossings: Crossing[]; tz: string; onAgain: () => void; onClose: () => void; back: string }) {
   const total = crossings.reduce((n, c) => n + (c.end - c.start), 0);
   const ring = (i: number) => people[i].ring;
   return (
     <div className="absolute inset-0 z-30 grid place-items-center overflow-y-auto bg-ink/30 p-4 backdrop-blur-[2px]">
-      <div className="w-full max-w-2xl rounded-card bg-paper p-6 shadow-2xl ring-1 ring-line">
+      <div className="relative w-full max-w-2xl rounded-card bg-paper p-6 shadow-2xl ring-1 ring-line">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close the summary and look around"
+          title="Close"
+          className="absolute right-4 top-4 grid size-9 place-items-center rounded-full text-muted transition-colors hover:bg-surface hover:text-ink"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
         <h2 className="font-display text-2xl font-semibold text-ink">Your days, side by side</h2>
         <div className="mt-5 grid grid-cols-2 gap-5">
           {people.map((x, i) => (

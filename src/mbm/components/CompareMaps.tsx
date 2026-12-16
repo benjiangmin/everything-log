@@ -31,7 +31,14 @@ export type Layer = {
   route: RouteColor;
   theirs: boolean; // (someone else's day: drawn from what they share, nothing saved)
 };
-export type Live = { focus: Focus | null; walk: { start: number; end: number; t: number; color: string } | null; who: Who; spots: { lat: number; lng: number }[] };
+export type Live = {
+  focus: Focus | null;
+  walk: { start: number; end: number; t: number; color: string } | null;
+  who: Who | null;
+  spots: { lat: number; lng: number }[];
+  dimAll?: boolean; // (once it's played: the other person's being pointed at)
+  onPointer?: (spans: { start: number; end: number }[] | null) => void; // (once it's played: what's pointed at on the map)
+};
 
 export default function CompareMaps({
   layers,
@@ -43,7 +50,9 @@ export default function CompareMaps({
   tz,
   split,
   cover,
+  explore = false,
 }: {
+  explore?: boolean; // (once it's played: the map's yours to move, point at things on; the camera stays put)
   layers: readonly [Layer, Layer];
   live: readonly [Live, Live];
   people: readonly { name: string; avatar: string | null; ring: string }[];
@@ -71,7 +80,7 @@ export default function CompareMaps({
       onZoomChanged={(e) => setZooms((z) => (z[id] === Math.floor(e.detail.zoom) ? z : { ...z, [id]: Math.floor(e.detail.zoom) }))}
       isFractionalZoomEnabled
       backgroundColor={groundFor(look, dark)}
-      gestureHandling="none"
+      gestureHandling={explore ? "greedy" : "none"}
       disableDefaultUI
       keyboardShortcuts={false}
       clickableIcons={false}
@@ -94,7 +103,10 @@ export default function CompareMaps({
           route={layers[i].route}
           viewOnly={layers[i].theirs}
           still
-          gestures="none"
+          gestures={explore ? "greedy" : "none"}
+          lighting={explore}
+          dimAll={live[i].dimAll}
+          onPointer={live[i].onPointer}
           focus={live[i].focus}
           walk={live[i].walk}
           until={t}
@@ -106,7 +118,7 @@ export default function CompareMaps({
         const here = s.stops.filter((x) => which.includes(x.who) && x.arrived <= t);
         return here.length ? <SharedStop key={s.key} at={s.at} stops={here} people={people} /> : null;
       })}
-      <Camera spots={which.flatMap((i) => live[i].spots)} cover={{ top: cover.top, bottom: cover.bottom, ...side }} />
+      <Camera spots={which.flatMap((i) => live[i].spots)} cover={{ top: cover.top, bottom: cover.bottom, ...side }} free={explore} />
     </GoogleMap>
   );
   return (
@@ -170,17 +182,34 @@ const Y = (lat: number) => {
 const LNG = (x: number) => (x / 256) * 360 - 180;
 const LAT = (y: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 256))) * 180) / Math.PI;
 const ease = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
-function Camera({ spots, cover }: { spots: { lat: number; lng: number }[]; cover: { top: number; bottom: number; left: number; right: number } }) {
+// (free: the map's yours. The camera shows all of it once, then leaves it alone.)
+function Camera({ spots, cover, free = false }: { spots: { lat: number; lng: number }[]; cover: { top: number; bottom: number; left: number; right: number }; free?: boolean }) {
   const map = useMap();
   const latest = useRef({ spots, cover });
   const closerSince = useRef<number | null>(null);
   const glide = useRef<{ raf: number; to: { x: number; y: number; z: number } } | null>(null);
   const [again, setAgain] = useState(0);
   const key = spots.map((s) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`).join(";");
+  const tick = free ? 0 : again; // (the wait to zoom in: not once the map's yours)
   useEffect(() => {
     latest.current = { spots, cover };
   });
   useEffect(() => () => cancelAnimationFrame(glide.current?.raf ?? 0), []);
+  // (You moving the map stops a glide that's under way: it's yours.)
+  useEffect(() => {
+    if (!map) return;
+    const stop = () => {
+      cancelAnimationFrame(glide.current?.raf ?? 0);
+      glide.current = null;
+    };
+    const drag = map.addListener("dragstart", stop);
+    const div = map.getDiv();
+    div.addEventListener("wheel", stop, { passive: true });
+    return () => {
+      drag.remove();
+      div.removeEventListener("wheel", stop);
+    };
+  }, [map]);
   useEffect(() => {
     const { spots, cover } = latest.current;
     if (!map || !spots.length) return;
@@ -207,7 +236,8 @@ function Camera({ spots, cover }: { spots: { lat: number; lng: number }[]; cover
       return sx >= cover.left + SIDE / 2 && sx <= w - cover.right - SIDE / 2 && sy >= cover.top + ABOVE * 0.75 && sy <= h - cover.bottom - BELOW / 2;
     });
     let to: number | null = null;
-    if (!clear) to = Math.min(fit, now.z); // (out of view: there now, zoomed out if it takes that, never in)
+    if (free) to = fit;
+    else if (!clear) to = Math.min(fit, now.z); // (out of view: there now, zoomed out if it takes that, never in)
     else if (fit > now.z + 0.5) {
       // (Could be a good bit closer: only once it's stayed that way a while.)
       const t = performance.now();
@@ -237,6 +267,7 @@ function Camera({ spots, cover }: { spots: { lat: number; lng: number }[]; cover
       else glide.current = null;
     };
     glide.current = { raf: requestAnimationFrame(step), to: target };
-  }, [map, key, again, cover.top, cover.bottom, cover.left, cover.right]);
+    // (free: only when what's to be shown changes, never again by itself.)
+  }, [map, key, tick, free, cover.top, cover.bottom, cover.left, cover.right]);
   return null;
 }

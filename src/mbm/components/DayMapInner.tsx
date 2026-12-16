@@ -103,7 +103,11 @@ function DayMapAll({
   until = null,
   who = null,
   hideStops = null,
+  lighting = false,
+  dimAll = false,
 }: {
+  lighting?: boolean; // (Compare, once it's played) what's pointed at lit up and the rest dimmed, as on the Day page
+  dimAll?: boolean; // (Compare) all of this person's day dimmed (the other person's being pointed at)
   hideStops?: Set<string> | null; // (Compare) stops drawn by Compare instead (a building you both went to: one marker for the two of you)
   who?: Who | null; // (Compare) this person at a moment: their picture on their route or at their stop
   layer?: boolean; // (Compare) only the drawing (routes, stops, buildings), onto a map that's already there: no map of its own, no camera, nothing to click
@@ -510,8 +514,8 @@ function DayMapAll({
   const PERCH_OVER = 3; // px: how far the picture comes down over the name
   const nothingLit = !pointed && lit !== null && lit.stops.size === 0 && lit.trip.size === 0;
   // (Compare and Reflect (follow): nothing dimmed or recolored: routes always in their own color.)
-  const replay = layer || !!follow;
-  const dimming = !replay && ((lit !== null && !nothingLit) || !!pin?.at);
+  const replay = (layer && !lighting) || !!follow;
+  const dimming = !replay && ((lit !== null && !nothingLit) || !!pin?.at || dimAll);
   if (!KEY) {
     return (
       <p className="grid size-full place-items-center px-6 text-center text-sm text-muted">
