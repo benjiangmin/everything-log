@@ -6,7 +6,7 @@ import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMem
 import { APIProvider, InfoWindow, Map, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
-import { forgetDrawings, forgetDrawingsLike, lockDay, saveDrawn, unlockDay, lookupPlaceOutline, moveStop, myPlaces, pastDrawings, rememberedRoute, removeStop, markBusStop, markBusStopAt, unmarkBusStop, nameBusStop, reportRoute, saveDrawing, savedDrawings, trustedRoutes, saveBlock, setPlaceOutline, setStopOutline, setStopPlace, stopWasReally, trailCells, type PlaceLite, type PlacePick } from "@/app/mbm/actions";
+import { forgetDrawings, forgetDrawingsLike, lockDay, saveDrawn, unlockDay, lookupPlaceOutline, moveStop, myPlaces, pastDrawings, rememberedRoute, removeStop, editPlace, markBusStop, markBusStopAt, unmarkBusStop, nameBusStop, reportRoute, saveDrawing, savedDrawings, trustedRoutes, saveBlock, setPlaceOutline, setStopOutline, setStopPlace, stopWasReally, trailCells, type PlaceLite, type PlacePick } from "@/app/mbm/actions";
 import { Search as PlaceSearch, type Found } from "./PlaceSearch";
 import Avatar from "./Avatar";
 import TimeSpan from "./TimeSpan";
@@ -2176,24 +2176,34 @@ function WholeDay({ onClick, bottom = 0, beside = null }: { onClick: () => void;
   );
 }
 
+// A stop's panel. A stop at one of your places has two tabs (icons): this stop (Stop), and the
+// place (Place: its name and actual place, for all its visits). Stop shows the place it's at, with
+// a wrong-place pin: the place is struck through, and under it you say where you really were
+// (search, and your name for it, blank: a new place, not that one). Place changes the place
+// itself: a different actual place there links the place to it, its name kept. (It was one form for
+// both: picking another business under the place's name made a second place with that name, Mochi
+// Mochi at Pink Flamingo, Dec 16.) A stop with no place yet: just naming it.
 // (Google's popup pads only its left side; the extra right padding below evens it out.)
 function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void; onMove: () => void }) {
   const placesLib = useMapsLibrary("places");
-  // Your name for it (top), and the actual place it's linked to (below). Without your own name,
-  // the actual place's name is what shows.
   const legacy = visit.placeReal === undefined; // (047 not run yet: just a name)
+  const atPlace = !legacy && !!visit.placeId;
+  const [tab, setTab] = useState<"stop" | "place">("stop");
+  const mode = !atPlace ? "name" : tab;
+  // Naming (no place yet), or the place (Place tab): your name for it, and the actual place.
   const startOwn = visit.placeOwn ?? (visit.placeReal ? "" : (visit.place ?? (legacy ? (visit.auto_name ?? "") : "")));
   const [own, setOwn] = useState(startOwn);
   const [real, setReal] = useState<Found | null>(null);
   const [searching, setSearching] = useState(!legacy && !visit.placeReal);
+  // Wrong place (Stop tab): where you really were, and your name for it.
+  const [wrong, setWrong] = useState(false);
+  const [there, setThere] = useState<Found | null>(null);
+  const [thereName, setThereName] = useState("");
   const [places, setPlaces] = useState<PlaceLite[]>([]);
   const confirm = useConfirm();
   const [message, setMessage] = useState<string | null>(null);
   const [pending, run] = useTransition();
   const [more, setMore] = useState(false);
-  // (Wrong place: the stop was put at the wrong one of your places, or the wrong business. You say
-  // where you really were; the place it was at stays as it is, for its other visits.)
-  const [wrong, setWrong] = useState(false);
   useEffect(() => {
     if (legacy) return;
     let live = true;
@@ -2202,26 +2212,34 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
       live = false;
     };
   }, [legacy]);
-  const linked = real ? { name: real.label, address: real.detail } : wrong ? null : (visit.placeReal ?? null);
-  const changed = wrong ? !!real || !!own.trim() : own.trim() !== startOwn.trim() || !!real;
+  const linked = real ? { name: real.label, address: real.detail } : (visit.placeReal ?? null);
+  const changed =
+    mode === "stop" ? wrong && (!!there || !!thereName.trim()) : own.trim() !== startOwn.trim() || !!real;
   const save = () => {
     setMessage(null);
     run(async () => {
-      if (wrong) {
+      if (mode === "stop") {
+        if (!wrong) return;
         // (Where you really were: the place you picked, or one named what you typed. Never a
-        // rename of the place it was wrongly at.)
-        // (You were there, you know: a pick a little off from where the phone had you is asked
-        // about, not refused. The phone's spot for this stop may be the wrong place's.)
-        const far = real ? await pickIsNear({ visitId: visit.id }, real) : null;
+        // rename of the place it was wrongly at. You were there, you know: a pick a little off
+        // from where the phone had you is asked about, not refused.)
+        const far = there ? await pickIsNear({ visitId: visit.id }, there) : null;
         if (far) {
           const ok = await confirm({
-            title: `Use ${real?.label ?? "it"} anyway?`,
+            title: `Use ${there?.label ?? "it"} anyway?`,
             body: "It's a little away from where your phone had you. If that's where you were, go ahead.",
             confirmLabel: "Use it",
           });
           if (!ok) return;
         }
-        const res = await stopWasReally(visit.id, own.trim() ? own : null, real ?? null);
+        const res = await stopWasReally(visit.id, thereName.trim() ? thereName : null, there ?? null);
+        if (res.ok) onDone();
+        else setMessage(res.message);
+        return;
+      }
+      if (mode === "place" && visit.placeId) {
+        // (The place itself, for all its visits: its name, and/or the actual place it is.)
+        const res = await editPlace(visit.placeId, own.trim() !== startOwn.trim() ? own : null, real?.kind === "real" ? real : null);
         if (res.ok) onDone();
         else setMessage(res.message);
         return;
@@ -2238,6 +2256,72 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
     });
   };
   const label = "text-[11px] font-semibold text-[#86705f]";
+  const field = "rounded-[10px] border border-[#e2d5c4] bg-[#faf6f0] px-2.5 py-2 text-sm text-[#2b1c14] outline-none focus:border-[#2b1c14]";
+  const placeName = visit.place ?? visit.placeReal?.name ?? "This place";
+  const placeDetail = visit.placeReal && visit.placeReal.name !== visit.place ? visit.placeReal.name : (visit.placeReal?.address ?? null);
+
+  // (Rarely needed, so tucked away: a bus stop isn't a stop, just waiting on your way.)
+  const moreMenu = (
+    <MoreMenu open={more} setOpen={setMore}>
+      <button
+        type="button"
+        disabled={pending}
+        onClick={async () => {
+          setMore(false);
+          const ok = await confirm({
+            title: "Make this a bus stop?",
+            body: "It stops being a stop: the wait becomes part of your trip, and the trips on either side join into one Commute. Waiting here again counts the same way.",
+            confirmLabel: "Make bus stop",
+          });
+          if (!ok) return;
+          run(async () => {
+            const official = await officialStop(placesLib, { lat: visit.lat, lng: visit.lng }, null);
+            const res = await markBusStop(visit.id, official);
+            if (res.ok) onDone();
+            else setMessage(res.message);
+          });
+        }}
+        className="block w-full whitespace-nowrap rounded-[8px] px-2.5 py-1.5 text-left text-sm text-[#2b1c14] hover:bg-[#f0e7db]"
+      >
+        Make this a bus stop
+      </button>
+    </MoreMenu>
+  );
+  // (The actual place: what it's linked to, with Change; or the search.)
+  const actual = (places: PlaceLite[]) =>
+    linked && !searching ? (
+      <div className="flex items-start gap-2 rounded-[10px] bg-[#f0e7db] px-2.5 py-2">
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold text-[#2b1c14]">{linked.name}</span>
+          {linked.address && <span className="block truncate text-xs text-[#86705f]">{linked.address}</span>}
+        </span>
+        <button type="button" onClick={() => setSearching(true)} className="shrink-0 text-xs font-semibold text-[#3e281b] underline underline-offset-2">
+          Change
+        </button>
+      </div>
+    ) : (
+      <>
+        <PlaceSearch
+          places={places}
+          initial=""
+          near={{ lat: visit.lat, lng: visit.lng }}
+          autoFocus
+          quiet
+          placeholder={!linked && visit.auto_name ? `Search, e.g. “${visit.auto_name}”` : "Search: Pres House, Target…"}
+          inputClassName={`w-full ${field}`}
+          onPick={(p) => {
+            setReal(p);
+            setSearching(false);
+          }}
+        />
+        {linked && (
+          <button type="button" onClick={() => setSearching(false)} className="self-start text-xs text-[#86705f] underline underline-offset-2">
+            Keep {linked.name}
+          </button>
+        )}
+      </>
+    );
+
   return (
     <form
       onSubmit={(e) => {
@@ -2246,171 +2330,182 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
       }}
       className="flex w-72 flex-col gap-2 p-1 pr-4 font-sans"
     >
-      {wrong ? (
+      {atPlace ? (
         <>
-          <p className="text-sm font-semibold text-[#2b1c14]">Not {visit.place ?? visit.auto_name ?? "there"}? Where were you?</p>
-          {real ? (
-            <div className="flex items-start gap-2 rounded-[10px] bg-[#f0e7db] px-2.5 py-2">
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold text-[#2b1c14]">{real.label}</span>
-                {real.detail && <span className="block truncate text-xs text-[#86705f]">{real.detail}</span>}
-              </span>
-              <button type="button" onClick={() => setReal(null)} className="shrink-0 text-xs font-semibold text-[#3e281b] underline underline-offset-2">
-                Change
-              </button>
+          {/* Stop (this visit) or Place (the place, all its visits). */}
+          <div className="flex items-center gap-1.5">
+            <div role="tablist" className="flex flex-1 rounded-full bg-[#f0e7db] p-0.5">
+              {(
+                [
+                  ["stop", "Stop", <><circle key="a" cx="12" cy="12" r="3.2" /><circle key="b" cx="12" cy="12" r="8" /></>],
+                  ["place", "Place", <><path key="a" d="M4 10l1.5-5h13L20 10" /><path key="b" d="M4 10v10h16V10M4 10h16M10 20v-5h4v5" /></>],
+                ] as const
+              ).map(([id, name, icon]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === id}
+                  onClick={() => {
+                    setTab(id);
+                    setMessage(null);
+                  }}
+                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-full py-1.5 text-xs font-semibold transition-colors ${
+                    tab === id ? "bg-[#3e281b] text-[#faf6f0] shadow-sm" : "text-[#86705f] hover:text-[#2b1c14]"
+                  }`}
+                >
+                  <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    {icon}
+                  </svg>
+                  {name}
+                </button>
+              ))}
             </div>
+            {tab === "place" ? (
+              // (All its settings, its building too, on Places.)
+              <Link
+                href={`/account/places?open=${visit.placeId}`}
+                scroll={false}
+                aria-label={`${placeName}'s settings`}
+                title="Place settings"
+                className="grid size-7 place-items-center rounded-full text-[#86705f] hover:bg-[#f0e7db] hover:text-[#2b1c14]"
+              >
+                <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+                </svg>
+              </Link>
+            ) : (
+              moreMenu
+            )}
+          </div>
+
+          {tab === "stop" ? (
+            <>
+              {/* Where this stop is: the place, with the wrong-place pin. Wrong: struck through, an
+                  arrow, and where you really were. */}
+              <div
+                className={`flex items-center gap-2 rounded-[10px] px-2.5 py-2 transition-colors ${
+                  wrong ? "border border-dashed border-[#c9b8a3] bg-transparent" : "border border-transparent bg-[#f0e7db]"
+                }`}
+              >
+                <svg viewBox="0 0 24 24" className={`size-4 shrink-0 ${wrong ? "text-[#a3473a]" : "text-[#3e281b]"}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z" />
+                  <circle cx="12" cy="11" r="2.2" />
+                </svg>
+                <span className={`min-w-0 flex-1 ${wrong ? "text-[#86705f] line-through decoration-[#a3473a] decoration-2" : ""}`}>
+                  <span className={`block truncate text-sm font-semibold ${wrong ? "" : "text-[#2b1c14]"}`}>{placeName}</span>
+                  {placeDetail && <span className="block truncate text-xs text-[#86705f]">{placeDetail}</span>}
+                </span>
+                <button
+                  type="button"
+                  aria-label={wrong ? "It was right" : "Wrong place"}
+                  title={wrong ? "It was right" : "Wrong place"}
+                  aria-pressed={wrong}
+                  onClick={() => {
+                    setWrong((w) => !w);
+                    setThere(null);
+                    setThereName("");
+                    setMessage(null);
+                  }}
+                  className={`grid size-8 shrink-0 place-items-center rounded-full transition-colors ${
+                    wrong ? "bg-[#faf6f0] text-[#3e281b] ring-1 ring-[#e2d5c4] hover:bg-[#f0e7db]" : "text-[#86705f] hover:bg-[#e6dccd] hover:text-[#a3473a]"
+                  }`}
+                >
+                  <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    {wrong ? (
+                      <path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+                    ) : (
+                      <>
+                        <path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z" />
+                        <circle cx="12" cy="11" r="2.2" />
+                        <path d="M4 3l16 18" />
+                      </>
+                    )}
+                  </svg>
+                </button>
+              </div>
+              {wrong && (
+                <>
+                  <svg viewBox="0 0 24 24" className="mx-auto -my-1 size-4 text-[#86705f]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 5v14M6 13l6 6 6-6" />
+                  </svg>
+                  {there ? (
+                    <div className="flex items-start gap-2 rounded-[10px] bg-[#f0e7db] px-2.5 py-2">
+                      <svg viewBox="0 0 24 24" className="mt-0.5 size-4 shrink-0 text-[#3e281b]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z" />
+                        <circle cx="12" cy="11" r="2.2" />
+                      </svg>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-[#2b1c14]">{there.label}</span>
+                        {there.detail && <span className="block truncate text-xs text-[#86705f]">{there.detail}</span>}
+                      </span>
+                      <button type="button" onClick={() => setThere(null)} className="shrink-0 text-xs font-semibold text-[#3e281b] underline underline-offset-2">
+                        Change
+                      </button>
+                    </div>
+                  ) : (
+                    <PlaceSearch
+                      places={places.filter((p) => p.id !== visit.placeId)}
+                      initial=""
+                      near={{ lat: visit.lat, lng: visit.lng }}
+                      autoFocus
+                      quiet
+                      placeholder="Where were you?"
+                      inputClassName={`w-full ${field}`}
+                      onPick={(p) => setThere(p)}
+                    />
+                  )}
+                  <input
+                    value={thereName}
+                    onChange={(e) => setThereName(e.target.value)}
+                    placeholder={there ? `Your name for it (else “${there.label}”)` : "Your name for it (optional)"}
+                    maxLength={80}
+                    className={field}
+                  />
+                </>
+              )}
+            </>
           ) : (
-            <PlaceSearch
-              places={places.filter((p) => p.id !== visit.placeId)}
-              initial=""
-              near={{ lat: visit.lat, lng: visit.lng }}
-              autoFocus
-              quiet
-              placeholder="Search: Mochi Mochi, SGD…"
-              inputClassName="w-full rounded-[10px] border border-[#e2d5c4] bg-[#faf6f0] px-2.5 py-2 text-sm text-[#2b1c14] focus:border-[#2b1c14]"
-              onPick={(p) => setReal(p)}
-            />
+            <>
+              <p className={label}>Your name for it</p>
+              <input value={own} onChange={(e) => setOwn(e.target.value)} placeholder={linked ? `Optional (else “${linked.name}”)` : "Home, Theory… (optional)"} maxLength={80} className={field} />
+              <p className={`${label} mt-1`}>Actual place</p>
+              {/* (Only places from Google here: this links the place itself to one.) */}
+              {actual([])}
+            </>
           )}
-          <p className={`${label} mt-1`}>Your name for it (optional)</p>
+        </>
+      ) : (
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <p className={label}>{legacy ? (!visit.place && visit.auto_name ? "Name found by your phone" : "Name") : "Your name for it"}</p>
+            {moreMenu}
+          </div>
           <input
             value={own}
             onChange={(e) => setOwn(e.target.value)}
-            placeholder={real ? `Else “${real.label}”` : "Or just type a name"}
+            placeholder={linked ? `Optional (else “${linked.name}”)` : "Home, Theory… (optional)"}
             maxLength={80}
-            className="rounded-[10px] border border-[#e2d5c4] bg-[#faf6f0] px-2.5 py-2 text-sm text-[#2b1c14] outline-none focus:border-[#2b1c14]"
+            autoFocus={!searching}
+            className={field}
           />
-        </>
-      ) : (
-      <>
-      <div className="flex items-center justify-between gap-2">
-        <p className={label}>{legacy ? (!visit.place && visit.auto_name ? "Name found by your phone" : "Name") : "Your name for it"}</p>
-        <span className="flex items-center">
-        {/* (One of your places: all its settings, its building too, on Places.) */}
-        {visit.placeId && (
-          <Link
-            href={`/account/places?open=${visit.placeId}`}
-            scroll={false}
-            aria-label={`${visit.place ?? "This place"}'s settings`}
-            title="Place settings"
-            className="-my-1 grid size-7 place-items-center rounded-full text-[#86705f] hover:bg-[#f0e7db] hover:text-[#2b1c14]"
-          >
-            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
-            </svg>
-          </Link>
-        )}
-        {/* (Rarely needed, so tucked away: a bus stop isn't a stop, just waiting on your way.) */}
-        <MoreMenu open={more} setOpen={setMore}>
-          <button
-            type="button"
-            disabled={pending}
-            onClick={async () => {
-              setMore(false);
-              const ok = await confirm({
-                title: "Make this a bus stop?",
-                body: "It stops being a stop: the wait becomes part of your trip, and the trips on either side join into one Commute. Waiting here again counts the same way.",
-                confirmLabel: "Make bus stop",
-              });
-              if (!ok) return;
-              run(async () => {
-                const official = await officialStop(placesLib, { lat: visit.lat, lng: visit.lng }, null);
-                const res = await markBusStop(visit.id, official);
-                if (res.ok) onDone();
-                else setMessage(res.message);
-              });
-            }}
-            className="block w-full whitespace-nowrap rounded-[8px] px-2.5 py-1.5 text-left text-sm text-[#2b1c14] hover:bg-[#f0e7db]"
-          >
-            Make this a bus stop
-          </button>
-        </MoreMenu>
-        </span>
-      </div>
-      <input
-        value={own}
-        onChange={(e) => setOwn(e.target.value)}
-        placeholder={linked ? `Optional (else “${linked.name}”)` : "Home, Theory… (optional)"}
-        maxLength={80}
-        autoFocus={!searching}
-        className="rounded-[10px] border border-[#e2d5c4] bg-[#faf6f0] px-2.5 py-2 text-sm text-[#2b1c14] outline-none focus:border-[#2b1c14]"
-      />
-      {!legacy && (
-        <>
-          <p className={`${label} mt-1`}>Actual place</p>
-          {linked && !searching ? (
-            <div className="flex items-start gap-2 rounded-[10px] bg-[#f0e7db] px-2.5 py-2">
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold text-[#2b1c14]">{linked.name}</span>
-                {linked.address && <span className="block truncate text-xs text-[#86705f]">{linked.address}</span>}
-              </span>
-              <button type="button" onClick={() => setSearching(true)} className="shrink-0 text-xs font-semibold text-[#3e281b] underline underline-offset-2">
-                Change
-              </button>
-            </div>
-          ) : (
+          {!legacy && (
             <>
-              <PlaceSearch
-                places={places}
-                initial=""
-                near={{ lat: visit.lat, lng: visit.lng }}
-                autoFocus
-                quiet
-                placeholder={!linked && visit.auto_name ? `Search, e.g. “${visit.auto_name}”` : "Search: Pres House, Target…"}
-                inputClassName="w-full rounded-[10px] border border-[#e2d5c4] bg-[#faf6f0] px-2.5 py-2 text-sm text-[#2b1c14] focus:border-[#2b1c14]"
-                onPick={(p) => {
-                  setReal(p);
-                  setSearching(false);
-                }}
-              />
-              {linked && (
-                <button type="button" onClick={() => setSearching(false)} className="self-start text-xs text-[#86705f] underline underline-offset-2">
-                  Keep {linked.name}
-                </button>
-              )}
+              <p className={`${label} mt-1`}>Actual place</p>
+              {actual(places)}
             </>
           )}
         </>
       )}
-      </>
-      )}
-      {/* Close, Wrong place, Move (wrong spot), Remove (not a real stop), Save: one row of icons. */}
+      {/* Close, Move (a stop with no place yet), Remove (not a real stop), Save: one row of icons. */}
       <div className="mt-1 flex gap-1.5 border-t border-[#e2d5c4] pt-2">
-        <IconButton
-          label={wrong ? "Back" : "Close"}
-          onClick={
-            wrong
-              ? () => {
-                  setWrong(false);
-                  setReal(null);
-                  setOwn(startOwn);
-                }
-              : onDone
-          }
-          className="text-[#86705f] hover:bg-[#f0e7db]"
-        >
+        <IconButton label="Close" onClick={onDone} className="text-[#86705f] hover:bg-[#f0e7db]">
           <path d="M6 6l12 12M18 6L6 18" />
         </IconButton>
-        {/* (Put at the wrong place: say where you really were.) */}
-        {!legacy && !wrong && (visit.placeId || visit.placeReal || visit.auto_name) && (
-          <IconButton
-            label="Wrong place"
-            onClick={() => {
-              setWrong(true);
-              setReal(null);
-              setOwn("");
-              setMessage(null);
-            }}
-            className="text-[#86705f] hover:bg-[#f0e7db]"
-          >
-            <path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z" />
-            <circle cx="12" cy="11" r="2.2" />
-            <path d="M4 3l16 18" />
-          </IconButton>
-        )}
         {/* (One of your places: its Google pin and building say where it is. Moving is for a stop
             with no place yet.) */}
-        {!visit.placeId && !wrong && (
+        {!visit.placeId && (
           <IconButton label="Move" onClick={onMove} className="text-[#3e281b] hover:bg-[#f0e7db]">
             <path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z" />
             <circle cx="12" cy="11" r="2.2" />
@@ -2439,7 +2534,7 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
         <IconButton
           label={pending ? "Saving…" : "Save"}
           submit
-          disabled={pending || !changed || (!own.trim() && !linked)}
+          disabled={pending || !changed || (mode !== "stop" && !own.trim() && !linked)}
           className="bg-[#3e281b] text-[#faf6f0] disabled:opacity-50"
         >
           <path d="M5 12.5l4.5 4.5L19 7.5" />
