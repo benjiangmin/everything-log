@@ -144,6 +144,21 @@ function DayMapAll({
 }) {
   const viewOnly = useContext(ViewOnly);
   const [open, setOpen] = useState<Visit | null>(null);
+  // A change to a stop under way (busy): its panel closes at once, its dot pulses, and a note up in
+  // the corner says what's happening; what went wrong, if anything, for a few seconds after.
+  const [busy, setBusy] = useState<{ id: string; text: string; error?: boolean } | null>(null);
+  const work = (id: string, text: string, job: () => Promise<{ ok: boolean; message?: string }>) => {
+    setOpen(null);
+    setBusy({ id, text });
+    const failed = (message: string) => {
+      setBusy({ id, text: message, error: true });
+      window.setTimeout(() => setBusy((b) => (b?.error && b.id === id ? null : b)), 6000);
+    };
+    job().then(
+      (r) => (r.ok ? setBusy((b) => (b?.id === id && !b.error ? null : b)) : failed(r.message ?? "That didn't save. Try again.")),
+      () => failed("That didn't save. Try again."),
+    );
+  };
   // (Leaving the page closes it: a page kept for going back starts without it.)
   useEffect(() => () => setOpen(null), []);
   const [refit, setRefit] = useState(0); // (bumped by "Whole day": zoom back out to all of it)
@@ -683,7 +698,7 @@ function DayMapAll({
                 )}
                 <span
                   className={`relative z-[1] block rounded-full border-2 border-[#3e281b] shadow bg-[#faf6f0] ${
-                    on && !replay ? "ring-4 ring-[#d4a373]/60" : ""
+                    busy?.id === v.id && !busy.error ? "animate-pulse ring-4 ring-[#3e281b]/25" : on && !replay ? "ring-4 ring-[#d4a373]/60" : ""
                   }`}
                   style={{ width: DOT, height: DOT }}
                 />
@@ -755,12 +770,13 @@ function DayMapAll({
           </InfoWindow>
         )}
         {open && (
-          <InfoWindow position={{ lat: open.lat, lng: open.lng }} pixelOffset={[0, -28]} onCloseClick={() => setOpen(null)} headerDisabled>
+          <InfoWindow position={{ lat: open.lat, lng: open.lng }} pixelOffset={[0, -(DOT + 12)]} onCloseClick={() => setOpen(null)} headerDisabled>
             <KeepInView>
               <NameStop
                 key={open.id}
                 visit={open}
                 onDone={() => setOpen(null)}
+                work={(text, job) => work(open.id, text, job)}
                 onMove={() => {
                   setMoving(open);
                   setOpen(null);
@@ -936,7 +952,20 @@ function DayMapAll({
         </p>
       )}
       {/* (Not on the phone app's map: it pointed at times all the time, and it was just noise.) */}
-      {nothingLit && !moving && !pin && !peek && (
+      {busy && (
+        <p
+          role="status"
+          aria-live="polite"
+          style={{ ...(follow ? { top: follow.top } : topCover ? { top: topCover + 28 } : {}), ...(leftCover ? { left: leftCover + 12 } : {}) }}
+          className={`pointer-events-none absolute left-3 top-3 z-[5] flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold shadow-sm ring-1 ${
+            busy.error ? "bg-[#a3473a] text-[#faf6f0] ring-transparent" : "bg-paper/95 text-ink ring-line"
+          }`}
+        >
+          {!busy.error && <span aria-hidden="true" className="size-2 animate-pulse rounded-full bg-[#3e281b]" />}
+          {busy.text}
+        </p>
+      )}
+      {nothingLit && !moving && !pin && !peek && !busy && (
         // (Below the day bar when it floats over the map: it was hidden behind it.)
         <p style={{ ...(follow ? { top: follow.top } : topCover ? { top: topCover + 28 } : {}), ...(leftCover ? { left: leftCover + 12 } : {}) }} className="pointer-events-none absolute left-3 top-3 rounded-full bg-paper/95 px-3 py-1 text-xs text-muted shadow-sm ring-1 ring-line">
           {focus?.kind === "moving" ? "No route recorded then" : "No location recorded then"}
@@ -2184,7 +2213,18 @@ function WholeDay({ onClick, bottom = 0, beside = null }: { onClick: () => void;
 // both: picking another business under the place's name made a second place with that name, Mochi
 // Mochi at Pink Flamingo, Dec 16.) A stop with no place yet: just naming it.
 // (Google's popup pads only its left side; the extra right padding below evens it out.)
-function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void; onMove: () => void }) {
+// (work: hands the saving over, the panel closing at once; the map shows it's under way.)
+function NameStop({
+  visit,
+  onDone,
+  onMove,
+  work,
+}: {
+  visit: Visit;
+  onDone: () => void;
+  onMove: () => void;
+  work: (text: string, job: () => Promise<{ ok: boolean; message?: string }>) => void;
+}) {
   const placesLib = useMapsLibrary("places");
   const legacy = visit.placeReal === undefined; // (047 not run yet: just a name)
   const atPlace = !legacy && !!visit.placeId;
@@ -2233,16 +2273,13 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
           });
           if (!ok) return;
         }
-        const res = await stopWasReally(visit.id, thereName.trim() ? thereName : null, there ?? null);
-        if (res.ok) onDone();
-        else setMessage(res.message);
+        work("Changing stop…", () => stopWasReally(visit.id, thereName.trim() ? thereName : null, there ?? null));
         return;
       }
       if (mode === "place" && visit.placeId) {
         // (The place itself, for all its visits: its name, and/or the actual place it is.)
-        const res = await editPlace(visit.placeId, own.trim() !== startOwn.trim() ? own : null, real?.kind === "real" ? real : null);
-        if (res.ok) onDone();
-        else setMessage(res.message);
+        const placeId = visit.placeId;
+        work(`Updating ${placeName}…`, () => editPlace(placeId, own.trim() !== startOwn.trim() ? own : null, real?.kind === "real" ? real : null));
         return;
       }
       const pick: PlacePick | null = real ?? (visit.placeId ? { kind: "mine", id: visit.placeId } : null);
@@ -2251,9 +2288,7 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
       if (far) return setMessage(far);
       // (Picking one of your places keeps its name, unless you typed a new one: "Home!" stays.)
       const ownArg = own.trim() !== startOwn.trim() || real?.kind === "real" ? own : null;
-      const res = await setStopPlace(visit.id, ownArg, pick);
-      if (res.ok) onDone();
-      else setMessage(res.message);
+      work("Saving stop…", () => setStopPlace(visit.id, ownArg, pick));
     });
   };
   const label = "text-[11px] font-semibold text-[#86705f]";
@@ -2275,12 +2310,7 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
             confirmLabel: "Make bus stop",
           });
           if (!ok) return;
-          run(async () => {
-            const official = await officialStop(placesLib, { lat: visit.lat, lng: visit.lng }, null);
-            const res = await markBusStop(visit.id, official);
-            if (res.ok) onDone();
-            else setMessage(res.message);
-          });
+          work("Making it a bus stop…", async () => markBusStop(visit.id, await officialStop(placesLib, { lat: visit.lat, lng: visit.lng }, null)));
         }}
         className="block w-full whitespace-nowrap rounded-[8px] px-2.5 py-1.5 text-left text-sm text-[#2b1c14] hover:bg-[#f0e7db]"
       >
@@ -2528,18 +2558,14 @@ function NameStop({ visit, onDone, onMove }: { visit: Visit; onDone: () => void;
               confirmLabel: "Remove",
             });
             if (!ok) return;
-            run(async () => {
-              const res = await removeStop(visit.id);
-              if (res.ok) onDone();
-              else setMessage(res.message);
-            });
+            work("Removing stop…", () => removeStop(visit.id));
           }}
           className="text-[#a3473a] hover:bg-[#f0e7db]"
         >
           <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
         </IconButton>
         <IconButton
-          label={pending ? "Saving…" : "Save"}
+          label={pending ? "Checking…" : "Save"}
           submit
           disabled={pending || !changed || (mode !== "stop" && !own.trim() && !linked)}
           className="bg-[#3e281b] text-[#faf6f0] disabled:opacity-50"
