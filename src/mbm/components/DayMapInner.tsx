@@ -549,8 +549,8 @@ function DayMapAll({
   };
   const PERCH_OVER = 3; // px: how far the picture comes down over what it rests on
   const nothingLit = !pointed && lit !== null && lit.stops.size === 0 && lit.trip.size === 0;
-  // (Compare and Reflect (follow): nothing dimmed or recolored: routes always in their own color.)
-  const replay = (layer && !lighting) || !!follow;
+  // (Compare, while it plays: nothing dimmed or recolored: routes always in their own color.)
+  const replay = layer && !lighting;
   const dimming = !replay && ((lit !== null && !nothingLit) || !!pin?.at || dimAll);
   if (!KEY) {
     return (
