@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { APIProvider, Map as GoogleMap, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
 import { HtmlMarker, KEY } from "./mapBits";
@@ -27,7 +28,7 @@ export type Compared = {
 const OSM = "#2563eb";
 const GOOGLE = "#dc2626";
 
-export default function OutlineTest({ compared }: { compared: Compared[] }) {
+export default function OutlineTest({ compared, page, pages, total, ids }: { compared: Compared[]; page: number; pages: number; total: number; ids: string }) {
   const [on, setOn] = useState(0);
   const c = compared[on];
   const withBoth = compared.filter((x) => x.overlap !== null);
@@ -41,6 +42,19 @@ export default function OutlineTest({ compared }: { compared: Compared[] }) {
         <span className="font-semibold" style={{ color: GOOGLE }}>Red</span>: Google&apos;s for the same place. Dots: Google&apos;s entrances (filled: the place&apos;s own).
         {mean !== null && ` Overlap on average: ${mean}% over ${withBoth.length} places.`}
       </p>
+      {/* (Fifteen at a time: each is a lookup.) */}
+      <nav className="mt-3 flex flex-wrap items-center gap-1.5 text-sm">
+        <span className="mr-1 text-muted">{total} linked places · page</span>
+        {Array.from({ length: pages }, (_, i) => i + 1).map((n) => (
+          <Link
+            key={n}
+            href={`/outline-test?page=${n}${ids ? `&ids=${ids}` : ""}`}
+            className={`num rounded-full px-3 py-1 font-semibold ${n === page ? "bg-[#3e281b] text-[#faf6f0]" : "bg-surface hover:bg-line"}`}
+          >
+            {n}
+          </Link>
+        ))}
+      </nav>
       <div className="mt-5 grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)]">
         <ol className="max-h-[70vh] space-y-1 overflow-y-auto rounded-card bg-surface p-2">
           {compared.map((x, i) => (
@@ -61,6 +75,7 @@ export default function OutlineTest({ compared }: { compared: Compared[] }) {
                       ? `Google: no outline (${x.shape})`
                       : `Google ${x.googleArea} m²${x.google.length > 1 ? ` (${x.google.length} pieces)` : ""} · OSM ${x.osmArea ?? "none"}${x.osmArea ? " m²" : ""} · ${x.entrances.length} entrances`}
                 </span>
+                {x.google.length > 0 && <span className={`block truncate text-[11px] ${i === on ? "text-[#faf6f0]/60" : "text-muted/80"}`}>{x.shape}</span>}
                 {x.real && <span className={`block truncate text-xs ${i === on ? "text-[#faf6f0]/70" : "text-muted"}`}>{x.real}</span>}
               </button>
             </li>

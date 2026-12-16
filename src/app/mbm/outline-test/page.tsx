@@ -22,7 +22,7 @@ export default function OutlineTestPage({ searchParams }: { searchParams: Promis
   );
 }
 
-const MAX = 15; // (places asked about per visit: each is a paid lookup past the free monthly amount)
+const MAX = 15; // (places asked about per page: each is a paid lookup past the free monthly amount)
 
 async function Test({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await connection();
@@ -32,25 +32,26 @@ async function Test({ searchParams }: { searchParams: Promise<Record<string, str
   const key = process.env.GOOGLE_SERVER_KEY;
   if (!key) return <p className="rounded-card bg-surface px-5 py-4 text-sm">GOOGLE_SERVER_KEY isn&apos;t set on the server.</p>;
   const sp = await searchParams;
+  const page = Math.max(1, Math.min(50, Number(sp.page) || 1));
   const extra = String(sp.ids ?? "")
     .split(",")
     .map((s) => s.trim())
     .filter((s) => /^[A-Za-z0-9_-]{10,300}$/.test(s));
 
   const client = await mbm();
-  const { data, error } = await client
+  const { data, error, count } = await client
     .from("places")
-    .select("id, name, own_name, real_name, google_id, lat, lng, outline")
+    .select("id, name, own_name, real_name, google_id, lat, lng, outline", { count: "exact" })
     .not("google_id", "is", null)
     .order("name")
-    .limit(MAX);
+    .range((page - 1) * MAX, page * MAX - 1);
   if (error) return <p className="rounded-card bg-surface px-5 py-4 text-sm">Couldn&apos;t read your places: {error.message}</p>;
 
   type Row = { id: string; name: string; own_name: string | null; real_name: string | null; google_id: string; lat: number; lng: number; outline: [number, number][] | null };
   const rows = (data ?? []) as Row[];
   const asks = [
     ...rows.map((r) => ({ key: r.id, name: r.own_name ?? r.name, real: r.real_name, googleId: r.google_id, pin: { lat: r.lat, lng: r.lng }, osm: r.outline && r.outline.length >= 3 ? r.outline : null })),
-    ...extra.filter((id) => !rows.some((r) => r.google_id === id)).map((id) => ({ key: id, name: "(a Google place)", real: null, googleId: id, pin: null, osm: null })),
+    ...(page === 1 ? extra : []).filter((id) => !rows.some((r) => r.google_id === id)).map((id) => ({ key: id, name: "(a Google place)", real: null, googleId: id, pin: null, osm: null })),
   ].slice(0, MAX + 5);
 
   const compared: Compared[] = await Promise.all(
@@ -70,7 +71,8 @@ async function Test({ searchParams }: { searchParams: Promise<Record<string, str
       };
     }),
   );
-  return <OutlineTest compared={compared} />;
+  const pages = Math.max(1, Math.ceil((count ?? rows.length) / MAX));
+  return <OutlineTest compared={compared} page={page} pages={pages} total={count ?? rows.length} ids={extra.join(",")} />;
 }
 
 // Google's building for a place (Geocoding API v4, "search destinations": where outlines moved
