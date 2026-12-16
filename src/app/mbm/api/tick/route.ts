@@ -27,6 +27,7 @@ export async function POST(req: Request) {
     const t0 = Date.now();
     await stopBuildings(client).catch(() => 0);
     await stopNames(client, t0).catch(() => 0);
+    await placeBuildings(client, t0).catch(() => 0);
   });
   return Response.json({ calendar: calendar.ok, started: !started.error });
 }
@@ -108,4 +109,34 @@ async function stopNames(client: SupabaseClient, t0: number): Promise<number> {
     if (!error) named++;
   }
   return named;
+}
+
+// Your places' buildings, looked up again every couple of weeks (147): OpenStreetMap's buildings
+// get redrawn (SAC's block was edited six times this year), and an outline was kept as it was the
+// day it was first found. A couple each time (the phone comes back every 10 minutes), the oldest
+// first. Not one you picked by hand. Found nothing where there was one: the old one's kept (an
+// edit that took a building away is rarer than a lookup that missed it). No answer: next time.
+const REFRESH = 14 * 86_400_000;
+async function placeBuildings(client: SupabaseClient, t0: number): Promise<number> {
+  const cutoff = new Date(Date.now() - REFRESH).toISOString();
+  const { data, error } = await client
+    .from("places")
+    .select("id, lat, lng")
+    .eq("outline_by_hand", false)
+    .or(`outline_at.is.null,outline_at.lt.${cutoff}`)
+    .order("outline_at", { ascending: true, nullsFirst: true })
+    .limit(2);
+  if (error) return 0; // (147 not run yet)
+  let done = 0;
+  for (const [i, p] of ((data ?? []) as { id: string; lat: number; lng: number }[]).entries()) {
+    if (Date.now() - t0 > 45_000) break; // (the time after answering runs out at 60 s)
+    if (i) await new Promise((r) => setTimeout(r, 1200)); // (gently: OpenStreetMap's servers are shared)
+    // (As when a place's building is first found: inside it first, else the nearest within 45 m.)
+    const outline = await buildingAt(p.lat, p.lng, undefined, 45).catch(() => undefined);
+    if (outline === undefined) continue;
+    const clean = outline && outline.length >= 3 && outline.length <= 2000 ? outline.map(([a, b]) => [Math.round(a * 1e7) / 1e7, Math.round(b * 1e7) / 1e7]) : null;
+    const { error: e } = await client.rpc("refresh_place_outline", { p_place: p.id, p_outline: clean });
+    if (!e) done++;
+  }
+  return done;
 }
