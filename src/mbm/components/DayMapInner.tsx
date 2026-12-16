@@ -386,7 +386,17 @@ function DayMapAll({
   const litToFollow = pointed ? lit : barLit;
 
   // Pointing at something on the map: light it up here, and tell the day bar its times.
-  const point = (p: { trips: string[]; stops: string[]; guesses?: string[]; waits?: Span[]; busName?: string | null; x: number; y: number; under?: number; gap?: number } | null) => {
+  // Pointing at nothing: after a moment (LET_GO), not at once, so going from one thing to the next,
+  // or a wobble at a thing's edge, doesn't flash everything back and forth. Pointing at something
+  // straight away.
+  const letGo = useRef(0);
+  type Pointing = { trips: string[]; stops: string[]; guesses?: string[]; waits?: Span[]; busName?: string | null; x: number; y: number; under?: number; gap?: number };
+  const point = (p: Pointing | null) => {
+    window.clearTimeout(letGo.current);
+    if (p) return pointNow(p);
+    letGo.current = window.setTimeout(() => pointNow(null), LET_GO);
+  };
+  const pointNow = (p: Pointing | null) => {
     // (Just to look at: no bubbles. Someone's profile still lights up what you point at, and tells
     // their bar: onPointer.)
     if (p && viewOnly && !onPointer) return;
@@ -646,7 +656,7 @@ function DayMapAll({
                   <span
                     className={`absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded-full font-semibold shadow-sm ${small ? "px-1.5 py-px text-[10px]" : "px-2 py-0.5 text-[11px]"} ${
                       v.place ? "bg-[#3e281b] text-[#faf6f0]" : "bg-[#faf6f0] text-[#3e281b] ring-1 ring-[#3e281b]/30"
-                    } ${hovered ? "invisible" : ""}`}
+                    } ${hovered ? "opacity-0" : ""}`}
                   >
                     {name}
                   </span>
@@ -1232,6 +1242,9 @@ function Tip({ x, y, rows: all, heading, cover = 0, under, gap = 14 }: { x: numb
 
 // Which trips are under the pointer (within ~10 px of their line), as it moves over the map.
 // (guesses: the ones where the pointer is on a bit the phone missed, filled in.)
+const LET_GO = 140; // ms
+const ON_ROUTE = 10; // px: this near a route is pointing at it…
+const OFF_ROUTE = 18; // …and once pointed at, this far away to leave it (no flicker at the edge)
 function PointerTrack({ trips, onHit }: { trips: Trip[]; onHit: (keys: string[], e: { clientX: number; clientY: number }, guesses: string[]) => void }) {
   const map = useMap();
   useEffect(() => {
@@ -1267,17 +1280,18 @@ function PointerTrack({ trips, onHit }: { trips: Trip[]; onHit: (keys: string[],
           const u = len ? Math.max(0, Math.min(1, ((c.x - a.x) * dx + (c.y - a.y) * dy) / len)) : 0;
           return Math.hypot(a.x + u * dx - c.x, a.y + u * dy - c.y);
         };
-        const under = (p: Piece) => {
+        const under = (p: Piece, within = ON_ROUTE) => {
           if (p.path.length < 2) return false;
           let prev = px(p.path[0]);
           for (let i = 1; i < p.path.length; i++) {
             const cur = px(p.path[i]);
-            if (near(prev, cur) < 10) return true;
+            if (near(prev, cur) < within) return true;
             prev = cur;
           }
           return false;
         };
-        const hitTrips = trips.filter((t) => t.pieces.some(under));
+        const held = new Set(last.split("/")[0].split("|").filter(Boolean));
+        const hitTrips = trips.filter((t) => t.pieces.some((p) => under(p, held.has(t.key) ? OFF_ROUTE : ON_ROUTE)));
         const hit = hitTrips.map((t) => t.key);
         // (Or on a bit of it drawn from your dots because no route fit them: a guess too.)
         const guesses = hitTrips
@@ -3168,7 +3182,9 @@ function StopLabel({ name, named, hidden, spot, dot, small }: { name: string; na
       <span
         className={`absolute -translate-x-1/2 whitespace-nowrap rounded-full font-semibold leading-none shadow-sm flex items-center ${small ? "px-1.5 text-[10px]" : "px-2 text-[11px]"} ${
           named ? "bg-[#3e281b] text-[#faf6f0]" : "bg-[#faf6f0] text-[#3e281b] ring-1 ring-[#3e281b]/30"
-        } ${hidden ? "invisible" : ""}`}
+        } ${hidden ? "opacity-0" : ""}`}
+        // (Hidden while its stop's pointed at, but still there to the pointer: made invisible, it
+        // let go of the pointer, the stop counted as left, its name came back, and so on: flashing.)
         style={{ left: dot / 2 + spot.x, top: dot / 2 + spot.y, height: h }}
       >
         {name}

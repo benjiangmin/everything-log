@@ -384,8 +384,8 @@ export default function Compare({
       {/* Down each side: what each of you has done so far (you on the left), and the player
           between them along the bottom. */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 top-20 z-20 flex items-end gap-4 p-3 sm:p-5">
-        <Story person={people[0]} t={t} tz={tz} label={explore ? "Your day" : "Your day so far"} explore={explore} lit={litIn(0)} onHover={(s) => setHover(s ? { i: 0, s } : null)} />
-        <Story person={people[1]} t={t} tz={tz} label={explore ? `${people[1].name}'s day` : `${people[1].name}'s day so far`} explore={explore} lit={litIn(1)} onHover={(s) => setHover(s ? { i: 1, s } : null)} />
+        <Story person={people[0]} t={t} tz={tz} label={explore ? "Your day" : "Your day so far"} explore={explore} lit={litIn(0)} fromMap={!hover} onHover={(s) => setHover(s ? { i: 0, s } : null)} />
+        <Story person={people[1]} t={t} tz={tz} label={explore ? `${people[1].name}'s day` : `${people[1].name}'s day so far`} explore={explore} lit={litIn(1)} fromMap={!hover} onHover={(s) => setHover(s ? { i: 1, s } : null)} />
         <div className="pointer-events-auto ml-auto min-w-0 max-w-4xl flex-1 rounded-[28px] bg-paper/90 p-4 shadow-2xl shadow-ink/25 ring-1 ring-ink/10 backdrop-blur-xl sm:p-5">
           <div className="mb-3 flex items-center gap-3">
             <button
@@ -550,8 +550,10 @@ function Story({
   label,
   explore = false,
   lit,
+  fromMap,
   onHover,
 }: {
+  fromMap: boolean; // (what's lit was pointed at on the map: brought into view; pointed at here, left where it is)
   person: Person;
   t: number;
   tz: string;
@@ -567,13 +569,15 @@ function Story({
   // it's more than one. At the list's ends, as far as it scrolls.)
   useEffect(() => {
     const box = list.current;
-    if (!explore || !litKey || !box) return;
+    if (!explore || !litKey || !box || !fromMap) return;
     const els = litKey.split(",").map((k) => box.querySelector<HTMLElement>(`[data-start="${k}"]`)).filter((e): e is HTMLElement => !!e);
     if (!els.length) return;
     const r = box.getBoundingClientRect();
     const top = Math.min(...els.map((e) => e.getBoundingClientRect().top));
     const bottom = Math.max(...els.map((e) => e.getBoundingClientRect().bottom));
+    if (top >= r.top && bottom <= r.bottom) return; // (all in view already: the list stays put)
     box.scrollBy({ top: (top + bottom) / 2 - (r.top + r.height / 2), behavior: "smooth" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- (when what's lit changes)
   }, [explore, litKey]);
   return (
     <aside aria-label={label} className="pointer-events-none hidden max-h-full w-72 shrink-0 flex-col justify-end self-stretch lg:flex">
