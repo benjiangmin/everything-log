@@ -563,9 +563,17 @@ function Story({
   const shown = person.scenes.filter((s) => s.start <= t);
   const list = useRef<HTMLOListElement>(null);
   const litKey = [...lit].join(",");
+  // (What's lit, brought as near the middle of the list as it'll go: the middle of all of it, when
+  // it's more than one. At the list's ends, as far as it scrolls.)
   useEffect(() => {
-    if (!explore || !litKey) return;
-    list.current?.querySelector<HTMLElement>(`[data-start="${litKey.split(",")[0]}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const box = list.current;
+    if (!explore || !litKey || !box) return;
+    const els = litKey.split(",").map((k) => box.querySelector<HTMLElement>(`[data-start="${k}"]`)).filter((e): e is HTMLElement => !!e);
+    if (!els.length) return;
+    const r = box.getBoundingClientRect();
+    const top = Math.min(...els.map((e) => e.getBoundingClientRect().top));
+    const bottom = Math.max(...els.map((e) => e.getBoundingClientRect().bottom));
+    box.scrollBy({ top: (top + bottom) / 2 - (r.top + r.height / 2), behavior: "smooth" });
   }, [explore, litKey]);
   return (
     <aside aria-label={label} className="pointer-events-none hidden max-h-full w-72 shrink-0 flex-col justify-end self-stretch lg:flex">
@@ -576,7 +584,7 @@ function Story({
           </span>
           {label}
         </p>
-        <ol ref={list} onMouseLeave={() => explore && onHover(null)} className="flex min-h-0 flex-col-reverse overflow-y-auto px-3 pb-3 [scrollbar-width:none]">
+        <ol ref={list} onMouseLeave={() => explore && onHover(null)} className="flex min-h-0 flex-col-reverse gap-1 overflow-y-auto px-3 pb-3 [scrollbar-width:none]">
           {!shown.length && <li className="px-2 py-2.5 text-sm text-muted">Nothing yet.</li>}
           {[...shown].reverse().map((s, k) => {
             const latest = explore ? lit.has(s.start) : k === 0;
