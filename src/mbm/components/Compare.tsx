@@ -187,7 +187,12 @@ export default function Compare({
   const [p, setP] = useState(0);
   const [playing, setPlaying] = useState(false); // (waits for you to press play)
   const speed = useSyncExternalStore(onSpeed, readSpeed, () => 2);
-  const done = !!timeline && p >= timeline.total;
+  // (Played to the end, or skipped there: it stays at the end. Today's day goes on growing (it's
+  // fetched again every so often), which moved the end on, so it counted as not over any more, and
+  // the map and lists stopped being yours.)
+  const [ended, setEnded] = useState(false);
+  if (timeline && !ended && p >= timeline.total) setEnded(true);
+  const done = !!timeline && ended;
   // Once it's played (or skipped to the end): the summary, until you close it. Then the map and
   // the lists are yours: move the map, point at things on it or in the lists, each lighting up the
   // other (explore). Not before: while it plays, it's the replay's.
@@ -196,19 +201,24 @@ export default function Compare({
   const skip = () => {
     if (!timeline) return;
     setP(timeline.total);
+    setEnded(true);
     setPlaying(false);
     setClosed(false);
   };
   const again = () => {
     setP(0);
+    setEnded(false);
     setClosed(false);
     setPlaying(true);
   };
   // What's pointed at: in a list (a thing someone did), or on the map (the times it covers).
   const [hover, setHover] = useState<{ i: 0 | 1; s: Scene } | null>(null);
-  const [pointed, setPointed] = useState<{ i: 0 | 1; spans: { start: number; end: number }[] } | null>(null);
-  const onPointer0 = useCallback((spans: { start: number; end: number }[] | null) => setPointed(spans?.length ? { i: 0, spans } : null), []);
-  const onPointer1 = useCallback((spans: { start: number; end: number }[] | null) => setPointed(spans?.length ? { i: 1, spans } : null), []);
+  // (Each of you on your own: where your routes run together, both can be pointed at at once. One
+  // for the two of you, each overwrote the other with every move of the pointer: flashing.)
+  type Spans = { start: number; end: number }[] | null;
+  const [pointed, setPointed] = useState<[Spans, Spans]>([null, null]);
+  const onPointer0 = useCallback((spans: Spans) => setPointed((x) => [spans?.length ? spans : null, x[1]]), []);
+  const onPointer1 = useCallback((spans: Spans) => setPointed((x) => [x[0], spans?.length ? spans : null]), []);
   // (Or a building you both went to: both of your times there.)
   const [sharedOn, setSharedOn] = useState<Shared | null>(null);
   useEffect(() => {
@@ -222,7 +232,7 @@ export default function Compare({
     });
     return () => cancelAnimationFrame(raf);
   }, [timeline, playing, done, speed]);
-  const t = tOf(p);
+  const t = tOf(done ? timeline.total : p);
 
   // Keys: space plays / pauses, Esc back to their profile.
   useEffect(() => {
@@ -292,9 +302,9 @@ export default function Compare({
       const xs = sharedOn.stops.filter((s) => s.who === i).map((s) => ({ start: s.arrived, end: s.left ?? Math.min(dayEnd, now) }));
       return xs.length ? xs : null;
     }
-    return pointed?.i === i ? pointed.spans : null;
+    return pointed[i];
   };
-  const anyPointed = !!sharedOn || !!pointed;
+  const anyPointed = !!sharedOn || !!pointed[0] || !!pointed[1];
   const litIn = (i: 0 | 1): Set<number> => {
     if (hover) return hover.i === i ? new Set([hover.s.start]) : new Set();
     const spans = spansOn(i);
@@ -449,7 +459,7 @@ export default function Compare({
             </div>
             )}
           </div>
-          <Bars people={people} from={timeline.from} to={timeline.to} t={t} tz={tz} onScrub={(x) => setP(pOf(x))} onScrubStart={() => setPlaying(false)} />
+          <Bars people={people} from={timeline.from} to={timeline.to} t={t} tz={tz} onScrub={(x) => (setP(pOf(x)), setEnded(false))} onScrubStart={() => setPlaying(false)} />
         </div>
       </div>
 
