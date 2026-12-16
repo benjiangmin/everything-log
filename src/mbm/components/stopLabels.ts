@@ -62,7 +62,8 @@ export function placeLabels(stops: LabelIn[], zoom: number, { dot, h, gap, over 
       tries.push([-(w / 2 + 10), -r - gap - h - k * step + step / 2, true]); // up and left
     }
     const boxOf = ([x, y]: [number, number, boolean]): Box => ({ l: p.x + x - w / 2, t: p.y + y, r: p.x + x + w / 2, b: p.y + y + h });
-    const others = [...dots].filter(([id]) => id !== s.id).map(([, b]) => b);
+    // (Not the dots on this same spot: another visit to the same place (Home!, again), drawn there.)
+    const others = [...dots].filter(([id, b]) => id !== s.id && Math.hypot((b.l + b.r) / 2 - p.x, (b.t + b.b) / 2 - p.y) > dot / 2).map(([, b]) => b);
     const ok = tries.find((t) => !taken.some((b) => hits(boxOf(t), b)) && !others.some((b) => hits(boxOf(t), b))) ?? tries[0];
     taken.push(boxOf(ok));
     shown.push({ name: s.name, x: p.x, y: p.y });

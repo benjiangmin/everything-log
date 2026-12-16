@@ -393,16 +393,10 @@ function DayMapAll({
   const litToFollow = pointed ? lit : barLit;
 
   // Pointing at something on the map: light it up here, and tell the day bar its times.
-  // Pointing at nothing: after a moment (LET_GO), not at once, so going from one thing to the next,
-  // or a wobble at a thing's edge, doesn't flash everything back and forth. Pointing at something
-  // straight away.
-  const letGo = useRef(0);
+  // (Pointing at nothing clears it at once. A moment's wait first, Dec 15, kept the bubble standing
+  // still there before it went: it dragged. A route's edge has some give instead: OFF_ROUTE.)
   type Pointing = { trips: string[]; stops: string[]; guesses?: string[]; waits?: Span[]; busName?: string | null; x: number; y: number; under?: number; gap?: number; avoid?: Box };
-  const point = (p: Pointing | null) => {
-    window.clearTimeout(letGo.current);
-    if (p) return pointNow(p);
-    letGo.current = window.setTimeout(() => pointNow(null), LET_GO);
-  };
+  const point = (p: Pointing | null) => pointNow(p);
   const pointNow = (p: Pointing | null) => {
     // (Just to look at: no bubbles. Someone's profile still lights up what you point at, and tells
     // their bar: onPointer.)
@@ -1305,9 +1299,8 @@ function Tip({
 
 // Which trips are under the pointer (within ~10 px of their line), as it moves over the map.
 // (guesses: the ones where the pointer is on a bit the phone missed, filled in.)
-const LET_GO = 140; // ms
 const ON_ROUTE = 10; // px: this near a route is pointing at it…
-const OFF_ROUTE = 18; // …and once pointed at, this far away to leave it (no flicker at the edge)
+const OFF_ROUTE = 14; // …and once pointed at, this far away to leave it (no flicker at the edge)
 function PointerTrack({ trips, onHit }: { trips: Trip[]; onHit: (keys: string[], e: { clientX: number; clientY: number }, guesses: string[]) => void }) {
   const map = useMap();
   useEffect(() => {
