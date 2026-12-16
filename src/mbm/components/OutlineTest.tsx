@@ -16,6 +16,7 @@ export type Compared = {
   pin: { lat: number; lng: number } | null;
   osm: [number, number][] | null;
   status: string;
+  shape: string; // (what Google's answer had in it, for when there's no outline)
   google: [number, number][][];
   entrances: { lat: number; lng: number; preferred: boolean }[];
   osmArea: number | null;
@@ -57,7 +58,7 @@ export default function OutlineTest({ compared }: { compared: Compared[] }) {
                   {x.status !== "ok"
                     ? x.status
                     : !x.google.length
-                      ? "Google: no outline"
+                      ? `Google: no outline (${x.shape})`
                       : `Google ${x.googleArea} m²${x.google.length > 1 ? ` (${x.google.length} pieces)` : ""} · OSM ${x.osmArea ?? "none"}${x.osmArea ? " m²" : ""} · ${x.entrances.length} entrances`}
                 </span>
                 {x.real && <span className={`block truncate text-xs ${i === on ? "text-[#faf6f0]/70" : "text-muted"}`}>{x.real}</span>}

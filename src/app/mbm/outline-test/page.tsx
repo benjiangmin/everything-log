@@ -61,6 +61,7 @@ async function Test({ searchParams }: { searchParams: Promise<Record<string, str
       return {
         ...a,
         status: g.ok ? "ok" : g.status,
+        shape: g.ok ? g.shape : "",
         google,
         entrances: g.ok ? g.entrances : [],
         googleArea: first ? area(first) : null,
@@ -73,16 +74,25 @@ async function Test({ searchParams }: { searchParams: Promise<Record<string, str
 }
 
 // Google's building for a place: its outline(s), as [lat, lng] rings, and its entrances.
-async function googleBuilding(placeId: string, key: string): Promise<{ ok: true; outlines: [number, number][][]; entrances: { lat: number; lng: number; preferred: boolean }[] } | { ok: false; status: string }> {
+async function googleBuilding(placeId: string, key: string): Promise<{ ok: true; outlines: [number, number][][]; entrances: { lat: number; lng: number; preferred: boolean }[]; shape: string } | { ok: false; status: string }> {
   try {
     const url = `https://maps.googleapis.com/maps/api/geocode/json?place_id=${encodeURIComponent(placeId)}&extra_computations=BUILDING_AND_ENTRANCES&key=${encodeURIComponent(key)}`;
     const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+    type Buildings = { building_outlines?: { display_polygon?: { type: string; coordinates: unknown } }[] }[];
+    type Entrances = { location: { lat: number; lng: number }; entrance_tags?: string[] }[];
     const body = (await res.json()) as {
       status: string;
       error_message?: string;
-      buildings?: { building_outlines?: { display_polygon?: { type: string; coordinates: unknown } }[] }[];
-      entrances?: { location: { lat: number; lng: number }; entrance_tags?: string[] }[];
+      buildings?: Buildings;
+      entrances?: Entrances;
+      results?: { buildings?: Buildings; entrances?: Entrances; types?: string[] }[];
     };
+    // (Where its answer has what: the keys at the top and in the first result, to see it.)
+    const r0 = body.results?.[0];
+    const shape = `top: ${Object.keys(body).join(", ")} · result: ${r0 ? Object.keys(r0).join(", ") : "none"} · types: ${(r0?.types ?? []).join(", ")}`;
+    // (The building can be at the top, or in the result.)
+    if (!body.buildings && r0?.buildings) body.buildings = r0.buildings;
+    if (!body.entrances && r0?.entrances) body.entrances = r0.entrances;
     // (Google's message, never the key: it isn't in it, but just in case.)
     if (body.status !== "OK") return { ok: false, status: `${body.status}${body.error_message ? `: ${body.error_message.split(key).join("…")}` : ""}` };
     const outlines: [number, number][][] = [];
@@ -95,7 +105,7 @@ async function googleBuilding(placeId: string, key: string): Promise<{ ok: true;
         for (const r of rings) if (r?.length >= 3) outlines.push(r.map(([lng, lat]) => [lat, lng] as [number, number]));
       }
     const entrances = (body.entrances ?? []).map((e) => ({ lat: e.location.lat, lng: e.location.lng, preferred: (e.entrance_tags ?? []).includes("PREFERRED") }));
-    return { ok: true, outlines, entrances };
+    return { ok: true, outlines, entrances, shape };
   } catch (e) {
     return { ok: false, status: e instanceof Error ? e.message : "failed" };
   }
