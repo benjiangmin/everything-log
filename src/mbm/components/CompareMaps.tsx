@@ -9,6 +9,7 @@ import { useMapLook } from "@/mbm/mapLook";
 import { paintOf, type RouteColor } from "@/mbm/mapLooks";
 import { groundFor, HtmlMarker, KEY, stylesFor } from "./mapBits";
 import Avatar from "./Avatar";
+import { namesAt, SHARED_GAP, SHARED_ROW, type Shared } from "./compareBits";
 import DayMapInner, { type Focus, type Who } from "./DayMapInner";
 
 // Compare's maps: one map with both of you on it, or (when you're far apart) one map each, side by
@@ -31,8 +32,6 @@ export type Layer = {
   theirs: boolean; // (someone else's day: drawn from what they share, nothing saved)
 };
 export type Live = { focus: Focus | null; walk: { start: number; end: number; t: number; color: string } | null; who: Who; spots: { lat: number; lng: number }[] };
-// A building you both went to: where its marker goes, and each of your stops there.
-export type Shared = { key: string; at: { lat: number; lng: number }; stops: { who: 0 | 1; name: string | null; arrived: number }[] };
 
 export default function CompareMaps({
   layers,
@@ -68,7 +67,9 @@ export default function CompareMaps({
       defaultCenter={first}
       defaultZoom={14}
       styles={stylesFor(zooms[id] ?? 14, dark, look, paintOf(layers[0].route).route)}
-      onZoomChanged={(e) => setZooms((z) => (z[id] === e.detail.zoom ? z : { ...z, [id]: e.detail.zoom }))}
+      // (Only when it crosses a whole zoom, where the look can change: not every frame of a glide.)
+      onZoomChanged={(e) => setZooms((z) => (z[id] === Math.floor(e.detail.zoom) ? z : { ...z, [id]: Math.floor(e.detail.zoom) }))}
+      isFractionalZoomEnabled
       backgroundColor={groundFor(look, dark)}
       gestureHandling="none"
       disableDefaultUI
@@ -123,26 +124,19 @@ export default function CompareMaps({
   );
 }
 
-// A building you both went to: one dot, and under it each of your names for it, with your picture
-// (one name, both pictures, when you call it the same thing). In the stops' own brown; under the
-// dot, as your pictures go over it. Over the routes, like every stop.
+// A building you both went to: one dot, and over it each of your names for it, with your picture
+// (one name, both pictures, when you call it the same thing). Drawn just as every other stop and
+// its name are (the same size, the same brown), over the routes.
 function SharedStop({ at, stops, people }: { at: { lat: number; lng: number }; stops: Shared["stops"]; people: readonly { name: string; avatar: string | null; ring: string }[] }) {
-  const names = new Map<string, Set<0 | 1>>();
-  for (const s of stops) {
-    const n = s.name ?? "Unnamed stop";
-    const k = [...names.keys()].find((x) => x.toLowerCase() === n.toLowerCase()) ?? n;
-    names.set(k, (names.get(k) ?? new Set()).add(s.who));
-  }
   return (
-    <HtmlMarker position={at} zIndex={2} passive above>
+    <HtmlMarker position={at} zIndex={1} passive above>
       <span className="relative block">
-        <span className="block size-4 rounded-full border-2 border-[#3e281b] bg-[#faf6f0] shadow" />
-        <span className="absolute left-1/2 top-full mt-1 flex -translate-x-1/2 flex-col items-center gap-0.5">
-          {[...names.entries()].map(([name, who]) => (
-            <span key={name} className="flex items-center gap-1 whitespace-nowrap rounded-full bg-[#3e281b] py-0.5 pl-0.5 pr-2 text-[11px] font-semibold text-[#faf6f0] shadow-sm">
+        <span className="absolute bottom-full left-1/2 mb-[3px] flex -translate-x-1/2 flex-col items-center" style={{ gap: SHARED_GAP }}>
+          {namesAt(stops).map(([name, who]) => (
+            <span key={name} className="flex items-center gap-1 whitespace-nowrap rounded-full bg-[#3e281b] pl-[2px] pr-2 text-[11px] font-semibold leading-none text-[#faf6f0] shadow-sm" style={{ height: SHARED_ROW }}>
               <span className="flex -space-x-1.5">
                 {[...who].sort().map((w) => (
-                  <span key={w} className="rounded-full p-[1.5px]" style={{ background: people[w].ring }}>
+                  <span key={w} className="rounded-full p-px" style={{ background: people[w].ring }}>
                     <Avatar src={people[w].avatar} name={people[w].name} size={14} />
                   </span>
                 ))}
@@ -151,26 +145,39 @@ function SharedStop({ at, stops, people }: { at: { lat: number; lng: number }; s
             </span>
           ))}
         </span>
+        <span className="relative z-[1] block size-4 rounded-full border-2 border-[#3e281b] bg-[#faf6f0] shadow" />
       </span>
     </HtmlMarker>
   );
 }
-
 // The camera: everything both of you are doing now kept in the clear part of the map (not under
-// the bars and lists over it). It moves straight away when something's out of view, zoomed out
-// as far as it takes. It only zooms in when what's there has stayed small for a while (HOLD), so
-// a short stop between two trips doesn't zoom in and straight back out again.
+// the lists, the player or the top bar). When something's out of view it glides there straight
+// away, zooming out as far as it takes (never in). It only zooms in once what's there has stayed
+// small for a while (HOLD), so a short stop between two trips doesn't zoom in and straight back
+// out. Each move a glide (GLIDE), eased, zoom and place together.
 const HOLD = 1500; // ms
 const CLOSEST = 17;
+const GLIDE = 900; // ms
+// Web Mercator, in world pixels at zoom 0 (256 across).
+const X = (lng: number) => ((lng + 180) / 360) * 256;
+const Y = (lat: number) => {
+  const s = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180);
+  return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256;
+};
+const LNG = (x: number) => (x / 256) * 360 - 180;
+const LAT = (y: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 256))) * 180) / Math.PI;
+const ease = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
 function Camera({ spots, cover }: { spots: { lat: number; lng: number }[]; cover: { top: number; bottom: number; left: number; right: number } }) {
   const map = useMap();
   const latest = useRef({ spots, cover });
   const closerSince = useRef<number | null>(null);
+  const glide = useRef<{ raf: number; to: { x: number; y: number; z: number } } | null>(null);
   const [again, setAgain] = useState(0);
   const key = spots.map((s) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`).join(";");
   useEffect(() => {
     latest.current = { spots, cover };
   });
+  useEffect(() => () => cancelAnimationFrame(glide.current?.raf ?? 0), []);
   useEffect(() => {
     const { spots, cover } = latest.current;
     if (!map || !spots.length) return;
@@ -178,52 +185,52 @@ function Camera({ spots, cover }: { spots: { lat: number; lng: number }[]; cover
     const w = div.clientWidth || 800;
     const h = div.clientHeight || 600;
     // (Room to show things in: the map less what covers it, less a margin. Never less than a bit.)
-    const roomW = Math.max(120, w - cover.left - cover.right - 80);
-    const roomH = Math.max(120, h - cover.top - cover.bottom - 80);
-    // Web Mercator, in world pixels at zoom 0 (256 across).
-    const X = (lng: number) => ((lng + 180) / 360) * 256;
-    const Y = (lat: number) => {
-      const s = Math.sin((lat * Math.PI) / 180);
-      return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256;
-    };
+    const roomW = Math.max(120, w - cover.left - cover.right - 100);
+    const roomH = Math.max(120, h - cover.top - cover.bottom - 100);
     const xs = spots.map((s) => X(s.lng));
     const ys = spots.map((s) => Y(s.lat));
     const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    const fit = Math.min(CLOSEST, Math.floor(Math.min(Math.log2(roomW / Math.max(1e-9, x1 - x0)), Math.log2(roomH / Math.max(1e-9, y1 - y0)))));
-    const z = map.getZoom() ?? fit;
+    const fit = Math.min(CLOSEST, Math.log2(roomW / Math.max(1e-9, x1 - x0)), Math.log2(roomH / Math.max(1e-9, y1 - y0)));
+    // Where the camera is (or is gliding to).
     const c = map.getCenter();
-    // Where each spot is on screen now: all in the clear part?
-    const clear =
-      !!c &&
-      spots.every((s, i) => {
-        const k = 2 ** z;
-        const sx = (xs[i] - X(c.lng())) * k + w / 2;
-        const sy = (ys[i] - Y(c.lat())) * k + h / 2;
-        return sx >= cover.left + 20 && sx <= w - cover.right - 20 && sy >= cover.top + 20 && sy <= h - cover.bottom - 20;
-      });
+    const now = glide.current?.to ?? (c ? { x: X(c.lng()), y: Y(c.lat()), z: map.getZoom() ?? fit } : null);
+    if (!now) return;
+    const k0 = 2 ** now.z;
+    const clear = xs.every((x, i) => {
+      const sx = (x - now.x) * k0 + w / 2;
+      const sy = (ys[i] - now.y) * k0 + h / 2;
+      return sx >= cover.left + 24 && sx <= w - cover.right - 24 && sy >= cover.top + 24 && sy <= h - cover.bottom - 24;
+    });
     let to: number | null = null;
-    if (!clear) to = Math.min(fit, z); // (out of view: go to it now, zoomed out if it takes that, never in)
-    else if (fit > z) {
-      // (Could be closer: only once it's stayed that way a while.)
-      const now = performance.now();
-      closerSince.current ??= now;
-      if (now - closerSince.current >= HOLD) to = fit;
+    if (!clear) to = Math.min(fit, now.z); // (out of view: there now, zoomed out if it takes that, never in)
+    else if (fit > now.z + 0.5) {
+      // (Could be a good bit closer: only once it's stayed that way a while.)
+      const t = performance.now();
+      closerSince.current ??= t;
+      if (t - closerSince.current >= HOLD) to = fit;
       else {
-        const wait = setTimeout(() => setAgain((n) => n + 1), HOLD - (now - closerSince.current) + 20);
+        const wait = setTimeout(() => setAgain((n) => n + 1), HOLD - (t - closerSince.current) + 20);
         return () => clearTimeout(wait);
       }
-    }
-    if (fit <= z) closerSince.current = null;
+    } else closerSince.current = null;
     if (to === null) return;
     closerSince.current = null;
     // The middle of it, in the middle of the clear part of the map.
     const k = 2 ** to;
-    const cx = (x0 + x1) / 2 - ((cover.right - cover.left) / 2) / k;
-    const cy = (y0 + y1) / 2 + ((cover.bottom - cover.top) / 2) / k;
-    const lng = (cx / 256) * 360 - 180;
-    const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * cy) / 256))) * 180) / Math.PI;
-    if (to !== z) map.setZoom(to);
-    map.panTo({ lat, lng });
+    const target = { x: (x0 + x1) / 2 - (cover.left - cover.right) / 2 / k, y: (y0 + y1) / 2 - (cover.top - cover.bottom) / 2 / k, z: to };
+    // Glide there from where the camera is right now.
+    cancelAnimationFrame(glide.current?.raf ?? 0);
+    const c1 = map.getCenter();
+    const from = c1 ? { x: X(c1.lng()), y: Y(c1.lat()), z: map.getZoom() ?? to } : target;
+    const start = performance.now();
+    const step = (t: number) => {
+      const e = ease(Math.min(1, (t - start) / GLIDE));
+      const z = from.z + (target.z - from.z) * e;
+      map.moveCamera({ center: { lat: LAT(from.y + (target.y - from.y) * e), lng: LNG(from.x + (target.x - from.x) * e) }, zoom: z });
+      if (e < 1) glide.current = { raf: requestAnimationFrame(step), to: target };
+      else glide.current = null;
+    };
+    glide.current = { raf: requestAnimationFrame(step), to: target };
   }, [map, key, again, cover.top, cover.bottom, cover.left, cover.right]);
   return null;
 }

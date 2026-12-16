@@ -473,18 +473,13 @@ function DayMapAll({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- (until: only through reached)
     [visits, reached, hideStops],
   );
-  // (Compare: the stop this person's at now, if any; their picture is lifted over it.)
+  // (Compare: the stop this person's at now, if any; their picture sits on its name.)
   const whoStop = who ? (visits.find((x) => +new Date(x.arrived_at) <= who.t && who.t < (x.departed_at ? +new Date(x.departed_at) : Infinity)) ?? null) : null;
   const small = useSmall();
   const DOT = small ? 12 : 16;
   const LABEL_H = small ? 17 : 20;
   const labels = useMemo(() => {
     const keep = [];
-    // (Compare: someone's picture lifted over the stop they're at: names kept out from under it.)
-    if (whoStop) {
-      const { x, y } = worldPxOf(whoStop, zoom);
-      keep.push({ l: x - 26 + (who?.nudge ?? 0), t: y - LIFT - 48, r: x + 26 + (who?.nudge ?? 0), b: y - LIFT + 2 });
-    }
     if (here && liveColor) {
       const { x, y } = worldPxOf(here.at, zoom);
       keep.push({ l: x - 24, t: y - DOT / 2 - 64, r: x + 24, b: y - DOT / 2 + 2 }); // (your picture)
@@ -496,7 +491,17 @@ function DayMapAll({
         return { id: v.id, lat: v.lat, lng: v.lng, name, width: textWidth(name, small) + (small ? 12 : 16), first: !!v.place };
       });
     return placeLabels(stops, zoom, { dot: DOT, h: LABEL_H, gap: 3, keep });
-  }, [shownStops, zoom, here, liveColor, hereSpot, small, DOT, LABEL_H, whoStop, who?.nudge]);
+  }, [shownStops, zoom, here, liveColor, hereSpot, small, DOT, LABEL_H]);
+  // (Compare) Where someone's picture rests at the stop they're at: its bottom just over the top
+  // of the stop's name (covering a little of it), px above the stop's spot, and sideways (with the
+  // name, if it was moved aside). No name shown: just over the dot. A stop Compare draws itself
+  // (hidden here): Compare says (who.perch).
+  const perchOf = (v: Visit | null): { up: number; x: number } | null => {
+    if (!v || hideStops?.has(v.id)) return null;
+    const l = labels.get(v.id);
+    if (l && !l.hidden && (v.place ?? v.auto_name)) return { up: DOT / 2 - l.y - 6, x: l.x };
+    return { up: DOT - 3, x: 0 };
+  };
   const nothingLit = !pointed && lit !== null && lit.stops.size === 0 && lit.trip.size === 0;
   // (Compare and Reflect (follow): nothing dimmed or recolored: routes always in their own color.)
   const replay = layer || !!follow;
@@ -522,7 +527,7 @@ function DayMapAll({
         {!layer && !follow && <FitTo spots={all} top={topCover} bottom={bottomCover} left={leftCover} again={refit + (refitFrom ?? 0)} />}
         {!layer && follow && <Follow spots={followSpots(litToFollow, visits, trips, all)} cover={follow} what={litToFollow ? [...litToFollow.trip, ...litToFollow.stops].sort().join("|") : "all"} />}
         {walk && <Walker trips={trips} walk={walk} />}
-        {who && <WhoMarker who={who} trips={trips} visits={visits} />}
+        {who && <WhoMarker who={who} trips={trips} visits={visits} perch={perchOf(whoStop)} />}
         {!layer && peek && (
           <PeekHold
             box={box}
@@ -615,7 +620,7 @@ function DayMapAll({
                 onMouseEnter={(e) => gestures !== "none" && open?.id !== v.id && point({ trips: [], stops: samePlace(visits, v).map((x) => x.id), ...overStop(e.currentTarget) })}
                 onMouseLeave={() => point(null)}
                 aria-label={name ?? "Unnamed stop"}
-                className={`relative flex cursor-pointer flex-col items-center transition-[opacity,transform] duration-150 ${dim ? "opacity-35" : ""} ${on ? "scale-125" : ""}`}
+                className={`relative flex cursor-pointer flex-col items-center transition-[opacity,transform] duration-150 ${dim ? "opacity-35" : ""} ${on && !replay ? "scale-125" : ""}`}
                 style={{ transformOrigin: "bottom center" }}
               >
                 {name && !atMine && labels.get(v.id) && !labels.get(v.id)!.hidden && (
@@ -623,7 +628,7 @@ function DayMapAll({
                 )}
                 <span
                   className={`relative z-[1] block rounded-full border-2 border-[#3e281b] shadow bg-[#faf6f0] ${
-                    on ? "ring-4 ring-[#d4a373]/60" : ""
+                    on && !replay ? "ring-4 ring-[#d4a373]/60" : ""
                   }`}
                   style={{ width: DOT, height: DOT }}
                 />
@@ -3332,9 +3337,10 @@ function ZoomOf({ onZoom }: { onZoom: (z: number) => void }) {
   const map = useMap();
   useEffect(() => {
     if (!map) return;
+    // (Once the camera's settled, not every frame of a glide: the names are placed again each time.)
     const tell = () => onZoom(map.getZoom() ?? 15);
     tell();
-    const l = map.addListener("zoom_changed", tell);
+    const l = map.addListener("idle", tell);
     return () => l.remove();
   }, [map, onZoom]);
   return null;
@@ -3344,12 +3350,22 @@ function ZoomOf({ onZoom }: { onZoom: (z: number) => void }) {
 // one drawn, so the picture rides the snapped line), else at the stop they last left. Their
 // picture ringed in their route's color, what they were doing under it. Where that is goes back
 // (onAt) for the camera.
-// (Compare) Someone's picture: on their route as they go, or, at a stop, lifted over it on a
-// string (LIFT px from the dot's middle) so the stop's name shows under it. Over the routes and
-// stops (the routes never cover anything). nudge: moved sideways, when you're both at one place.
-export type Who = { t: number; avatar: string | null; name: string; ring: string; nudge?: number; onAt?: (at: Spot | null) => void };
-const LIFT = 40;
-function WhoMarker({ who, trips, visits }: { who: Who; trips: Trip[]; visits: Visit[] }) {
+// (Compare) Someone's picture: on their route as they go (over everything: it covers a stop's
+// name as it passes over it), or at a stop, resting on the top of the stop's name (perch). Where
+// they are and where it would rest go back to Compare (onAt), which can put two of you on one
+// spot like a deck of cards: pin (the spot), perch (the rest), dx (sideways), z (which on top).
+export type Who = {
+  t: number;
+  avatar: string | null;
+  name: string;
+  ring: string;
+  pin?: Spot | null;
+  perch?: { up: number; x: number } | null;
+  dx?: number;
+  z?: number;
+  onAt?: (at: Spot | null, perch: { up: number; x: number } | null) => void;
+};
+function WhoMarker({ who, trips, visits, perch: own }: { who: Who; trips: Trip[]; visits: Visit[]; perch: { up: number; x: number } | null }) {
   const t = who.t;
   let at: Spot | null = null;
   const v = visits.find((x) => +new Date(x.arrived_at) <= t && t < (x.departed_at ? +new Date(x.departed_at) : Infinity));
@@ -3376,45 +3392,29 @@ function WhoMarker({ who, trips, visits }: { who: Who; trips: Trip[]; visits: Vi
       if (before) at = { lat: before.lat, lng: before.lng };
     }
   }
+  const mine = v ? own : null;
   const tell = useRef(who.onAt);
   useEffect(() => {
     tell.current = who.onAt;
   });
-  const key = at ? `${at.lat.toFixed(5)},${at.lng.toFixed(5)}` : "";
+  const key = `${at ? `${at.lat.toFixed(5)},${at.lng.toFixed(5)}` : ""}|${mine ? `${mine.up},${mine.x}` : ""}`;
   useEffect(() => {
-    tell.current?.(at);
+    tell.current?.(at, mine);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- (each time it moves a little)
   }, [key]);
-  if (!at) return null;
-  const nudge = who.nudge ?? 0;
-  const face = (
-    <span className="block rounded-full p-[3px] shadow-lg" style={{ background: who.ring }}>
-      <Avatar src={who.avatar} name={who.name} size={40} />
-    </span>
-  );
-  if (!v)
-    // (On the move: on the route, its middle on where they are.)
-    return (
-      <HtmlMarker position={at} zIndex={20} passive above>
-        <span className="block" style={{ transform: `translate(${nudge}px, 50%)` }}>
-          {face}
-        </span>
-      </HtmlMarker>
-    );
-  // (At a stop: the string from the dot's middle up (under the stop and its name), the picture on top.)
-  const DOT_MID = 8;
+  const spot = who.pin ?? at;
+  if (!spot) return null;
+  const rest = who.perch !== undefined ? who.perch : mine;
+  const dx = who.dx ?? 0;
   return (
-    <>
-      <HtmlMarker position={at} zIndex={0} passive above>
-        <svg width={Math.abs(nudge) * 2 + 4} height={LIFT + DOT_MID} aria-hidden="true" className="block overflow-visible">
-          <line x1={Math.abs(nudge) + 2} y1={LIFT + DOT_MID} x2={Math.abs(nudge) + 2 + nudge} y2={0} stroke={who.ring} strokeWidth={2} strokeLinecap="round" />
-        </svg>
-      </HtmlMarker>
-      <HtmlMarker position={at} zIndex={20} passive above>
-        <span className="block" style={{ transform: `translate(${nudge}px, ${-(LIFT + DOT_MID)}px)` }}>
-          {face}
-        </span>
-      </HtmlMarker>
-    </>
+    <HtmlMarker position={spot} zIndex={who.z ?? 20} passive above>
+      <span
+        className="block rounded-full p-[3px] shadow-lg transition-transform duration-300 ease-out"
+        // (Resting: its bottom on the spot, up by perch. Passing: its middle on the spot.)
+        style={{ background: who.ring, transform: rest ? `translate(${dx + rest.x}px, ${-rest.up}px)` : `translate(${dx}px, 50%)` }}
+      >
+        <Avatar src={who.avatar} name={who.name} size={40} />
+      </span>
+    </HtmlMarker>
   );
 }

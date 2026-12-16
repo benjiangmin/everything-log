@@ -17,7 +17,9 @@ import { contains } from "@/mbm/buildings";
 import { playFor } from "@/mbm/playFor";
 import { layOut } from "./segments";
 import Avatar from "./Avatar";
-import type { Layer, Live, Shared } from "./CompareMaps";
+import type { Layer, Live } from "./CompareMaps";
+import { namesAt, SHARED_GAP, SHARED_ROW, type Shared } from "./compareBits";
+import type { Who } from "./DayMapInner";
 
 const Maps = dynamic(() => import("./CompareMaps"), { ssr: false, loading: () => <div className="size-full bg-surface" /> });
 
@@ -43,6 +45,9 @@ type Person = {
   km: number;
 };
 
+type Spot = { lat: number; lng: number };
+type Rest = { up: number; x: number } | null;
+const sameRest = (a: Rest, b: Rest) => a === b || (!!a && !!b && a.up === b.up && a.x === b.x);
 const SPEEDS = [1, 2, 4];
 const STORIES = 20 + 288 + 16 + 288 + 16; // px: the two lists down the left (with the padding and gaps), on wide screens
 const SPEED_KEY = "mbm-reflect-speed"; // (the same speed as Reflect's)
@@ -209,13 +214,45 @@ export default function Compare({
   }, [router, them.username]);
 
   // ---- Where each of you is (from the map: on your snapped route), and the split ----
-  const [at, setAt] = useState<[{ lat: number; lng: number } | null, { lat: number; lng: number } | null]>([null, null]);
-  const onAt0 = useCallback((s: { lat: number; lng: number } | null) => setAt((x) => (x[0] === s ? x : [s, x[1]])), []);
-  const onAt1 = useCallback((s: { lat: number; lng: number } | null) => setAt((x) => (x[1] === s ? x : [x[0], s])), []);
+  // (And where each of your pictures rests at the stop you're at, on its name: rest.)
+  const [at, setAt] = useState<[Spot | null, Spot | null]>([null, null]);
+  const [rest, setRest] = useState<[Rest, Rest]>([null, null]);
+  const onAt0 = useCallback((s: Spot | null, r: Rest) => {
+    setAt((x) => (x[0] === s ? x : [s, x[1]]));
+    setRest((x) => (sameRest(x[0], r) ? x : [r, x[1]]));
+  }, []);
+  const onAt1 = useCallback((s: Spot | null, r: Rest) => {
+    setAt((x) => (x[1] === s ? x : [x[0], s]));
+    setRest((x) => (sameRest(x[1], r) ? x : [x[0], r]));
+  }, []);
   const apart = at[0] && at[1] ? metres(at[0], at[1]) : 0;
   const [split, setSplit] = useState(false);
   if (!split && apart > APART) setSplit(true);
   if (split && at[0] && at[1] && apart < TOGETHER) setSplit(false);
+
+  // ---- Buildings you both went to (one marker each), and where your paths crossed ----
+  const { shared, hide, crossings } = useMemo(() => meet(people[0].layer.visits, people[1].layer.visits, people[0].layer.points, people[1].layer.points, timeline?.from ?? dayStart, Math.min(timeline?.to ?? dayEnd, now)), [people, timeline, dayStart, dayEnd, now]);
+
+  // ---- Where your pictures go ----
+  // At a building you both went to (drawn by Compare, one marker): on its dot, resting on its
+  // names. Both of you at one place: one spot, like a deck of cards, them in front and you just
+  // behind, a little to the left, at the same height.
+  const sharedAt = people.map((x, i) => {
+    const v = x.layer.visits.find((v) => +new Date(v.arrived_at) <= t && t < (v.departed_at ? +new Date(v.departed_at) : Infinity));
+    const g = v && hide[i].has(v.id) ? shared.find((g) => g.stops.some((s) => s.id === v.id && s.who === i)) : undefined;
+    if (!g) return null;
+    const rows = namesAt(g.stops.filter((s) => s.arrived <= t)).length;
+    return { key: g.key, pin: g.at, rest: { up: 16 + 3 + rows * SHARED_ROW + (rows - 1) * SHARED_GAP - 6, x: 0 } };
+  });
+  const anchor = [0, 1].map((i) => sharedAt[i]?.pin ?? at[i]);
+  const together =
+    !split && !!anchor[0] && !!anchor[1] && ((!!sharedAt[0] && sharedAt[0].key === sharedAt[1]?.key) || metres(anchor[0], anchor[1]) < 40);
+  const place = (i: 0 | 1): Pick<Who, "pin" | "perch" | "dx" | "z"> =>
+    together
+      ? { pin: anchor[1], perch: sharedAt[1]?.rest ?? rest[1], dx: i === 0 ? -12 : 4, z: i === 0 ? 19 : 21 }
+      : sharedAt[i]
+        ? { pin: sharedAt[i]!.pin, perch: sharedAt[i]!.rest }
+        : {};
 
   // ---- What each of you is doing now, for the map ----
   const current = people.map((x) => x.scenes.find((s) => s.start <= t && t < s.end) ?? null);
@@ -230,14 +267,11 @@ export default function Compare({
       focus: s ? { start: s.start, end: s.end, kind: s.moving ? "moving" : s.gap ? "any" : "still" } : null,
       // (Drawn in your route's color, as it stays once drawn.)
       walk: s && (s.moving || s.gap) ? { start: s.start, end: s.end, t, color: x.ring } : null,
-      // (Both at one place: side by side, not one on top of the other.)
-      who: { t, avatar: x.avatar, name: x.name, ring: x.ring, nudge: !split && at[0] && at[1] && apart < 40 ? (i === 0 ? -24 : 24) : 0, onAt: i === 0 ? onAt0 : onAt1 },
+      who: { t, avatar: x.avatar, name: x.name, ring: x.ring, ...place(i as 0 | 1), onAt: i === 0 ? onAt0 : onAt1 },
       spots: [...(pos ? [pos] : []), ...thin(tripDots), ...stops],
     };
   }) as unknown as readonly [Live, Live];
 
-  // ---- Buildings you both went to (one marker each), and where your paths crossed ----
-  const { shared, hide, crossings } = useMemo(() => meet(people[0].layer.visits, people[1].layer.visits, people[0].layer.points, people[1].layer.points, timeline?.from ?? dayStart, Math.min(timeline?.to ?? dayEnd, now)), [people, timeline, dayStart, dayEnd, now]);
 
   const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia("(min-width: 1024px)").matches, () => false);
 
@@ -463,7 +497,11 @@ function Story({ person, t, tz, label }: { person: Person; t: number; tz: string
   );
 }
 
-// Both days' bars, one over the other, with one playhead you can drag.
+// Both days' bars, one over the other, each name beside its own bar, with one playhead you can
+// drag. A job too slim to look like a block isn't drawn (it'd be a stray line beside the rounded
+// ones): its time goes to the jobs either side of it, as on the phone's bar (still there in the
+// day; just not drawn on its own).
+const MIN_PX = 12;
 function Bars({
   people,
   from,
@@ -482,18 +520,27 @@ function Bars({
   onScrubStart: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(600);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const o = new ResizeObserver(() => setWidth(el.clientWidth || 600));
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
   const at = (x: number) => ((x - from) / Math.max(1, to - from)) * 100;
   const scrub = (clientX: number) => {
     const r = box.current?.getBoundingClientRect();
     if (!r) return;
     onScrub(from + Math.min(1, Math.max(0, (clientX - r.left) / r.width)) * (to - from));
   };
+  const rows = useMemo(() => people.map((x) => fold(x.slices.filter((s) => s.end > from && s.start < to), ((to - from) / Math.max(1, width)) * MIN_PX)), [people, from, to, width]);
   const hours: number[] = [];
   for (let h = Math.ceil(from / 3_600_000) * 3_600_000; h <= to; h += 3_600_000) hours.push(h);
   const every = hours.length > 12 ? 3 : 1;
   return (
-    <div className="flex gap-3">
-      <div className="flex shrink-0 flex-col justify-around gap-2 py-0.5">
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
+      <div className="flex flex-col gap-2 py-0.5">
         {people.map((x, i) => (
           <span key={i} className="flex h-7 items-center gap-2 text-sm font-semibold text-ink">
             <span className="rounded-full p-[2px]" style={{ background: x.ring }}>
@@ -503,50 +550,78 @@ function Bars({
           </span>
         ))}
       </div>
-      <div className="min-w-0 flex-1">
-        <div
-          ref={box}
-          className="relative flex cursor-ew-resize touch-none select-none flex-col gap-2 py-0.5"
-          onPointerDown={(e) => {
-            (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-            onScrubStart();
-            scrub(e.clientX);
-          }}
-          onPointerMove={(e) => e.buttons && scrub(e.clientX)}
-        >
-          {people.map((x, i) => (
-            <div key={i} className="relative h-7 overflow-hidden rounded-[9px] bg-surface ring-1 ring-line">
-              {x.slices
-                .filter((s) => s.end > from && s.start < to)
-                .map((s, k) => (
-                  <span
-                    key={k}
-                    title={`${s.name} · ${clock(new Date(s.start), tz)}–${clock(new Date(s.end), tz)}`}
-                    className="absolute inset-y-[3px] rounded-[6px]"
-                    style={{
-                      left: `${at(Math.max(from, s.start))}%`,
-                      width: `max(2px, calc(${at(Math.min(to, s.end)) - at(Math.max(from, s.start))}% - 2px))`,
-                      background: s.color,
-                      opacity: s.start >= t ? 0.25 : 1, // (not played yet: faint)
-                    }}
-                  />
-                ))}
-            </div>
-          ))}
-          <span aria-hidden="true" className="pointer-events-none absolute -inset-y-1 w-0.5 -translate-x-1/2 rounded-full bg-ink" style={{ left: `${at(t)}%` }} />
-        </div>
-        <div className="relative mt-1 h-4">
-          {hours
-            .filter((h) => Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: tz }).format(h)) % every === 0)
-            .map((h) => (
-              <span key={h} className="num absolute -translate-x-1/2 text-[10px] text-muted" style={{ left: `${at(h)}%` }}>
-                {clock(new Date(h), tz).replace(":00", "").replace(" ", "").toLowerCase()}
-              </span>
+      <div
+        ref={box}
+        className="relative flex cursor-ew-resize touch-none select-none flex-col gap-2 py-0.5"
+        onPointerDown={(e) => {
+          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          onScrubStart();
+          scrub(e.clientX);
+        }}
+        onPointerMove={(e) => e.buttons && scrub(e.clientX)}
+      >
+        {rows.map((slices, i) => (
+          <div key={i} className="relative h-7 overflow-hidden rounded-[9px] bg-surface ring-1 ring-line">
+            {slices.map((s, k) => (
+              <span
+                key={k}
+                title={`${s.name} · ${clock(new Date(s.start), tz)}–${clock(new Date(s.end), tz)}`}
+                className="absolute inset-y-[3px] rounded-[6px]"
+                style={{
+                  left: `calc(${at(Math.max(from, s.start))}% + 1px)`,
+                  width: `max(2px, calc(${at(Math.min(to, s.end)) - at(Math.max(from, s.start))}% - 2px))`,
+                  background: s.color,
+                  opacity: s.start >= t ? 0.25 : 1, // (not played yet: faint)
+                }}
+              />
             ))}
-        </div>
+          </div>
+        ))}
+        <span aria-hidden="true" className="pointer-events-none absolute -inset-y-1 w-0.5 -translate-x-1/2 rounded-full bg-ink" style={{ left: `${at(t)}%` }} />
+      </div>
+      <span />
+      <div className="relative mt-1 h-4">
+        {hours
+          .filter((h) => Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: tz }).format(h)) % every === 0)
+          .map((h) => (
+            <span key={h} className="num absolute -translate-x-1/2 text-[10px] text-muted" style={{ left: `${at(h)}%` }}>
+              {clock(new Date(h), tz).replace(":00", "").replace(" ", "").toLowerCase()}
+            </span>
+          ))}
       </div>
     </div>
   );
+}
+
+// A day's jobs with the ones under min (ms) folded into their neighbours: in a run of jobs back to
+// back, each slim one's time split between the drawn ones either side (all of it to the one side
+// there is, at the run's ends). A run with nothing big enough: drawn as one, in its longest job's
+// color, if it's big enough itself.
+type Slice = Person["slices"][number];
+function fold(slices: Slice[], min: number): Slice[] {
+  const sorted = [...slices].sort((a, b) => a.start - b.start);
+  const runs: Slice[][] = [];
+  for (const s of sorted) {
+    const run = runs.at(-1);
+    if (run && s.start - run.at(-1)!.end <= 60_000) run.push(s);
+    else runs.push([s]);
+  }
+  const out: Slice[] = [];
+  for (const run of runs) {
+    const start = run[0].start;
+    const end = Math.max(...run.map((s) => s.end));
+    const big = run.filter((s) => s.end - s.start >= min);
+    if (!big.length) {
+      if (end - start >= min) out.push({ ...run.reduce((a, b) => (b.end - b.start > a.end - a.start ? b : a)), start, end });
+      continue;
+    }
+    big.forEach((s, k) => {
+      const prev = big[k - 1];
+      const next = big[k + 1];
+      out.push({ ...s, start: prev ? (prev.end + s.start) / 2 : start, end: next ? (s.end + next.start) / 2 : end });
+    });
+  }
+  return out;
 }
 
 // Their pinned days (and today): Compare on another day.
@@ -690,7 +765,7 @@ function meet(mine: Visit[], theirs: Visit[], myDots: RoutePoint[], theirDots: R
     const outline = xs.find((x) => x.v.outline && x.v.outline.length >= 3)?.v.outline;
     const inside = outline && xs.find((x) => contains(outline, x.v.lat, x.v.lng));
     const at = inside ? inside.v : outline ? { lat: outline.reduce((n, p) => n + p[0], 0) / outline.length, lng: outline.reduce((n, p) => n + p[1], 0) / outline.length } : xs[0].v;
-    shared.push({ key: `g${g}`, at: { lat: at.lat, lng: at.lng }, stops: xs.map((x) => ({ who: x.who, name: x.v.place ?? x.v.auto_name, arrived: +new Date(x.v.arrived_at) })) });
+    shared.push({ key: `g${g}`, at: { lat: at.lat, lng: at.lng }, stops: xs.map((x) => ({ id: x.v.id, who: x.who, name: x.v.place ?? x.v.auto_name, arrived: +new Date(x.v.arrived_at) })) });
     for (const x of xs) {
       hide[x.who].add(x.v.id);
       groupOf.set(`${x.who}:${x.v.id}`, g);
