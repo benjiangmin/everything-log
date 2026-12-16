@@ -44,6 +44,7 @@ type Person = {
 };
 
 const SPEEDS = [1, 2, 4];
+const STORIES = 20 + 288 + 16 + 288 + 16; // px: the two lists down the left (with the padding and gaps), on wide screens
 const SPEED_KEY = "mbm-reflect-speed"; // (the same speed as Reflect's)
 const GAP_COLOR = "#b9ab9b";
 const APART = 25_000; // m: further apart than this, the screen splits…
@@ -257,7 +258,7 @@ export default function Compare({
   return (
     <div className="relative size-full">
       <div className="pointer-events-none absolute inset-0">
-        <Maps layers={[people[0].layer, people[1].layer]} live={live} people={people} shared={shared} hide={hide} t={t} tz={tz} split={split} cover={{ top: 84, bottom: 260, side: wide ? 356 : 0 }} />
+        <Maps layers={[people[0].layer, people[1].layer]} live={live} people={people} shared={shared} hide={hide} t={t} tz={tz} split={split} cover={{ top: 84, bottom: 260, left: wide ? STORIES : 0 }} />
       </div>
 
       {/* Top: back, and what you're looking at. */}
@@ -292,7 +293,8 @@ export default function Compare({
           between them along the bottom. */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 top-20 z-20 flex items-end gap-4 p-3 sm:p-5">
         <Story person={people[0]} t={t} tz={tz} label="Your day so far" />
-        <div className="pointer-events-auto mx-auto min-w-0 max-w-4xl flex-1 rounded-[28px] bg-paper/90 p-4 shadow-2xl shadow-ink/25 ring-1 ring-ink/10 backdrop-blur-xl sm:p-5">
+        <Story person={people[1]} t={t} tz={tz} label={`${people[1].name}'s day so far`} />
+        <div className="pointer-events-auto ml-auto min-w-0 max-w-4xl flex-1 rounded-[28px] bg-paper/90 p-4 shadow-2xl shadow-ink/25 ring-1 ring-ink/10 backdrop-blur-xl sm:p-5">
           <div className="mb-3 flex items-center gap-3">
             <button
               type="button"
@@ -328,7 +330,6 @@ export default function Compare({
           </div>
           <Bars people={people} from={timeline.from} to={timeline.to} t={t} tz={tz} onScrub={(x) => setP(pOf(x))} onScrubStart={() => setPlaying(false)} />
         </div>
-        <Story person={people[1]} t={t} tz={tz} label={`${people[1].name}'s day so far`} right />
       </div>
 
       {done && <Summary people={people} crossings={crossings} tz={tz} onAgain={() => (setP(0), setPlaying(true))} back={`/social/${them.username}`} />}
@@ -415,48 +416,43 @@ function thin<T>(xs: T[]) {
 
 // ---- What's on screen ----
 
-// Down one side: what someone's done so far, one after another, the one playing now at the
-// bottom (as Reflect's). You on the left, them on the right. (Wide screens.)
-function Story({ person, t, tz, label, right = false }: { person: Person; t: number; tz: string; label: string; right?: boolean }) {
-  const box = useRef<HTMLOListElement>(null);
+// Down the left: what someone's done so far, one after another, the latest at the bottom (you,
+// then them, side by side). The latest is in brown, and the brown stays at the bottom: the list is
+// built from the bottom up (column-reverse), so a new one goes in under the brown's place at once,
+// with no scrolling to catch up; just its words fade in. (Wide screens.)
+function Story({ person, t, tz, label }: { person: Person; t: number; tz: string; label: string }) {
   const shown = person.scenes.filter((s) => s.start <= t);
-  const count = shown.length;
-  useEffect(() => {
-    const el = box.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-  }, [count]);
   return (
-    <aside aria-label={label} className={`pointer-events-none hidden max-h-full w-80 shrink-0 flex-col justify-end self-stretch lg:flex ${right ? "order-last" : ""}`}>
-      <div className="pointer-events-auto max-h-full overflow-hidden rounded-[24px] bg-paper/88 shadow-xl shadow-ink/15 ring-1 ring-ink/10 backdrop-blur-md">
-        <p className="flex items-center gap-2 px-5 pb-1 pt-4 text-xs font-semibold text-muted">
+    <aside aria-label={label} className="pointer-events-none hidden max-h-full w-72 shrink-0 flex-col justify-end self-stretch lg:flex">
+      <div className="pointer-events-auto flex max-h-full flex-col overflow-hidden rounded-[24px] bg-paper/88 shadow-xl shadow-ink/15 ring-1 ring-ink/10 backdrop-blur-md">
+        <p className="flex shrink-0 items-center gap-2 px-5 pb-1 pt-4 text-xs font-semibold text-muted">
           <span className="rounded-full p-[2px]" style={{ background: person.ring }}>
             <Avatar src={person.avatar} name={person.name} size={18} />
           </span>
           {label}
         </p>
-        <ol ref={box} className="max-h-[calc(100dvh-12rem)] overflow-y-auto px-3 pb-3 [scrollbar-width:none]">
+        <ol className="flex min-h-0 flex-col-reverse overflow-y-auto px-3 pb-3 [scrollbar-width:none]">
           {!shown.length && <li className="px-2 py-2.5 text-sm text-muted">Nothing yet.</li>}
-          {shown.map((s, i) => {
-            const now = i === shown.length - 1 && t < s.end;
-            const ms = now ? Math.max(60_000, t - s.start) : s.end - s.start;
+          {[...shown].reverse().map((s, k) => {
+            const latest = k === 0;
+            const ms = latest && t < s.end ? Math.max(60_000, t - s.start) : s.end - s.start;
             return (
-              // (The one playing now: in brown, its words in paper.)
-              <li key={s.start} className={`reflect-in relative flex gap-3 rounded-[16px] px-2 py-2.5 transition-colors ${now ? "bg-[#3e281b] text-[#faf6f0]" : ""}`}>
+              <li key={s.start} className={`relative flex gap-3 rounded-[16px] px-2 py-2.5 ${latest ? "bg-[#3e281b] text-[#faf6f0]" : ""}`}>
                 <span aria-hidden="true" className="relative flex w-3 shrink-0 justify-center">
                   <span className="absolute inset-y-[-10px] w-[3px] rounded-full" style={{ background: s.gap ? "var(--line)" : `color-mix(in srgb, ${s.color} 45%, transparent)` }} />
-                  <span className={`relative mt-1.5 size-3 rounded-full ring-[3px] ${now ? "ring-[#faf6f0]" : "ring-paper"}`} style={{ background: s.color }} />
+                  <span className={`relative mt-1.5 size-3 rounded-full ring-[3px] ${latest ? "ring-[#3e281b]" : "ring-paper"}`} style={{ background: s.color }} />
                 </span>
-                <span className="min-w-0 flex-1">
+                <span className="reflect-in min-w-0 flex-1">
                   <span className="flex items-baseline justify-between gap-2">
-                    <span className={`truncate font-display text-[15px] font-semibold ${now ? "" : s.gap ? "text-muted" : ""}`}>{s.name}</span>
-                    <span className="num shrink-0 text-sm font-semibold" style={{ color: now ? "#faf6f0" : s.gap ? "var(--muted)" : s.color }}>
+                    <span className={`truncate font-display text-[15px] font-semibold ${!latest && s.gap ? "text-muted" : ""}`}>{s.name}</span>
+                    <span className="num shrink-0 text-sm font-semibold" style={{ color: latest ? "#faf6f0" : s.gap ? "var(--muted)" : s.color }}>
                       {span(ms)}
                     </span>
                   </span>
-                  <span className={`num block text-xs ${now ? "text-[#faf6f0]/70" : "text-muted"}`}>
+                  <span className={`num block text-xs ${latest ? "text-[#faf6f0]/70" : "text-muted"}`}>
                     {clock(new Date(s.start), tz)} – {clock(new Date(s.end), tz)}
                   </span>
-                  {s.where && <span className={`mt-0.5 block truncate text-xs ${now ? "text-[#faf6f0]/70" : "text-muted"}`}>{s.where}</span>}
+                  {s.where && <span className={`mt-0.5 block truncate text-xs ${latest ? "text-[#faf6f0]/70" : "text-muted"}`}>{s.where}</span>}
                 </span>
               </li>
             );

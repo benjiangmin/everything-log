@@ -498,8 +498,9 @@ function DayMapAll({
     return placeLabels(stops, zoom, { dot: DOT, h: LABEL_H, gap: 3, keep });
   }, [shownStops, zoom, here, liveColor, hereSpot, small, DOT, LABEL_H, whoStop, who?.nudge]);
   const nothingLit = !pointed && lit !== null && lit.stops.size === 0 && lit.trip.size === 0;
-  // (Compare: nothing dimmed or recolored: each of you always in your own route color.)
-  const dimming = !layer && ((lit !== null && !nothingLit) || !!pin?.at);
+  // (Compare and Reflect (follow): nothing dimmed or recolored: routes always in their own color.)
+  const replay = layer || !!follow;
+  const dimming = !replay && ((lit !== null && !nothingLit) || !!pin?.at);
   if (!KEY) {
     return (
       <p className="grid size-full place-items-center px-6 text-center text-sm text-muted">
@@ -554,7 +555,7 @@ function DayMapAll({
         {trips.map((t) => {
           const on = lit?.trip.has(t.key) ?? false;
           return (
-            <TripLine key={t.key} pieces={t.pieces} joins={t.joins} lit={on && !layer} faded={dimming && !on} hidden={loadingTrip(t) || (!!walk && t.end > walk.start && t.start < walk.end) || (until !== null && t.start > until)} />
+            <TripLine key={t.key} pieces={t.pieces} joins={t.joins} lit={on && !replay} faded={dimming && !on} hidden={loadingTrip(t) || (!!walk && t.end > walk.start && t.start < walk.end) || (until !== null && t.start > until)} />
           );
         })}
         {/* Loose ends: where a trip begins or ends away from any stop (where the phone started or

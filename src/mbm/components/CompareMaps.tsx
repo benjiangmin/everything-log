@@ -53,10 +53,13 @@ export default function CompareMaps({
   t: number;
   tz: string;
   split: boolean;
-  cover: { top: number; bottom: number; side: number }; // (what floats over the maps: the top bar, the player, each side's story)
+  cover: { top: number; bottom: number; left: number }; // (what floats over the maps: the top bar, the player, the two lists down the left)
 }) {
   const dark = useSyncExternalStore(subscribeDark, readDark, readDarkServer);
   const look = useMapLook();
+  // (Each map's look follows its zoom, as the Day page's and Reflect's do: in close, the buildings
+  // and paths your routes go into.)
+  const [zooms, setZooms] = useState<Record<string, number>>({});
   if (!KEY) return <p className="m-6 rounded-card bg-surface px-5 py-4 text-sm text-muted">The map needs NEXT_PUBLIC_GOOGLE_MAPS_KEY.</p>;
   const first = live[0].spots[0] ?? live[1].spots[0] ?? layers[0].visits[0] ?? layers[1].visits[0] ?? { lat: 43.0731, lng: -89.4012 };
   const map = (id: string, which: (0 | 1)[], side: { left: number; right: number }) => (
@@ -64,7 +67,8 @@ export default function CompareMaps({
       id={id}
       defaultCenter={first}
       defaultZoom={14}
-      styles={stylesFor(15, dark, look, paintOf(layers[0].route).route)}
+      styles={stylesFor(zooms[id] ?? 14, dark, look, paintOf(layers[0].route).route)}
+      onZoomChanged={(e) => setZooms((z) => (z[id] === e.detail.zoom ? z : { ...z, [id]: e.detail.zoom }))}
       backgroundColor={groundFor(look, dark)}
       gestureHandling="none"
       disableDefaultUI
@@ -107,12 +111,12 @@ export default function CompareMaps({
   return (
     <APIProvider apiKey={KEY}>
       {/* Together: one map. (Kept while split, out of sight: it's where you both are found.) */}
-      <div className={`absolute inset-0 transition-opacity duration-500 ${split ? "pointer-events-none opacity-0" : "opacity-100"}`}>{map("compare-both", [0, 1], { left: cover.side, right: cover.side })}</div>
-      {/* Apart: one each, side by side (made the first time you're apart, then kept). */}
+      <div className={`absolute inset-0 transition-opacity duration-500 ${split ? "pointer-events-none opacity-0" : "opacity-100"}`}>{map("compare-both", [0, 1], { left: cover.left, right: 0 })}</div>
+      {/* Apart: one each, side by side, right of the lists (made the first time you're apart, then kept). */}
       {split && (
-        <div className="absolute inset-0 flex">
-          <div className="relative h-full w-1/2 border-r-2 border-paper">{map("compare-you", [0], { left: cover.side, right: 0 })}</div>
-          <div className="relative h-full w-1/2">{map("compare-them", [1], { left: 0, right: cover.side })}</div>
+        <div className="absolute inset-y-0 right-0 flex" style={{ left: cover.left }}>
+          <div className="relative h-full w-1/2 border-r-2 border-paper">{map("compare-you", [0], { left: 0, right: 0 })}</div>
+          <div className="relative h-full w-1/2">{map("compare-them", [1], { left: 0, right: 0 })}</div>
         </div>
       )}
     </APIProvider>
