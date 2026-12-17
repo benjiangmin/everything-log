@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { APIProvider, useMapsLibrary } from "@vis.gl/react-google-maps";
 import type { PlacePick } from "@/app/mbm/actions";
 import { KEY } from "./mapBits";
@@ -69,6 +69,15 @@ export function Search({
   const [opened, setOpened] = useState(false);
   const [around, setAround] = useState<{ id: string; main: string; rest: string; lat: number; lng: number }[] | null>(null);
   const showAround = nearby && opened && !text.trim() && !!near;
+  // (Closed by a click outside it, or Escape: not by the box losing focus, which the map's popup
+  // made it do every few seconds, the list vanishing.)
+  const wrap = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!opened) return;
+    const away = (e: PointerEvent) => !wrap.current?.contains(e.target as Node) && setOpened(false);
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [opened]);
   useEffect(() => {
     if (!showAround || around || !lib || !near) return;
     let live = true;
@@ -165,19 +174,19 @@ export function Search({
   ];
 
   return (
-    <div className={busy ? "pointer-events-none opacity-60" : ""}>
+    <div ref={wrap} className={busy ? "pointer-events-none opacity-60" : ""}>
       <input
         type="search"
         value={text}
         autoFocus={autoFocus}
         onPointerDown={() => setOpened(true)}
-        onBlur={() => setOpened(false)}
         onChange={(e) => {
           setText(e.target.value);
           setTyped(true);
           setActive(0);
         }}
         onKeyDown={(e) => {
+          if (e.key === "Escape") setOpened(false);
           if (e.key === "ArrowDown") {
             e.preventDefault();
             setOpened(true);

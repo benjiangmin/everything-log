@@ -2288,14 +2288,16 @@ function NameStop({
     });
   };
   const label = "text-[11px] font-semibold text-[#86705f]";
-  // (Where you type: white, a firmer edge, roomier, so they read as boxes to fill in.)
-  const field = "rounded-[10px] border-[1.5px] border-[#d6c4ae] bg-white px-3 py-2.5 text-[15px] text-[#2b1c14] outline-none placeholder:text-[#a8957f] focus:border-[#3e281b]";
+  // (Where you type: white, a firmer edge, so they read as boxes to fill in. Your name for it:
+  // compact. The search for the actual place: roomier, it's the main thing.)
+  const field = "rounded-[10px] border-[1.5px] border-[#d6c4ae] bg-white px-2.5 py-1.5 text-sm text-[#2b1c14] outline-none placeholder:text-[#a8957f] focus:border-[#3e281b]";
+  const searchField = "rounded-[10px] border-[1.5px] border-[#d6c4ae] bg-white px-3 py-3 text-base text-[#2b1c14] outline-none placeholder:text-[#a8957f] focus:border-[#3e281b]";
   const placeName = visit.place ?? visit.placeReal?.name ?? "This place";
   const placeDetail = visit.placeReal && visit.placeReal.name !== visit.place ? visit.placeReal.name : (visit.placeReal?.address ?? null);
 
   // (Rarely needed, so tucked away: a bus stop isn't a stop, just waiting on your way.)
-  const moreMenu = (
-    <MoreMenu open={more} setOpen={setMore}>
+  const moreMenu = (boxed = false) => (
+    <MoreMenu open={more} setOpen={setMore} boxed={boxed}>
       <button
         type="button"
         disabled={pending}
@@ -2337,7 +2339,7 @@ function NameStop({
           quiet
           nearby
           placeholder={!linked && visit.auto_name ? `Search, e.g. “${visit.auto_name}”` : "Search: Pres House, Target…"}
-          inputClassName={`w-full ${field}`}
+          inputClassName={`w-full ${searchField}`}
           onPick={(p) => {
             setReal(p);
             setSearching(false);
@@ -2397,7 +2399,7 @@ function NameStop({
                 scroll={false}
                 aria-label={`${placeName}'s settings`}
                 title="Place settings"
-                className="grid size-7 place-items-center rounded-full text-[#86705f] hover:bg-[#f0e7db] hover:text-[#2b1c14]"
+                className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-[#f0e7db] text-[#86705f] hover:bg-[#e6dccd] hover:text-[#2b1c14]"
               >
                 <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <circle cx="12" cy="12" r="3" />
@@ -2405,7 +2407,7 @@ function NameStop({
                 </svg>
               </Link>
             ) : (
-              moreMenu
+              moreMenu(true)
             )}
           </div>
 
@@ -2487,7 +2489,7 @@ function NameStop({
                       quiet
                       nearby
                       placeholder="Where were you?"
-                      inputClassName={`w-full ${field}`}
+                      inputClassName={`w-full ${searchField}`}
                       onPick={(p) => setThere(p)}
                     />
                   )}
@@ -2516,7 +2518,7 @@ function NameStop({
         <>
           <div className="flex items-center justify-between gap-2">
             <p className={label}>{legacy ? (!visit.place && visit.auto_name ? "Name found by your phone" : "Name") : "Your name for it"}</p>
-            {moreMenu}
+            {moreMenu()}
           </div>
           <input
             value={own}
@@ -3110,7 +3112,8 @@ function BusNamer({ waits, onName }: { waits: BusWait[]; onName: (id: string, na
 
 // "•••": a few rarely needed things, out of the way. (Its list opens over the page, not inside
 // the map's popup: in there it was cut off, cramped under the popup's edge.)
-function MoreMenu({ open, setOpen, children }: { open: boolean; setOpen: (o: boolean) => void; children: ReactNode }) {
+// (boxed: on a row of tabs, in a box like theirs, its corners matching; else just the dots.)
+function MoreMenu({ open, setOpen, children, boxed = false }: { open: boolean; setOpen: (o: boolean) => void; children: ReactNode; boxed?: boolean }) {
   const btn = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ top: number; right: number } | null>(null);
@@ -3140,7 +3143,11 @@ function MoreMenu({ open, setOpen, children }: { open: boolean; setOpen: (o: boo
         aria-expanded={open}
         title="More"
         onClick={() => setOpen(!open)}
-        className="-my-1 grid size-7 place-items-center rounded-full text-[#86705f] hover:bg-[#f0e7db] hover:text-[#2b1c14]"
+        className={
+          boxed
+            ? "grid size-8 shrink-0 place-items-center rounded-[10px] bg-[#f0e7db] text-[#86705f] hover:bg-[#e6dccd] hover:text-[#2b1c14]"
+            : "-my-1 grid size-7 place-items-center rounded-full text-[#86705f] hover:bg-[#f0e7db] hover:text-[#2b1c14]"
+        }
       >
         <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden="true">
           <circle cx="5" cy="12" r="1.8" />
