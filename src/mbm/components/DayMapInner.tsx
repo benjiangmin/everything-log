@@ -2239,7 +2239,6 @@ function NameStop({
   const [places, setPlaces] = useState<PlaceLite[]>([]);
   const confirm = useConfirm();
   const [message, setMessage] = useState<string | null>(null);
-  const [pending, run] = useTransition();
   const [more, setMore] = useState(false);
   useEffect(() => {
     if (legacy) return;
@@ -2252,39 +2251,45 @@ function NameStop({
   const linked = real ? { name: real.label, address: real.detail } : (visit.placeReal ?? null);
   const changed =
     mode === "stop" ? wrong && (!!there || !!thereName.trim()) : own.trim() !== startOwn.trim() || !!real;
+  // Saving: the panel closes at once, the stop's dot pulses and the map says what's happening
+  // (work). Checking a picked place is next to where the phone had you happens in the background
+  // too: it's a trip to the server, and it held the panel open with nothing to show for it, Dec 17.
+  // (A pick a little off: asked about then, in the site's own dialog, the panel long gone.)
   const save = () => {
     setMessage(null);
-    run(async () => {
-      if (mode === "stop") {
-        if (!wrong) return;
-        // (Where you really were: the place you picked, or one named what you typed. Never a
-        // rename of the place it was wrongly at. You were there, you know: a pick a little off
-        // from where the phone had you is asked about, not refused.)
-        const far = there ? await pickIsNear({ visitId: visit.id }, there) : null;
+    if (mode === "stop") {
+      if (!wrong) return;
+      const pick = there;
+      const name = thereName.trim() ? thereName : null;
+      work("Changing stop…", async () => {
+        const far = pick ? await pickIsNear({ visitId: visit.id }, pick) : null;
         if (far) {
           const ok = await confirm({
-            title: `Use ${there?.label ?? "it"} anyway?`,
+            title: `Use ${pick?.label ?? "it"} anyway?`,
             body: "It's a little away from where your phone had you. If that's where you were, go ahead.",
             confirmLabel: "Use it",
           });
-          if (!ok) return;
+          if (!ok) return { ok: true };
         }
-        work("Changing stop…", () => stopWasReally(visit.id, thereName.trim() ? thereName : null, there ?? null));
-        return;
-      }
-      if (mode === "place" && visit.placeId) {
-        // (The place itself, for all its visits: its name, and/or the actual place it is.)
-        const placeId = visit.placeId;
-        work(`Updating ${placeName}…`, () => editPlace(placeId, own.trim() !== startOwn.trim() ? own : null, real?.kind === "real" ? real : null));
-        return;
-      }
-      const pick: PlacePick | null = real ?? (visit.placeId ? { kind: "mine", id: visit.placeId } : null);
+        return stopWasReally(visit.id, name, pick ?? null);
+      });
+      return;
+    }
+    if (mode === "place" && visit.placeId) {
+      // (The place itself, for all its visits: its name, and/or the actual place it is.)
+      const placeId = visit.placeId;
+      work(`Updating ${placeName}…`, () => editPlace(placeId, own.trim() !== startOwn.trim() ? own : null, real?.kind === "real" ? real : null));
+      return;
+    }
+    const pick: PlacePick | null = real ?? (visit.placeId ? { kind: "mine", id: visit.placeId } : null);
+    // (Picking one of your places keeps its name, unless you typed a new one: "Home!" stays.)
+    const ownArg = own.trim() !== startOwn.trim() || real?.kind === "real" ? own : null;
+    const picked = real;
+    work("Saving stop…", async () => {
       // (A newly picked place: only one next to where the phone had you.)
-      const far = real ? await pickIsNear({ visitId: visit.id }, real) : null;
-      if (far) return setMessage(far);
-      // (Picking one of your places keeps its name, unless you typed a new one: "Home!" stays.)
-      const ownArg = own.trim() !== startOwn.trim() || real?.kind === "real" ? own : null;
-      work("Saving stop…", () => setStopPlace(visit.id, ownArg, pick));
+      const far = picked ? await pickIsNear({ visitId: visit.id }, picked) : null;
+      if (far) return { ok: false, message: far };
+      return setStopPlace(visit.id, ownArg, pick);
     });
   };
   const label = "text-[11px] font-semibold text-[#86705f]";
@@ -2300,7 +2305,6 @@ function NameStop({
     <MoreMenu open={more} setOpen={setMore} boxed={boxed}>
       <button
         type="button"
-        disabled={pending}
         onClick={async () => {
           setMore(false);
           const ok = await confirm({
@@ -2551,7 +2555,6 @@ function NameStop({
         )}
         <IconButton
           label="Remove"
-          disabled={pending}
           onClick={async () => {
             const ok = await confirm({
               title: "Remove this stop?",
@@ -2566,9 +2569,9 @@ function NameStop({
           <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
         </IconButton>
         <IconButton
-          label={pending ? "Checking…" : "Save"}
+          label="Save"
           submit
-          disabled={pending || !changed || (mode !== "stop" && !own.trim() && !linked)}
+          disabled={!changed || (mode !== "stop" && !own.trim() && !linked)}
           className="bg-[#3e281b] text-[#faf6f0] disabled:opacity-50"
         >
           <path d="M5 12.5l4.5 4.5L19 7.5" />
