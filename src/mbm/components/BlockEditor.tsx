@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 import { addStop, deleteBlock, likelyFor, mergeBlocks, saveBlock } from "@/app/mbm/actions";
 import { undoable } from "@/mbm/undo";
 import { inBackground } from "./saving";
@@ -84,7 +84,7 @@ export default function BlockEditor({
   const [showNote, setShowNote] = useState(Boolean(block?.note));
   const [place, setPlace] = useState<PlaceChoice>(place0);
   const [message, setMessage] = useState<string | null>(null);
-  const [pending, run] = useTransition();
+  const pending = false; // (saving's in the background now: the panel closes at once)
   const confirm = useConfirm();
   // The activity typed in, if it already exists: its color can be changed here.
   const known = activities.find((a) => a.name.trim().toLowerCase() === name.trim().toLowerCase());
@@ -108,28 +108,23 @@ export default function BlockEditor({
       endIso =
         end !== endShown ? zonedTime(dayKey, end, tz).toISOString() : endsLater ? block!.ended_at : new Date(to!).toISOString();
     }
-    run(async () => {
-      // A place for a new entry: only one next to where the phone had you then, if it had you
-      // anywhere (an untracked stretch: nothing to go against).
-      const p = !block ? place?.place : null;
+    // (Closes now; the time it covers pulses on the bar until it's saved: saving.ts. A place picked
+    // for it is checked against where the phone had you first, in the background too: when it
+    // isn't next to it, nothing's saved and the note says why. That check kept the panel open,
+    // with nothing to say it was working, Dec 17.)
+    const p = !block ? place?.place : null;
+    const what = { name, start: startIso, end: endIso, note: showNote ? note : (block?.note ?? ""), place: p };
+    const label = placeOnly ? `add ${place!.name}` : `save ${name.trim()}`;
+    inBackground({ label, kind: "span", from: +new Date(startIso), to: endIso ? +new Date(endIso) : Date.now() }, async () => {
       if (p) {
         const span = { start: startIso, end: endIso ?? new Date().toISOString() };
         const far = p.kind === "mine" ? await notNextTo({ span }, { placeId: p.id }) : await notNextTo({ span }, { lat: p.lat, lng: p.lng }, place!.name);
-        if (far) return setMessage(far);
+        if (far) return { ok: false as const, message: far };
       }
-      if (placeOnly) {
-        const res = await addStop({ start: startIso, end: endIso, place: p! });
-        if (res.ok) onDone();
-        else setMessage(res.message);
-        return;
-      }
-      // (Closes now; the time it covers pulses on the bar until it's saved: saving.ts.)
-      const what = { name, start: startIso, end: endIso, note: showNote ? note : (block?.note ?? ""), place: p };
-      inBackground({ label: `save ${name.trim()}`, kind: "span", from: +new Date(startIso), to: endIso ? +new Date(endIso) : Date.now() }, () =>
-        undoable(dayKey, block ? `Change ${name.trim()}` : `Add ${name.trim()}`, () => saveBlock({ id: block?.id, ...what })),
-      );
-      onDone();
+      if (placeOnly) return addStop({ start: startIso, end: endIso, place: p! });
+      return undoable(dayKey, block ? `Change ${name.trim()}` : `Add ${name.trim()}`, () => saveBlock({ id: block?.id, ...what }));
     });
+    onDone();
   }
 
   async function remove() {

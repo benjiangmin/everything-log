@@ -147,8 +147,7 @@ function DayMapAll({
   // A change to a stop under way (busy): its panel closes at once, its dot pulses, and a note up in
   // the corner says what's happening; what went wrong, if anything, for a few seconds after.
   const [busy, setBusy] = useState<{ id: string; text: string; error?: boolean } | null>(null);
-  const work = (id: string, text: string, job: () => Promise<{ ok: boolean; message?: string }>) => {
-    setOpen(null);
+  const work: Work = (id, text, job) => {
     setBusy({ id, text });
     const failed = (message: string) => {
       setBusy({ id, text: message, error: true });
@@ -164,7 +163,6 @@ function DayMapAll({
   const [refit, setRefit] = useState(0); // (bumped by "Whole day": zoom back out to all of it)
   const [moving, setMoving] = useState<Visit | null>(null); // "click where it really is"
   const [moveNote, setMoveNote] = useState<string | null>(null);
-  const [movePending, runMove] = useTransition();
   // A trip you clicked: "Add as Commute" (when nothing's tracked for it), and "Route looks wrong".
   const [adding, setAdding] = useState<{ trip: Trip; x: number; y: number; untracked: boolean; below?: boolean; note?: string; report?: "writing" | "sent" } | null>(null);
   const [reportText, setReportText] = useState("");
@@ -667,7 +665,7 @@ function DayMapAll({
           </HtmlMarker>
         )}
         {pin?.at && <ShowSpot at={pin.at} />}
-        {here && liveColor && <MeHere at={here.at} color={liveColor} me={me} onStop={!!here.stop} />}
+        {here && liveColor && <MeHere at={here.at} color={liveColor} me={me} onStop={!!here.stop} dot={DOT} />}
         {shownStops.map((v) => {
           const name = v.place ?? v.auto_name;
           const on = lit?.stops.has(v.id) ?? false;
@@ -776,7 +774,10 @@ function DayMapAll({
                 key={open.id}
                 visit={open}
                 onDone={() => setOpen(null)}
-                work={(text, job) => work(open.id, text, job)}
+                work={(text, job) => {
+                  setOpen(null);
+                  work(open.id, text, job);
+                }}
                 onMove={() => {
                   setMoving(open);
                   setOpen(null);
@@ -833,17 +834,18 @@ function DayMapAll({
           if (!at) return;
           const v = moving;
           setMoving(null);
-          runMove(async () => {
+          setMoveNote(null);
+          work(v.id, "Moving stop…", async () => {
             const no = await cantMoveTo(v.id, at.lat, at.lng);
-            if (no) return setMoveNote(no);
+            if (no) return { ok: false, message: no };
             const res = await moveStop(v.id, at.lat, at.lng);
-            setMoveNote(res.ok ? null : res.message);
             if (res.ok && v.placeId) lookedUp.delete(v.placeId); // (its building is looked up again at the new spot)
+            return res;
           });
         }}
         className="size-full"
       >
-        {inner}
+        <WorkOn.Provider value={work}>{inner}</WorkOn.Provider>
       </Map>
       {/* The close-up while you press and hold: the map under your finger, nearer, a crosshair on
           the spot, and what's there. */}
@@ -926,19 +928,13 @@ function DayMapAll({
           </button>
         </div>
       )}
-      {movePending && !moving && (
-        <p className="absolute inset-x-3 z-30 flex items-center gap-2 overflow-hidden rounded-control bg-paper px-3 py-2 text-sm text-ink shadow" style={{ top: topCover + 12 }}>
-          <span aria-hidden="true" className="mbm-shimmer absolute inset-0" />
-          Checking it&rsquo;s next to where your phone had you, then moving it…
-        </p>
-      )}
       {routesLoading && (
         // (At the bottom: with the map opened up, the day's box floats over the top of it and hid this.)
         <p className="pointer-events-none absolute left-1/2 z-30 -translate-x-1/2 animate-pulse rounded-full bg-paper/95 px-3 py-1 text-xs text-muted shadow ring-1 ring-line" style={{ bottom: bottomCover + 16 }}>
           Commutes loading… {shownTrips.length} of {trips.length}
         </p>
       )}
-      {moveNote && !movePending && (
+      {moveNote && (
         <p className="absolute inset-x-3 z-30 flex items-start justify-between gap-3 rounded-control bg-paper px-3 py-2 text-sm text-danger shadow" style={{ top: topCover + 12 }}>
           <span>{moveNote}</span>
           <button type="button" onClick={() => setMoveNote(null)} aria-label="Dismiss" className="shrink-0 text-muted hover:text-ink">
@@ -2292,7 +2288,8 @@ function NameStop({
     });
   };
   const label = "text-[11px] font-semibold text-[#86705f]";
-  const field = "rounded-[10px] border border-[#e2d5c4] bg-[#faf6f0] px-2.5 py-2 text-sm text-[#2b1c14] outline-none focus:border-[#2b1c14]";
+  // (Where you type: white, a firmer edge, roomier, so they read as boxes to fill in.)
+  const field = "rounded-[10px] border-[1.5px] border-[#d6c4ae] bg-white px-3 py-2.5 text-[15px] text-[#2b1c14] outline-none placeholder:text-[#a8957f] focus:border-[#3e281b]";
   const placeName = visit.place ?? visit.placeReal?.name ?? "This place";
   const placeDetail = visit.placeReal && visit.placeReal.name !== visit.place ? visit.placeReal.name : (visit.placeReal?.address ?? null);
 
@@ -2338,6 +2335,7 @@ function NameStop({
           near={{ lat: visit.lat, lng: visit.lng }}
           autoFocus
           quiet
+          nearby
           placeholder={!linked && visit.auto_name ? `Search, e.g. “${visit.auto_name}”` : "Search: Pres House, Target…"}
           inputClassName={`w-full ${field}`}
           onPick={(p) => {
@@ -2365,7 +2363,7 @@ function NameStop({
         <>
           {/* Stop (this visit) or Place (the place, all its visits). */}
           <div className="flex items-center gap-1.5">
-            <div role="tablist" className="flex flex-1 rounded-full bg-[#f0e7db] p-0.5">
+            <div role="tablist" className="flex flex-1 rounded-[10px] bg-[#f0e7db] p-0.5">
               {(
                 [
                   ["stop", "Stop", <><circle key="a" cx="12" cy="12" r="3.2" /><circle key="b" cx="12" cy="12" r="8" /></>],
@@ -2381,7 +2379,7 @@ function NameStop({
                     setTab(id);
                     setMessage(null);
                   }}
-                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-full py-1.5 text-xs font-semibold transition-colors ${
+                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-[8px] py-1.5 text-xs font-semibold transition-colors ${
                     tab === id ? "bg-[#3e281b] text-[#faf6f0] shadow-sm" : "text-[#86705f] hover:text-[#2b1c14]"
                   }`}
                 >
@@ -2487,6 +2485,7 @@ function NameStop({
                       near={{ lat: visit.lat, lng: visit.lng }}
                       autoFocus
                       quiet
+                      nearby
                       placeholder="Where were you?"
                       inputClassName={`w-full ${field}`}
                       onPick={(p) => setThere(p)}
@@ -2764,9 +2763,8 @@ function WaitRing({ dim, onClick, onEnter, onLeave }: { dim: boolean; onClick: (
 
 function WaitBox({ wait, tz, onDone }: { wait: RideWait; tz: string; onDone: () => void }) {
   const lib = useMapsLibrary("places");
+  const work = useContext(WorkOn);
   const [menu, setMenu] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [pending, run] = useTransition();
   return (
     <div className="flex w-72 flex-col gap-2 p-1 pr-4 font-sans">
       <div className="flex items-center justify-between gap-2">
@@ -2774,25 +2772,21 @@ function WaitBox({ wait, tz, onDone }: { wait: RideWait; tz: string; onDone: () 
         <MoreMenu open={menu} setOpen={setMenu}>
           <button
             type="button"
-            disabled={pending}
-            onClick={() =>
-              run(async () => {
-                const official = await officialStop(lib, wait.at, wait.next ?? null);
-                const res = await markBusStopAt(wait.at.lat, wait.at.lng, new Date(wait.start).toISOString(), new Date(wait.end).toISOString(), official);
-                if (res.ok) onDone();
-                else setMessage(res.message);
-              })
-            }
+            onClick={() => {
+              onDone();
+              work(`wait${wait.start}`, "Making it a bus stop…", async () =>
+                markBusStopAt(wait.at.lat, wait.at.lng, new Date(wait.start).toISOString(), new Date(wait.end).toISOString(), await officialStop(lib, wait.at, wait.next ?? null)),
+              );
+            }}
             className="block w-full whitespace-nowrap rounded-[8px] px-2.5 py-1.5 text-left text-sm text-[#2b1c14] hover:bg-[#f0e7db]"
           >
-            {pending ? "Saving…" : "Make this a bus stop"}
+            Make this a bus stop
           </button>
         </MoreMenu>
       </div>
       <p className="text-sm text-[#2b1c14]">
         <TimeSpan start={wait.start} end={wait.end} tz={tz} />
       </p>
-      {message && <p className="text-xs text-[#a3473a]">{message}</p>}
       <div className="mt-1 flex gap-1.5 border-t border-[#e2d5c4] pt-2">
         <IconButton label="Close" onClick={onDone} className="text-[#86705f] hover:bg-[#f0e7db]">
           <path d="M6 6l12 12M18 6L6 18" />
@@ -2803,23 +2797,20 @@ function WaitBox({ wait, tz, onDone }: { wait: RideWait; tz: string; onDone: () 
 }
 
 function BusStopBox({ wait, name, route, onRename, onDone }: { wait: BusWait; name: string | null; tz?: string; route: Spot[][]; onRename: (name: string) => void; onDone: () => void }) {
+  const work = useContext(WorkOn);
   const [menu, setMenu] = useState(false);
   const [text, setText] = useState(name ?? "");
   const [pick, setPick] = useState<Spot | null>(null); // (a stop picked from the search: its spot too)
-  const [message, setMessage] = useState<string | null>(null);
-  const [pending, run] = useTransition();
   const changed = (text.trim() !== (name ?? "") || !!pick) && !!text.trim();
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
         if (!changed) return onDone();
-        run(async () => {
-          const res = await nameBusStop(wait.stop.id, text, false, pick);
-          if (!res.ok) return setMessage(res.message);
-          onRename(text.trim());
-          onDone();
-        });
+        // (Its new name shows at once; saved in the background.)
+        onRename(text.trim());
+        onDone();
+        work(`bus${wait.stop.id}`, "Renaming bus stop…", () => nameBusStop(wait.stop.id, text, false, pick));
       }}
       className="flex w-72 flex-col gap-2 p-1 pr-4 font-sans"
     >
@@ -2828,17 +2819,13 @@ function BusStopBox({ wait, name, route, onRename, onDone }: { wait: BusWait; na
         <MoreMenu open={menu} setOpen={setMenu}>
           <button
             type="button"
-            disabled={pending}
-            onClick={() =>
-              run(async () => {
-                const res = await unmarkBusStop(wait.stop.id);
-                if (res.ok) onDone();
-                else setMessage(res.message);
-              })
-            }
+            onClick={() => {
+              onDone();
+              work(`bus${wait.stop.id}`, "Forgetting bus stop…", () => unmarkBusStop(wait.stop.id));
+            }}
             className="block w-full whitespace-nowrap rounded-[8px] px-2.5 py-1.5 text-left text-sm text-[#2b1c14] hover:bg-[#f0e7db]"
           >
-            {pending ? "Forgetting…" : "Not a bus stop"}
+            Not a bus stop
           </button>
         </MoreMenu>
       </div>
@@ -2869,11 +2856,10 @@ function BusStopBox({ wait, name, route, onRename, onDone }: { wait: BusWait; na
         <IconButton label="Close" onClick={onDone} className="text-[#86705f] hover:bg-[#f0e7db]">
           <path d="M6 6l12 12M18 6L6 18" />
         </IconButton>
-        <IconButton label={pending ? "Saving…" : "Save"} submit disabled={pending || !changed} className="bg-[#3e281b] text-[#faf6f0] disabled:opacity-50">
+        <IconButton label="Save" submit disabled={!changed} className="bg-[#3e281b] text-[#faf6f0] disabled:opacity-50">
           <path d="M5 12.5l4.5 4.5L19 7.5" />
         </IconButton>
       </div>
-      {message && <p className="text-xs text-[#a3473a]">{message}</p>}
     </form>
   );
 }
@@ -3255,6 +3241,13 @@ function middleOf(outline: [number, number][]) {
   return { lat: outline.reduce((t, [lat]) => t + lat, 0) / n, lng: outline.reduce((t, [, lng]) => t + lng, 0) / n };
 }
 
+// ---------- Saving in the background ----------
+
+// A change handed over to the map (DayMapAll's work): what it's on (a stop's id: its dot pulses),
+// what to say up in the corner meanwhile, and the saving itself. The popup it came from closes.
+type Work = (id: string, text: string, job: () => Promise<{ ok: boolean; message?: string }>) => void;
+const WorkOn = createContext<Work>((_id, _text, job) => void job());
+
 // ---------- Popups you can always see ----------
 
 // How far down the window the bars over the map reach (the site's top bar, and the day box when
@@ -3277,25 +3270,25 @@ function coveredIn(box: HTMLElement | null) {
 // Where you are now, like Find My: your picture in a white bubble, its point on the spot, with a
 // dot there pulsing in the colour of what you're doing. (No picture: your initial.)
 // At a stop, its point touches the stop's own dot (no second dot), which pulses.
-function MeHere({ at, color, me, onStop = false }: { at: Spot; color: string; me: { avatar: string | null; name: string | null } | null; onStop?: boolean }) {
+// The pulse: at a stop, from the middle of the stop's own dot (dot: its size), outwards; on the
+// move, from your picture itself (its point on the spot).
+function MeHere({ at, color, me, onStop = false, dot = 32 }: { at: Spot; color: string; me: { avatar: string | null; name: string | null } | null; onStop?: boolean; dot?: number }) {
   return (
     <HtmlMarker position={at} zIndex={20} passive above>
-      <span className="pointer-events-none relative flex flex-col items-center" style={onStop ? undefined : { transform: "translateY(5px)" }}>
-        <span className="rounded-full bg-white p-[3px] shadow-[0_4px_14px_rgb(0_0_0/0.28)]">
-          <Avatar src={me?.avatar} name={me?.name} size={38} />
+      <span className="pointer-events-none relative flex flex-col items-center">
+        <span className="relative rounded-full bg-white p-[3px] shadow-[0_4px_14px_rgb(0_0_0/0.28)]">
+          {!onStop && <span aria-hidden="true" className="mbm-me-ping absolute inset-0 rounded-full" style={{ background: color }} />}
+          <span className="relative block">
+            <Avatar src={me?.avatar} name={me?.name} size={38} />
+          </span>
         </span>
         <svg width="16" height="9" viewBox="0 0 16 9" aria-hidden="true" className="-mt-px drop-shadow-[0_2px_2px_rgb(0_0_0/0.18)]">
           <path d="M0 0h16L9.2 8.2a1.6 1.6 0 0 1-2.4 0z" fill="#fff" />
         </svg>
-        {onStop ? (
-          // (Over the stop's dot, 16 px: just the pulse.)
-          <span className="relative grid size-4 place-items-center">
-            <span className="mbm-me-ping absolute inline-flex size-6 rounded-full" style={{ background: color }} />
-          </span>
-        ) : (
-          <span className="relative mt-0.5 grid size-2.5 place-items-center">
-            <span className="mbm-me-ping absolute inline-flex size-5 rounded-full" style={{ background: color }} />
-            <span className="relative size-2.5 rounded-full border-[1.5px] border-white shadow" style={{ background: color }} />
+        {onStop && (
+          // (Over the stop's dot: just the pulse, from its middle.)
+          <span className="relative grid place-items-center" style={{ width: dot, height: dot }}>
+            <span className="mbm-me-ping absolute inline-flex rounded-full" style={{ background: color, width: dot, height: dot }} />
           </span>
         )}
       </span>
@@ -3303,20 +3296,29 @@ function MeHere({ at, color, me, onStop = false }: { at: Spot; color: string; me
   );
 }
 
+const PAD = 32; // px
 function KeepInView({ children }: { children: ReactNode }) {
   const map = useMap();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el || !map) return;
+    // (Room all round it, inside the map's own edges and the window's, below the bars over it:
+    // PAD, plus the popup's own frame round what's measured here. Up and down, and side to side.)
     const fit = () => {
       const r = el.getBoundingClientRect();
-      const top = coveredTop() + 12;
-      const bottom = window.innerHeight - 12;
+      const m = map.getDiv().getBoundingClientRect();
+      const top = Math.max(m.top, coveredTop()) + PAD;
+      const bottom = Math.min(m.bottom, window.innerHeight) - PAD;
+      const left = Math.max(m.left, 0) + PAD;
+      const right = Math.min(m.right, window.innerWidth) - PAD;
       let dy = 0;
       if (r.top < top) dy = r.top - top;
       else if (r.bottom > bottom) dy = Math.min(r.bottom - bottom, r.top - top);
-      if (Math.abs(dy) > 2) map.panBy(0, dy);
+      let dx = 0;
+      if (r.left < left) dx = r.left - left;
+      else if (r.right > right) dx = Math.min(r.right - right, r.left - left);
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) map.panBy(dx, dy);
     };
     const t = setTimeout(fit, 120); // (after Google's own nudge)
     const watch = new ResizeObserver(() => fit());

@@ -634,6 +634,15 @@ html[data-app="mbm"] [data-side-nav] { display: none !important; }
 }
 
 /* Where you are on the map (your picture's point): a slow, occasional ping. */
+/* Google's popups on the map (a stop's panel, a bus stop's): never a box that scrolls (its scroll
+   arrows showed in the corners, and its edge cut off the ··· button and the menu under it). The
+   map slides to keep the whole popup in view instead (KeepInView). */
+.gm-style .gm-style-iw-c,
+.gm-style .gm-style-iw-d {
+  overflow: visible !important;
+  max-height: none !important;
+}
+
 @keyframes mbm-me-ping {
   0% { transform: scale(1); opacity: 0.45; }
   45%, 100% { transform: scale(2.1); opacity: 0; }

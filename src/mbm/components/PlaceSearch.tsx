@@ -42,7 +42,9 @@ export function Search({
   busy = false,
   mineOnly = false,
   quiet = false,
+  nearby = false,
 }: {
+  nearby?: boolean; // (clicked into while it's empty: Google's places next to near, closest first)
   places: Mine[];
   onPick: (p: Found) => void;
   initial?: string;
@@ -62,6 +64,33 @@ export function Search({
   const [active, setActive] = useState(0);
   const [typed, setTyped] = useState(!quiet);
   const q = typed ? text.trim().toLowerCase() : "";
+  // Nearby: only once you've clicked into the box (not just because it's focused when it opens), and
+  // only while it's empty. Asked for once (Google's Nearby Search: a paid lookup), then kept.
+  const [opened, setOpened] = useState(false);
+  const [around, setAround] = useState<{ id: string; main: string; rest: string; lat: number; lng: number }[] | null>(null);
+  const showAround = nearby && opened && !text.trim() && !!near;
+  useEffect(() => {
+    if (!showAround || around || !lib || !near) return;
+    let live = true;
+    lib.Place.searchNearby({
+      fields: ["id", "displayName", "formattedAddress", "location"],
+      locationRestriction: { center: near, radius: 100 },
+      maxResultCount: 8,
+      rankPreference: lib.SearchNearbyRankPreference.DISTANCE,
+    })
+      .then(({ places }) => {
+        if (!live) return;
+        setAround(
+          places
+            .filter((p) => p.displayName && p.location)
+            .map((p) => ({ id: p.id, main: p.displayName!, rest: p.formattedAddress ?? "", lat: p.location!.lat(), lng: p.location!.lng() })),
+        );
+      })
+      .catch(() => live && setAround([]));
+    return () => {
+      live = false;
+    };
+  }, [showAround, around, lib, near]);
   const mine = q || mineOnly ? places.filter((p) => p.name.toLowerCase().includes(q) || p.real_name?.toLowerCase().includes(q)).slice(0, mineOnly ? 8 : 4) : [];
 
   // Google's, a moment after you stop typing (near where you were first).
@@ -96,7 +125,16 @@ export function Search({
     };
   }, [lib, token, q, text, near, places, mineOnly]);
 
-  const options: { key: string; main: string; rest: string; yours: boolean; pick: () => void | Promise<void> }[] = [
+  const nearbyOptions = showAround
+    ? (around ?? []).map((g) => ({
+        key: `n${g.id}`,
+        main: g.main,
+        rest: g.rest,
+        yours: false,
+        pick: () => onPick({ kind: "real" as const, googleId: g.id, name: g.main, address: g.rest || null, lat: g.lat, lng: g.lng, label: g.main, detail: g.rest }),
+      }))
+    : [];
+  const options: { key: string; main: string; rest: string; yours: boolean; pick: () => void | Promise<void> }[] = showAround ? nearbyOptions : [
     ...mine.map((p) => ({
       key: `m${p.id}`,
       main: p.name,
@@ -132,6 +170,8 @@ export function Search({
         type="search"
         value={text}
         autoFocus={autoFocus}
+        onPointerDown={() => setOpened(true)}
+        onBlur={() => setOpened(false)}
         onChange={(e) => {
           setText(e.target.value);
           setTyped(true);
@@ -140,6 +180,7 @@ export function Search({
         onKeyDown={(e) => {
           if (e.key === "ArrowDown") {
             e.preventDefault();
+            setOpened(true);
             setActive((a) => Math.min(options.length - 1, a + 1));
           } else if (e.key === "ArrowUp") {
             e.preventDefault();
@@ -154,12 +195,17 @@ export function Search({
         className={`${inputClassName} [&::-webkit-search-cancel-button]:hidden`}
         style={{ outline: "none" }}
       />
+      {showAround && around === null && <p className="mt-1.5 animate-pulse px-1 text-xs text-muted">Finding places nearby…</p>}
+      {showAround && around?.length === 0 && <p className="mt-1.5 px-1 text-xs text-muted">Nothing found right here. Type to search.</p>}
       {options.length > 0 && (
         <ul className="mt-1.5 max-h-56 overflow-auto rounded-[10px] border border-line bg-paper py-1">
+          {showAround && <li className="px-3 pb-1 pt-1.5 text-[11px] font-semibold text-muted">Nearby</li>}
           {options.map((o, i) => (
             <li key={o.key}>
               <button
                 type="button"
+                // (Kept from taking the focus first: the list would close before the click landed.)
+                onMouseDown={(e) => e.preventDefault()}
                 onMouseEnter={() => setActive(i)}
                 onClick={() => void o.pick()}
                 className={`flex w-full items-start gap-2.5 px-3 py-2 text-left text-sm ${i === active ? "bg-surface" : ""}`}
