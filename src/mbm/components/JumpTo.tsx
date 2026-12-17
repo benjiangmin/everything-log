@@ -10,7 +10,8 @@ import type { Range } from "@/mbm/stats";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const key = (y: number, m: number, d: number) => `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 
-export default function JumpTo({ range, current, today, color, places = false }: { range: Range; current: string; today: string; color: string; places?: boolean }) {
+// (view: Jobs or Places, kept when you jump; else the time view.)
+export default function JumpTo({ range, current, today, color, view }: { range: Range; current: string; today: string; color: string; view?: "places" | "jobs" }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [cy, cm] = current.split("-").map(Number);
@@ -34,7 +35,7 @@ export default function JumpTo({ range, current, today, color, places = false }:
 
   const go = (day: string) => {
     setOpen(false);
-    router.push(`/stats?${places ? "view=places&" : ""}range=${range}&day=${day}`);
+    router.push(`/stats?${view ? `view=${view}&` : ""}range=${range}&day=${day}`);
   };
   const future = (y: number, m: number, d = 1) => key(y, m, d) > today;
 

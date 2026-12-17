@@ -7,13 +7,14 @@ import { cookies } from "next/headers";
 import { mbmTz } from "@/mbm/data";
 import { mbmReady, mbmUser } from "@/mbm/supabase";
 import { isDayKey } from "@/mbm/time";
-import { getPins, getPlaceStats, getStats, isRange, periodOf, todayKey, type Period, type Range, getJobMeta } from "@/mbm/stats";
+import { getPins, getPlaceStats, getStats, isRange, periodOf, todayKey, type Period, type Range, getJobMeta, getJobStats } from "@/mbm/stats";
 import StatsView from "@/mbm/components/StatsView";
 import ReflectButton from "@/mbm/components/ReflectButton";
 import { iconsFor } from "@/mbm/appIcons";
 import { RANGE_COLOR } from "@/mbm/components/RangeRail";
 import StatsNav, { VIEW_COLOR, type StatsViewKind } from "@/mbm/components/StatsNav";
 import PlaceStatsView from "@/mbm/components/PlaceStatsView";
+import JobStatsView from "@/mbm/components/JobStatsView";
 import { PLACES_COOKIE, readPlacePrefs } from "@/mbm/placePrefs";
 import { DAY_DUE_HOUR, WEEK_DUE_DAY } from "@/mbm/goals";
 import JumpTo from "@/mbm/components/JumpTo";
@@ -78,15 +79,19 @@ async function StatsFor({ view, range: askedRange, day: asked, q }: { view: Stat
     </div>
   );
 
-  if (view === "jobs")
+  if (view === "jobs") {
+    const jobs = await getJobStats(period, tz).catch((e: Error) => e);
     return frame(
-      <section className="mt-2 rounded-card border border-dashed border-line px-6 py-16 text-center">
-        <p className="font-display text-3xl font-semibold" style={{ color: VIEW_COLOR.jobs }}>
-          Jobs
-        </p>
-        <p className="mt-2 text-muted">This page is under construction.</p>
-      </section>,
+      <>
+        <Header period={period} range={range} isNow={isNow} dayKey={dayKey} today={today} view="jobs" asked={asked} />
+        {jobs instanceof Error ? (
+          <p className="mt-6 rounded-card bg-surface px-5 py-4 text-sm text-danger">{jobs.message}</p>
+        ) : (
+          <JobStatsView key={`${period.first}-${range}`} stats={jobs} range={range} isNow={isNow} />
+        )}
+      </>,
     );
+  }
 
   if (view === "places") {
     const places = await getPlaceStats(period, tz).catch((e: Error) => e);
@@ -128,10 +133,12 @@ async function StatsFor({ view, range: askedRange, day: asked, q }: { view: Stat
 function Header({ period, range, isNow, dayKey, today, view, asked }: { period: Period; range: Range; isNow: boolean; dayKey: string; today: string; view: StatsViewKind; asked?: string }) {
   const arrow = "grid size-10 place-items-center rounded-control transition-colors hover:bg-surface";
   const to = (r: Range, d?: string) => href(r, d, view);
+  // (Jobs and Places: a span switch, in their own color.)
+  const side = view === "places" || view === "jobs" ? VIEW_COLOR[view] : null;
   return (
     <ShrinkHeader
       top={
-        view === "places" ? (
+        side ? (
           <div role="radiogroup" aria-label="Span" className="flex rounded-control bg-surface p-1 text-sm">
             {(["day", "week", "month", "year"] as const).map((r) => (
               <Link
@@ -140,7 +147,7 @@ function Header({ period, range, isNow, dayKey, today, view, asked }: { period: 
                 role="radio"
                 aria-checked={r === range}
                 className={`rounded-[9px] px-3 py-1.5 font-semibold capitalize transition-colors ${r === range ? "bg-paper shadow-sm" : "text-muted hover:text-ink"}`}
-                style={r === range ? { color: VIEW_COLOR.places } : undefined}
+                style={r === range ? { color: side } : undefined}
               >
                 {r}
               </Link>
@@ -155,7 +162,7 @@ function Header({ period, range, isNow, dayKey, today, view, asked }: { period: 
       }
       controls={
         <div className="flex items-center gap-1">
-          <JumpTo range={range} current={dayKey} today={today} color={view === "places" ? VIEW_COLOR.places : RANGE_COLOR[range]} places={view === "places"} />
+          <JumpTo range={range} current={dayKey} today={today} color={side ?? RANGE_COLOR[range]} view={side ? (view as "places" | "jobs") : undefined} />
           <Link href={to(range, period.prev)} aria-label={`The ${range} before`} className={arrow}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M15 5l-7 7 7 7" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />

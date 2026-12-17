@@ -201,3 +201,150 @@ export async function getPlaceStats(period: Period, tz: string): Promise<PlaceSt
   }));
   return [...named, ...unnamed];
 }
+
+// ---------- Stats → Jobs ----------
+
+// Each job in a day / week / month / year: how much (time, sessions, the usual and the longest
+// session), how often (days done, the longest run of days in a row), against the period before,
+// and where: the places you were at while doing it (from your stops during it, or the place you
+// gave the entry), each with the time there. Jobs hidden from stats are left out.
+export type JobPlace = { id: string; name: string; lat: number; lng: number; seconds: number };
+export type JobStat = {
+  id: string;
+  name: string;
+  color: string;
+  category: string | null; // (its category's id)
+  pinned: boolean;
+  seconds: number;
+  sessions: number;
+  longest: number; // seconds
+  days: number; // days it was done on
+  streak: number; // the most days in a row it was done, in the period
+  before: number; // seconds in the period before
+  last: string; // when it last started
+  places: JobPlace[]; // most time first
+};
+export type JobStats = { jobs: JobStat[]; categories: { id: string; name: string; color: string }[]; daysSoFar: number };
+
+export async function getJobStats(period: Period, tz: string): Promise<JobStats> {
+  const client = await mbm();
+  const today = dayKeyOf(new Date(), tz);
+  const prev = periodOf(period.range, period.prev, today);
+  const from = zonedTime(period.first, 0, tz);
+  const to = zonedTime(period.next, 0, tz);
+  const prevFrom = zonedTime(prev.first, 0, tz);
+  const now = Date.now();
+  const end = Math.min(+to, now);
+  const [b, a, c, p, v] = await Promise.all([
+    client
+      .from("blocks")
+      .select("id, activity_id, started_at, ended_at, place_id")
+      .not("activity_id", "is", null)
+      .lt("started_at", to.toISOString())
+      .or(`ended_at.is.null,ended_at.gt.${prevFrom.toISOString()}`)
+      .order("started_at")
+      .limit(20000),
+    client.from("activities").select("id, name, color, category_id, hide_from_stats"),
+    client.from("categories").select("id, name, color, hide_from_stats"),
+    client.from("profiles").select("pinned_jobs").maybeSingle(),
+    client
+      .from("visits")
+      .select("id, place_id, arrived_at, departed_at, lat, lng, auto_name")
+      .lt("arrived_at", to.toISOString())
+      .or(`departed_at.is.null,departed_at.gt.${from.toISOString()}`)
+      .order("arrived_at")
+      .limit(12000),
+  ]);
+  if (b.error) throw new Error(b.error.message);
+  if (a.error) throw new Error(a.error.message);
+  type B = { id: string; activity_id: string; started_at: string; ended_at: string | null; place_id: string | null };
+  type A = { id: string; name: string; color: string; category_id: string | null; hide_from_stats: boolean | null };
+  type C = { id: string; name: string; color: string; hide_from_stats: boolean | null };
+  type V = { id: string; place_id: string | null; arrived_at: string; departed_at: string | null; lat: number; lng: number; auto_name: string | null };
+  const cats = (c.data ?? []) as C[];
+  const catHidden = new Map(cats.map((x) => [x.id, !!x.hide_from_stats]));
+  const pinned = new Set(((p.data as { pinned_jobs?: string[] } | null)?.pinned_jobs ?? []) as string[]);
+  const acts = new Map(((a.data ?? []) as A[]).filter((x) => !(x.hide_from_stats ?? (x.category_id ? catHidden.get(x.category_id) : false))).map((x) => [x.id, x]));
+  const visits = ((v.data ?? []) as V[]).map((x) => ({ ...x, a: +new Date(x.arrived_at), d: x.departed_at ? +new Date(x.departed_at) : now }));
+
+  type Acc = JobStat & { dayset: Set<string>; at: Map<string, JobPlace> };
+  const by = new Map<string, Acc>();
+  const entryPlaces = new Set<string>();
+  for (const x of (b.data ?? []) as B[]) {
+    const job = acts.get(x.activity_id);
+    if (!job) continue;
+    const s = +new Date(x.started_at);
+    const e = x.ended_at ? +new Date(x.ended_at) : now;
+    const acc =
+      by.get(job.id) ??
+      ({ id: job.id, name: job.name, color: job.color, category: job.category_id, pinned: pinned.has(job.id), seconds: 0, sessions: 0, longest: 0, days: 0, streak: 0, before: 0, last: x.started_at, places: [], dayset: new Set(), at: new Map() } as Acc);
+    by.set(job.id, acc);
+    // (The period before: just its total.)
+    const pb = Math.min(e, +from) - Math.max(s, +prevFrom);
+    if (pb > 0) acc.before += pb / 1000;
+    const a0 = Math.max(s, +from);
+    const a1 = Math.min(e, end);
+    if (a1 - a0 <= 0) continue;
+    acc.seconds += (a1 - a0) / 1000;
+    acc.sessions++;
+    acc.longest = Math.max(acc.longest, (a1 - a0) / 1000);
+    if (x.started_at > acc.last) acc.last = x.started_at;
+    // (Each day it ran into, counted as done that day.)
+    for (let t = a0; t < a1; t = +zonedTime(shiftDay(dayKeyOf(new Date(t), tz), 1), 0, tz)) acc.dayset.add(dayKeyOf(new Date(t), tz));
+    // Where: the stops it overlapped (each for as long as it overlapped), else the entry's place.
+    let found = false;
+    for (const st of visits) {
+      if (st.a >= a1) break;
+      const o = Math.min(a1, st.d) - Math.max(a0, st.a);
+      if (o <= 0) continue;
+      found = true;
+      const key = st.place_id ?? `v:${st.id}`;
+      const g = acc.at.get(key) ?? { id: key, name: st.auto_name?.trim() || "A stop", lat: st.lat, lng: st.lng, seconds: 0 };
+      g.seconds += o / 1000;
+      acc.at.set(key, g);
+    }
+    if (!found && x.place_id) {
+      const g = acc.at.get(x.place_id) ?? { id: x.place_id, name: "", lat: NaN, lng: NaN, seconds: 0 };
+      g.seconds += (a1 - a0) / 1000;
+      acc.at.set(x.place_id, g);
+      entryPlaces.add(x.place_id);
+    }
+  }
+  // Your places' names and spots.
+  const placeIds = new Set<string>(entryPlaces);
+  for (const acc of by.values()) for (const k of acc.at.keys()) if (!k.startsWith("v:")) placeIds.add(k);
+  const named = new Map<string, { name: string; lat: number; lng: number }>();
+  if (placeIds.size) {
+    const { data } = await client.from("places").select("id, name, lat, lng").in("id", [...placeIds]);
+    for (const x of (data ?? []) as { id: string; name: string; lat: number; lng: number }[]) named.set(x.id, x);
+  }
+  const jobs: JobStat[] = [];
+  for (const acc of by.values()) {
+    if (acc.seconds <= 0) continue;
+    const days = [...acc.dayset].sort();
+    let streak = 0;
+    let run = 0;
+    for (let i = 0; i < days.length; i++) {
+      run = i && shiftDay(days[i - 1], 1) === days[i] ? run + 1 : 1;
+      streak = Math.max(streak, run);
+    }
+    // (Unnamed stops close together: one spot. Your places: their own names and spots.)
+    const spots: JobPlace[] = [];
+    for (const g of acc.at.values()) {
+      const n = named.get(g.id);
+      const spot = n ? { ...g, name: n.name, lat: n.lat, lng: n.lng } : g;
+      if (!Number.isFinite(spot.lat)) continue;
+      const near = !n && spots.find((s) => s.id.startsWith("v:") && Math.hypot((s.lat - spot.lat) * 111_320, (s.lng - spot.lng) * 111_320 * Math.cos((s.lat * Math.PI) / 180)) <= 80);
+      if (near) near.seconds += spot.seconds;
+      else spots.push({ ...spot });
+    }
+    const { dayset: _d, at: _a, ...stat } = acc;
+    void _d;
+    void _a;
+    jobs.push({ ...stat, days: days.length, streak, places: spots.sort((x, y) => y.seconds - x.seconds).slice(0, 12) });
+  }
+  // (Days so far: the whole period, or up to today in the current one.)
+  let daysSoFar = 0;
+  for (let k = period.first; k < period.next && k <= today; k = shiftDay(k, 1)) daysSoFar++;
+  return { jobs, categories: cats.filter((x) => !x.hide_from_stats).map(({ id, name, color }) => ({ id, name, color })), daysSoFar };
+}
