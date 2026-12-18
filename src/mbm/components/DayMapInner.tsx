@@ -144,6 +144,10 @@ function DayMapAll({
 }) {
   const viewOnly = useContext(ViewOnly);
   const [open, setOpen] = useState<Visit | null>(null);
+  // A dot that's more than one stop today (Chipotle at noon, and "Chipotle" at 9 PM that was
+  // really Popeyes, drawn on the same spot): which one you mean, first. (Dec 17: clicking just
+  // opened whichever was drawn on top.)
+  const [choosing, setChoosing] = useState<{ at: Visit; list: Visit[] } | null>(null);
   // A change to a stop under way (busy): its panel closes at once, its dot pulses, and a note up in
   // the corner says what's happening; what went wrong, if anything, for a few seconds after.
   const [busy, setBusy] = useState<{ id: string; text: string; error?: boolean } | null>(null);
@@ -422,7 +426,7 @@ function DayMapAll({
     } else pointedSig.current = "";
     setPointed(p && { ...p, cover: tipAt.current.cover });
     if (!onPointer) return;
-    if (!p) return onPointer(null);
+    if (!p) return onPointer(heldSpan.current);
     const at = p.stops.length ? placeTime(visits.filter((v) => p.stops.includes(v.id)), blocks, activities, day, { visits, points, trips }) : null;
     const spans = [
       ...trips.filter((t) => p.trips.includes(t.key)).map((t) => ({ start: t.start, end: t.end })),
@@ -432,6 +436,18 @@ function DayMapAll({
     ];
     onPointer(spans);
   };
+  // The stop whose panel is open: its time stays outlined on the day bar (and comes back there
+  // when you stop pointing at something else), so you see just which stretch you're changing.
+  const heldSpan = useRef<{ start: number; end: number }[] | null>(null);
+  const spanOf = (v: Visit) => [{ start: +new Date(v.arrived_at), end: v.departed_at ? +new Date(v.departed_at) : Date.now() }];
+  const hold = (v: Visit | null) => {
+    heldSpan.current = v ? spanOf(v) : null;
+    onPointer?.(heldSpan.current);
+  };
+  useEffect(() => {
+    hold(open);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- (just when another stop opens, or the "which one?" goes)
+  }, [open?.id, !!choosing]);
   const where = (e: { clientX: number; clientY: number }) => {
     const r = box.current?.getBoundingClientRect();
     return r ? { x: e.clientX - r.left, y: e.clientY - r.top } : { x: 0, y: 0 };
@@ -683,7 +699,16 @@ function DayMapAll({
                 onClick={() => {
                   if (gestures === "none" || viewOnly || v.arriving) return; // (not saved yet: nothing to edit)
                   point(null);
-                  setOpen(v);
+                  const all = samePlace(visits, v)
+                    .filter((x) => !x.arriving && Math.hypot((x.lat - v.lat) * 111_000, (x.lng - v.lng) * 111_000 * Math.cos((v.lat * Math.PI) / 180)) < 25)
+                    .sort((a, b) => +new Date(a.arrived_at) - +new Date(b.arrived_at));
+                  if (all.length > 1) {
+                    setOpen(null);
+                    setChoosing({ at: v, list: all });
+                  } else {
+                    setChoosing(null);
+                    setOpen(v);
+                  }
                 }}
                 onMouseEnter={(e) => gestures !== "none" && open?.id !== v.id && point({ trips: [], stops: samePlace(visits, v).map((x) => x.id), ...overStop(e.currentTarget, v) })}
                 onMouseLeave={() => point(null)}
@@ -767,12 +792,28 @@ function DayMapAll({
             </KeepInView>
           </InfoWindow>
         )}
+        {choosing && !open && (
+          <InfoWindow position={{ lat: choosing.at.lat, lng: choosing.at.lng }} pixelOffset={[0, -(DOT + 12)]} onCloseClick={() => setChoosing(null)} headerDisabled>
+            <KeepInView>
+              <WhichStop
+                list={choosing.list}
+                tz={tz}
+                onShow={(v) => hold(v)}
+                onPick={(v) => {
+                  setChoosing(null);
+                  setOpen(v);
+                }}
+              />
+            </KeepInView>
+          </InfoWindow>
+        )}
         {open && (
           <InfoWindow position={{ lat: open.lat, lng: open.lng }} pixelOffset={[0, -(DOT + 12)]} onCloseClick={() => setOpen(null)} headerDisabled>
             <KeepInView>
               <NameStop
                 key={open.id}
                 visit={open}
+                tz={tz}
                 onDone={() => setOpen(null)}
                 work={(text, job) => {
                   setOpen(null);
@@ -821,6 +862,7 @@ function DayMapAll({
           const at = e.detail.latLng;
           if (!moving) {
             setOpen(null); // (a click off the stop closes its popup; a drag doesn't)
+            setChoosing(null);
             // Clicked a trip: its menu (the untracked one first, where paths overlap).
             const under = pointed ? trips.filter((x) => pointed.trips.includes(x.key)) : [];
             const t = under.find((x) => tripRow(x, blocks, activities, tz).untracked) ?? under[0];
@@ -2210,13 +2252,46 @@ function WholeDay({ onClick, bottom = 0, beside = null }: { onClick: () => void;
 // Mochi at Pink Flamingo, Dec 16.) A stop with no place yet: just naming it.
 // (Google's popup pads only its left side; the extra right padding below evens it out.)
 // (work: hands the saving over, the panel closing at once; the map shows it's under way.)
+// A dot that's several of today's stops: each one by its time, to pick the one you mean. Pointing
+// at one outlines it on the day bar.
+function WhichStop({ list, tz, onShow, onPick }: { list: Visit[]; tz: string; onShow: (v: Visit | null) => void; onPick: (v: Visit) => void }) {
+  const [now] = useState(() => Date.now()); // (one still going: up to when this opened)
+  const name = list[0].place ?? list[0].auto_name ?? "this spot";
+  return (
+    <div className="flex w-72 flex-col gap-2 p-1 pr-4 font-sans" onMouseLeave={() => onShow(null)}>
+      <p className="px-0.5 text-sm text-[#2b1c14]">
+        You were at <b>{name}</b> {list.length} times. Which one?
+      </p>
+      <div className="flex flex-col gap-1">
+        {list.map((v) => (
+          <button
+            key={v.id}
+            type="button"
+            onMouseEnter={() => onShow(v)}
+            onFocus={() => onShow(v)}
+            onClick={() => onPick(v)}
+            className="flex items-center justify-between gap-2 rounded-[10px] bg-[#f0e7db] px-2.5 py-2 text-left text-sm text-[#2b1c14] transition-colors hover:bg-[#e6d8c6]"
+          >
+            <TimeSpan start={+new Date(v.arrived_at)} end={v.departed_at ? +new Date(v.departed_at) : null} now={now} tz={tz} />
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-[#86705f]">
+              <path d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function NameStop({
   visit,
+  tz,
   onDone,
   onMove,
   work,
 }: {
   visit: Visit;
+  tz: string;
   onDone: () => void;
   onMove: () => void;
   work: (text: string, job: () => Promise<{ ok: boolean; message?: string }>) => void;
@@ -2226,6 +2301,7 @@ function NameStop({
   const atPlace = !legacy && !!visit.placeId;
   const [tab, setTab] = useState<"stop" | "place">("stop");
   const today = useState(() => new Date(visit.arrived_at).toDateString() === new Date().toDateString())[0];
+  const [now] = useState(() => Date.now()); // (still going: up to when this opened)
   const mode = !atPlace ? "name" : tab;
   // Naming (no place yet), or the place (Place tab): your name for it, and the actual place.
   const startOwn = visit.placeOwn ?? (visit.placeReal ? "" : (visit.place ?? (legacy ? (visit.auto_name ?? "") : "")));
@@ -2422,6 +2498,11 @@ function NameStop({
       }}
       className="flex w-72 flex-col gap-2 p-1 pr-4 font-sans"
     >
+      {/* Which stop: its time (outlined on the day bar too). */}
+      <p className="flex items-center gap-1.5 px-0.5 text-xs font-semibold text-[#3e281b]">
+        <TimeSpan start={+new Date(visit.arrived_at)} end={visit.departed_at ? +new Date(visit.departed_at) : null} now={now} tz={tz} />
+        {!today && <span className="font-normal text-[#86705f]">{new Date(visit.arrived_at).toLocaleDateString([], { month: "short", day: "numeric", timeZone: tz })}</span>}
+      </p>
       {atPlace ? (
         <>
           {/* Stop (this visit) or Place (the place, all its visits). */}
@@ -2519,7 +2600,7 @@ function NameStop({
               </div>
               {!wrong && (
                 <p className="px-0.5 text-xs text-[#86705f]">
-                  Weren&apos;t actually at {placeName}? Change {today ? "today's" : "this"} stop.
+                  Weren&apos;t actually at {placeName} then? Change just this stop.
                 </p>
               )}
               {wrong && (
