@@ -255,12 +255,23 @@ function Grid({ list, span, sort, range, daysSoFar }: { list: JobStat[]; span: s
                 <span aria-hidden="true" className="size-3 shrink-0 rounded-full" style={{ background: j.color }} />
                 <h2 className="min-w-0 flex-1 truncate font-display text-2xl font-semibold tracking-tight">{j.name}</h2>
                 {j.pinned && (
-                  <span title="Pinned" className="shrink-0 text-muted">
+                  <span aria-label="Pinned" className="shrink-0 text-muted">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="M12 17v5M8 3h8l-1 6 3 3v2H6v-2l3-3z" />
                     </svg>
                   </span>
                 )}
+                {/* (Its settings: Settings → Jobs, opened at it. As Places' cards.) */}
+                <Link
+                  href={`/account/jobs#job-${j.id}`}
+                  aria-label={`${j.name} in Settings`}
+                  className="-mr-2 grid size-9 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-surface hover:text-ink"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+                  </svg>
+                </Link>
               </div>
               {/* The big number: what it's sorted by (time, unless sessions). */}
               <p className="mt-3 flex items-baseline gap-2">
@@ -272,17 +283,26 @@ function Grid({ list, span, sort, range, daysSoFar }: { list: JobStat[]; span: s
               {/* Against your average day / week / … of it (over the ones you did it in, recently). */}
               <Against job={j} range={range} />
               {/* How it went: sessions, the usual and the longest; days done, days in a row. */}
+              {/* (Each says, in words, what it is, when you point at it.) */}
               <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-4 text-sm">
-                <Fact label={sort === "sessions" ? "Time" : "Sessions"} value={sort === "sessions" ? hm(j.seconds) : String(j.sessions)} />
-                <Fact label="Usual session" value={hm(avg)} />
-                <Fact label="Longest" value={hm(j.longest)} />
-                {range === "day" ? (
-                  <Fact label="Places" value={String(j.places.length || "None")} />
-                ) : (
-                  <Fact label="Days done" value={`${j.days} of ${daysSoFar}`} />
-                )}
-                {range !== "day" && <Fact label="Days in a row" value={j.streak > 1 ? `${j.streak} days` : "None yet"} />}
-                {range !== "day" && <Fact label="Places" value={String(j.places.length || "None")} />}
+                {(
+                  [
+                    sort === "sessions"
+                      ? ["Time", hm(j.seconds), `All the time you spent on ${j.name} ${span}.`]
+                      : ["Sessions", String(j.sessions), `How many times you did ${j.name} ${span}.`],
+                    ["Usual session", hm(avg), `How long a session of ${j.name} lasted on average ${span}.`],
+                    ["Longest", hm(j.longest), `The longest you spent on ${j.name} in one go ${span}.`],
+                    ...(range === "day"
+                      ? [["Places", String(j.places.length || "None"), `How many different places you did ${j.name} at ${span}.`]]
+                      : [
+                          ["Days done", `${j.days} of ${daysSoFar}`, `How many days you did ${j.name}, out of the ${daysSoFar} ${daysSoFar === 1 ? "day" : "days"} ${span}${span.startsWith("this") ? " so far" : ""}.`],
+                          ["Days in a row", j.streak > 1 ? `${j.streak} days` : "None yet", `The most days in a row you did ${j.name} ${span}.`],
+                          ["Places", String(j.places.length || "None"), `How many different places you did ${j.name} at ${span}.`],
+                        ]),
+                  ] as [string, string, string][]
+                ).map(([label, value, about], k) => (
+                  <Fact key={label} label={label} value={value} about={about} right={k % 2 === 1} />
+                ))}
               </dl>
             </div>
           </li>
@@ -322,11 +342,20 @@ function Against({ job, range }: { job: JobStat; range: Range }) {
   );
 }
 
-function Fact({ label, value }: { label: string; value: string }) {
+// One number on a card. Pointing at it: a small note over it saying what it is, in words (no
+// pointer change, no browser tooltip). (right: the right-hand column, so the note opens leftward
+// and stays inside the card.)
+function Fact({ label, value, about, right = false }: { label: string; value: string; about: string; right?: boolean }) {
   return (
-    <div className="min-w-0">
+    <div className="group/fact relative min-w-0">
       <dt className="text-xs text-muted">{label}</dt>
       <dd className="num truncate font-semibold">{value}</dd>
+      <p
+        role="tooltip"
+        className={`pointer-events-none absolute bottom-full z-10 mb-1.5 w-52 rounded-[12px] bg-paper px-3 py-2 text-xs leading-snug text-ink opacity-0 shadow-lg ring-1 ring-line transition-opacity duration-150 group-hover/fact:opacity-100 motion-reduce:transition-none ${right ? "right-0" : "left-0"}`}
+      >
+        {about}
+      </p>
     </div>
   );
 }
