@@ -132,7 +132,13 @@ export default function ShareSettings({
   return (
     <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
       <div className="grid gap-5">
-        <Group icon={<AtIcon />} title="Your username" note="How people find you. Your name and picture always show, so people know it's you.">
+        {/* Your username and your background: one part, a line between. */}
+        <Group icon={<AtIcon />} title="Your profile" note="Your name and picture always show, so people know it's you.">
+          <div className="grid gap-3">
+            <div>
+              <p className="font-semibold">Username</p>
+              <p className="text-sm text-muted">How people find you.</p>
+            </div>
           <form
             className="flex flex-wrap items-center gap-2"
             onSubmit={(e) => {
@@ -148,9 +154,12 @@ export default function ShareSettings({
               Save
             </button>
           </form>
-        </Group>
-
-        <Group icon={<PhotoIcon />} title="Your background" note="A picture behind your name and picture at the top of your profile. Everyone sees it.">
+          </div>
+          <div className="grid gap-3 border-t border-line pt-6">
+            <div>
+              <p className="font-semibold">Background</p>
+              <p className="text-sm text-muted">A picture behind your name and picture at the top of your profile. Everyone sees it.</p>
+            </div>
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
@@ -214,6 +223,7 @@ export default function ShareSettings({
               </div>
             )}
           </div>
+          </div>
         </Group>
 
         <Group icon={<DayIcon />} title="Your day" note="Who sees each part of your day.">
@@ -266,7 +276,7 @@ export default function ShareSettings({
             <Buttons label="Routes" options={ONOFF} value={value.map_routes ?? "on"} disabled={pending || mapOff} onPick={(v) => change("map_routes", v)} />
           </Setting>
         </Group>
-        <Group icon={<PersonIcon />} title="Exceptions" note="People who see more or less than your settings give them, like family who can see your map but not your pinned days.">
+        <Group icon={<PersonIcon />} title="Exceptions" note="People who see more or less than your settings give them.">
           <ShareExceptions people={exceptions} />
         </Group>
         {message && <p className="text-sm text-danger">{message}</p>}
@@ -639,7 +649,6 @@ const StatIcon = () => icon(<><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>)
 const ClockIcon = () => icon(<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>);
 const FolderIcon = () => icon(<><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></>);
 const TimerPinIcon = () => icon(<><path d="M12 21s-6-5.4-6-10a6 6 0 0 1 12 0c0 4.6-6 10-6 10z" /><path d="M12 8v3l2 1" /></>);
-const PhotoIcon = () => icon(<><rect x="3" y="5" width="18" height="14" rx="3" /><circle cx="9" cy="10" r="2" /><path d="m21 16-5-5-8 8" /></>);
 const DayIcon = () => icon(<><rect x="3" y="4" width="18" height="17" rx="3" /><path d="M3 9h18M8 2v4M16 2v4" /></>);
 const NowIcon = () => icon(<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>);
 const BarIcon = () => icon(<><rect x="2" y="9" width="20" height="6" rx="3" /><path d="M9 9v6M15 9v6" /></>);
