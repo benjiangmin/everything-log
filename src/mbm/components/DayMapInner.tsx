@@ -656,26 +656,8 @@ function DayMapAll({
             <TripLine key={t.key} pieces={t.pieces} joins={t.joins} lit={on && !replay} faded={dimming && !on} hidden={loadingTrip(t) || (!!walk && t.end > walk.start && t.start < walk.end) || (until !== null && t.end > until)} />
           );
         })}
-        {/* Loose ends: where a trip begins or ends away from any stop (where the phone started or
-            stopped recording, or where you are now). Hover for when. */}
-        {trips.filter((t) => until === null || t.start <= until).flatMap((t) => {
-          const ends: { at: Spot; label: string }[] = [];
-          if (t.looseStart) ends.push({ at: t.looseStart, label: `Recording picks up here · ${clock(new Date(t.start), tz)}` });
-          if (t.looseEnd) ends.push({ at: t.looseEnd, label: `Last recorded here · ${clock(new Date(t.end), tz)}` });
-          // (Not the ones by where you are now: your picture's there. They read as two stray dots.)
-          return ends
-            .filter(({ at }) => !(here && liveColor && metres(at, here.at) < 120)).map(({ at, label }, i) => (
-            <HtmlMarker key={`${t.key}-${i}`} position={at} zIndex={0}>
-              <span
-                title={label}
-                aria-label={label}
-                className={`block size-2.5 cursor-default rounded-full border-2 border-[#9c8b7b] bg-[#faf6f0] transition-opacity ${
-                  dimming && !lit?.trip.has(t.key) ? "opacity-35" : ""
-                }`}
-              />
-            </HtmlMarker>
-          ));
-        })}
+        {/* (No rings where a trip begins or ends away from a stop, where the phone picked up or
+            stopped recording: they read as stray stops, Dec 18.) */}
         {pin?.at && (
           <HtmlMarker position={pin.at} zIndex={6} passive>
             <span className="pointer-events-none flex flex-col items-center" style={{ transform: "translateY(-50%)" }}>
