@@ -792,7 +792,7 @@ export default function DayBar({
           const edgeY = l.side === "up" ? restGeo.barTop : restGeo.barBottom;
           const [y0, y1] = l.side === "up" ? [pillTop + REST_PILL, edgeY] : [edgeY, pillTop];
           return (
-            <div key={`rest-${l.id}`} aria-hidden="true" className={`pointer-events-none rest-in ${fade}`}>
+            <div key={`rest-${l.id}`} aria-hidden="true" className={`pointer-events-none ${fade}`}>
               <span className="absolute z-10 w-px -translate-x-1/2 bg-muted/60" style={{ left: l.x, top: y0, height: Math.max(0, y1 - y0) }} />
               <span className="absolute z-20 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-muted ring-[1.5px] ring-paper" style={{ left: l.x, top: edgeY }} />
               {l.how ? (

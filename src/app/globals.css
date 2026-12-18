@@ -121,13 +121,14 @@ body {
   animation: flash 4.5s ease-out both; /* total length of the search highlight */
 }
 
-/* Day bar: a name that comes up over an entry (or at the bar's edge, for one off screen) fades in. */
+/* Day bar: a name at the bar's edge, for an entry off screen, fades in. (Only while it plays: "both"
+   held it at full after, over the class that fades it out when you're in the day box.) */
 @keyframes rest-in {
   from { opacity: 0; }
   to   { opacity: 1; }
 }
 .rest-in {
-  animation: rest-in 250ms ease-out both;
+  animation: rest-in 250ms ease-out backwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
