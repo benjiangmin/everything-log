@@ -169,6 +169,7 @@ function Header({ period, range, isNow, dayKey, today, view }: { period: Period;
           <p className="flex items-center gap-2 text-sm font-semibold capitalize" style={{ color: RANGE_COLOR[range] }}>
             <span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: RANGE_COLOR[range] }} />
             {range}
+            <span className="text-xs font-medium normal-case text-muted">at a glance</span>
           </p>
         )
       }

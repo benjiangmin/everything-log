@@ -6,7 +6,6 @@ import { APIProvider, Map as GoogleMap, useMap, useMapsLibrary } from "@vis.gl/r
 import { readDark, readDarkServer, subscribeDark } from "@/components/ui/theme";
 import { useMapLook } from "@/mbm/mapLook";
 import type { JobPlace, JobStat, JobStats, Range } from "@/mbm/stats";
-import { AVERAGE_OVER } from "@/mbm/jobAverage";
 import { JOBS_COOKIE, type JobPrefs } from "@/mbm/jobPrefs";
 import { groundFor, HtmlMarker, KEY, stylesFor } from "./mapBits";
 import { VIEW_COLOR } from "./StatsNav";
@@ -293,39 +292,33 @@ function Grid({ list, span, sort, range, daysSoFar }: { list: JobStat[]; span: s
   );
 }
 
-const UNIT: Record<Range, [string, string]> = { day: ["day", "days"], week: ["week", "weeks"], month: ["month", "months"], year: ["year", "years"] };
+// (Nothing when there's too little to average: see jobAverage.ts.)
 function Against({ job, range }: { job: JobStat; range: Range }) {
-  const [one, many] = UNIT[range];
-  const over = AVERAGE_OVER[range];
-  if (job.average === null)
-    // (Too few to say: how many it was done in, and over what.)
-    return (
-      <p className="mt-2 text-sm text-muted">
-        Not enough for an average yet: {job.doneIn} {job.doneIn === 1 ? one : many} {over.count === null ? "before this one" : `in ${over.label}`}
-      </p>
-    );
+  if (job.average === null) return null;
   const change = job.seconds - job.average;
+  const avg = (
+    <span className="text-muted">
+      {" "}
+      Average: <span className="num font-semibold text-ink">{hm(job.average)}</span>
+    </span>
+  );
   return (
-    <div className="mt-2 text-sm">
-      <p className="flex items-center gap-1.5">
-        {Math.abs(change) < 60 ? (
-          <span className="text-muted">Right on your average {one}</span>
-        ) : (
-          <>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={change > 0 ? "text-[#3f7d4e]" : "text-[#a3473a]"}>
-              {change > 0 ? <path d="M12 19V5M6 11l6-6 6 6" /> : <path d="M12 5v14M6 13l6 6 6-6" />}
-            </svg>
-            <span className="num font-semibold">{hm(Math.abs(change))}</span>
-            <span className="text-muted">
-              {change > 0 ? "more" : "less"} than your average {one}
-            </span>
-          </>
-        )}
-      </p>
-      <p className="mt-0.5 text-xs text-muted">
-        Average {hm(job.average)} a {one}, over the {job.doneIn} {many} you did it in {over.label}
-      </p>
-    </div>
+    <p className="mt-2 flex flex-wrap items-center gap-x-1.5 text-sm">
+      {Math.abs(change) < 60 ? (
+        <span className="text-muted">Right on your average {range}.</span>
+      ) : (
+        <>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={change > 0 ? "text-[#3f7d4e]" : "text-[#a3473a]"}>
+            {change > 0 ? <path d="M12 19V5M6 11l6-6 6 6" /> : <path d="M12 5v14M6 13l6 6 6-6" />}
+          </svg>
+          <span className="num font-semibold">{hm(Math.abs(change))}</span>
+          <span className="text-muted">
+            {change > 0 ? "more" : "less"} than your average {range}.
+          </span>
+        </>
+      )}
+      {avg}
+    </p>
   );
 }
 
