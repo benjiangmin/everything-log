@@ -39,7 +39,7 @@ const MAP_PEOPLE = [
 // What each choice means, in words: shown over it when you point at it a moment.
 const MEANS: Record<string, string> = {
   nobody: "Only you can see this.",
-  close: "Only followers you've added to your close friends, on Social.",
+  close: "Only followers you've added to your close friends.",
   mutuals: "People you follow who follow you back.",
   followers: "Everyone who follows you, whether or not you follow them.",
   anyone: "Anyone on Minute by Minute, even people who don't follow you.",
