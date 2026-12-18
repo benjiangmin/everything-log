@@ -147,14 +147,17 @@ function DayMapAll({
   // A change to a stop under way (busy): its panel closes at once, its dot pulses, and a note up in
   // the corner says what's happening; what went wrong, if anything, for a few seconds after.
   const [busy, setBusy] = useState<{ id: string; text: string; error?: boolean } | null>(null);
+  // (Shown for at least one pulse or so: a quick save came and went before you saw it, Dec 17.)
   const work: Work = (id, text, job) => {
     setBusy({ id, text });
+    const shownFrom = Date.now();
+    const done = () => window.setTimeout(() => setBusy((b) => (b?.id === id && !b.error ? null : b)), Math.max(0, 1200 - (Date.now() - shownFrom)));
     const failed = (message: string) => {
       setBusy({ id, text: message, error: true });
       window.setTimeout(() => setBusy((b) => (b?.error && b.id === id ? null : b)), 6000);
     };
     job().then(
-      (r) => (r.ok ? setBusy((b) => (b?.id === id && !b.error ? null : b)) : failed(r.message ?? "That didn't save. Try again.")),
+      (r) => (r.ok ? done() : failed(r.message ?? "That didn't save. Try again.")),
       () => failed("That didn't save. Try again."),
     );
   };
@@ -711,7 +714,7 @@ function DayMapAll({
                 )}
                 <span
                   className={`relative z-[1] block rounded-full border-2 border-[#3e281b] shadow bg-[#faf6f0] ${
-                    busy?.id === v.id && !busy.error ? "animate-pulse ring-4 ring-[#3e281b]/25" : on && !replay ? "ring-4 ring-[#d4a373]/60" : ""
+                    busy?.id === v.id && !busy.error ? "mbm-save-pulse ring-4 ring-[#3e281b]/30" : on && !replay ? "ring-4 ring-[#d4a373]/60" : ""
                   }`}
                   style={{ width: DOT, height: DOT }}
                 />
@@ -796,9 +799,9 @@ function DayMapAll({
                   .sort((a, b) => +new Date(a.arrived_at) - +new Date(b.arrived_at))}
                 onShow={hold}
                 onDone={() => setOpen(null)}
-                work={(text, job) => {
+                work={(text, job, id) => {
                   setOpen(null);
-                  work(open.id, text, job);
+                  work(id ?? open.id, text, job);
                 }}
                 onMove={() => {
                   setMoving(open);
@@ -979,7 +982,7 @@ function DayMapAll({
             busy.error ? "bg-[#a3473a] text-[#faf6f0] ring-transparent" : "bg-paper/95 text-ink ring-line"
           }`}
         >
-          {!busy.error && <span aria-hidden="true" className="size-2 animate-pulse rounded-full bg-[#3e281b]" />}
+          {!busy.error && <span aria-hidden="true" className="mbm-save-pulse size-2 rounded-full bg-[#3e281b]" />}
           {busy.text}
         </p>
       )}
@@ -2247,7 +2250,7 @@ function NameStop({
   onShow: (v: Visit | null) => void; // (outlines it on the day bar)
   onDone: () => void;
   onMove: () => void;
-  work: (text: string, job: () => Promise<{ ok: boolean; message?: string }>) => void;
+  work: (text: string, job: () => Promise<{ ok: boolean; message?: string }>, id?: string) => void; // (id: the stop it's for, if not this one)
 }) {
   const placesLib = useMapsLibrary("places");
   const legacy = visit.placeReal === undefined; // (047 not run yet: just a name)
@@ -2357,7 +2360,7 @@ function NameStop({
           if (!ok) return { ok: true };
         }
         return stopWasReally(id, name, pick ?? null);
-      });
+      }, id);
       return;
     }
     if (mode === "place" && visit.placeId) {

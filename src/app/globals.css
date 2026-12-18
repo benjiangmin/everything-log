@@ -635,7 +635,7 @@ html[data-app="mbm"] [data-side-nav] { display: none !important; }
   background-image: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.55) 50%, transparent 70%);
   background-size: 200% 100%;
   background-repeat: no-repeat;
-  animation: mbm-shimmer 1.5s ease-in-out infinite;
+  animation: mbm-shimmer 0.9s ease-in-out infinite; /* (was 1.5s: faster, Dec 17) */
 }
 @media (prefers-reduced-motion: reduce) {
   .is-busy-pulse::after {
@@ -671,9 +671,18 @@ html[data-app="mbm"] [data-side-nav] { display: none !important; }
   background-image: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.6) 50%, transparent 70%);
   background-size: 200% 100%;
   background-repeat: no-repeat;
-  animation: mbm-shimmer 1.5s ease-in-out infinite;
+  animation: mbm-shimmer 0.9s ease-in-out infinite; /* (was 1.5s: faster, Dec 17) */
 }
 @media (prefers-reduced-motion: reduce) { .mbm-shimmer { animation: none; } }
+
+/* Saving something on the map (a stop's dot, the note in the corner): a quick, strong pulse, so
+   even a short save is seen (Tailwind's animate-pulse is a slow 2 s, barely there). */
+@keyframes mbm-save-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.85); }
+}
+.mbm-save-pulse { animation: mbm-save-pulse 0.7s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .mbm-save-pulse { animation-duration: 2s; transform: none; } }
 
 /* Home's weather (HomeWeather): slow clouds, falling rain or snow, drifting fog, the odd bolt.
    All by transform (it glides), in pixels of the room it has (--wx-w, --wx-h; --wx-from: where
