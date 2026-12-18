@@ -160,10 +160,10 @@ function Header({ period, range, isNow, dayKey, today, view }: { period: Period;
     <ShrinkHeader
       top={
         side ? (
-          // (Jobs and Places: their span's down in their own row of filters.)
-          <p className="flex items-center gap-2 text-sm font-semibold capitalize" style={{ color: side }}>
-            <span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: side }} />
-            {view} · {range}
+          // (Jobs and Places: their span's down in their own row of filters; here just "Your week in
+          // jobs", the span in its color.)
+          <p className="text-sm font-semibold text-muted">
+            Your <span style={{ color: RANGE_COLOR[range] }}>{range}</span> in {view}
           </p>
         ) : (
           <p className="flex items-center gap-2 text-sm font-semibold capitalize" style={{ color: RANGE_COLOR[range] }}>
