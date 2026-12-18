@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { applyColorTheme, deleteOwnTheme, saveOwnTheme } from "@/app/mbm/actions";
 import { OWN_COLORS, THEMES, themeById, type Theme } from "@/mbm/colors";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
+import SettingsGroup, { groupIcon } from "./SettingsGroup";
 
 // The color theme: every job and category takes its colors (the busiest first). Yours (088): a
 // name and ten colors you pick; null when 088 isn't run yet.
@@ -58,21 +59,50 @@ export default function ThemePicker({ current, own }: { current: string | null; 
       </div>
     );
   };
+  // (Each kind of theme its own part, like the rest of Settings.)
   return (
-    <section>
-      {([["One color", THEMES.filter((t) => t.one)], ["Mixed", THEMES.filter((t) => !t.one)]] as const).map(([label, list]) => (
-        <div key={label}>
-          <p className="mt-3 text-sm text-muted">{label}</p>
-          <div className="mt-1.5 grid gap-2 sm:grid-cols-2">{list.map((t) => row(t))}</div>
-        </div>
+    <div className="mt-6 grid gap-5">
+      {(
+        [
+          ["One color", "Shades of one color, light to dark.", THEMES.filter((t) => t.one), <path key="d" d="M12 3.5s6 6.4 6 10.5a6 6 0 0 1-12 0c0-4.1 6-10.5 6-10.5z" />],
+          ["Mixed", "A spread of different colors.", THEMES.filter((t) => !t.one), <><circle cx="8" cy="9" r="3.5" /><circle cx="16" cy="9" r="3.5" /><circle cx="12" cy="16" r="3.5" /></>],
+        ] as const
+      ).map(([label, note, list, d]) => (
+        <SettingsGroup key={label} icon={groupIcon(d)} title={label} note={note}>
+          <div className="mt-5 grid gap-2 sm:grid-cols-2">{list.map((t) => row(t))}</div>
+        </SettingsGroup>
       ))}
 
-      {/* Yours: themes you made, and a way to make one. */}
-      <p className="mt-3 text-sm text-muted">Yours</p>
+      {/* Yours: themes you made; making one, and recoloring everything, up on its band. */}
+      <SettingsGroup
+        icon={groupIcon(<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />)}
+        title="Yours"
+        note="Themes you made."
+        actions={
+          own === null ? undefined : (
+            <div className="flex shrink-0 flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => setEditing("new")} className="flex items-center gap-1.5 rounded-control bg-accent-ink/15 px-3 py-2 text-sm font-semibold hover:bg-accent-ink/25">
+                <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                Make your own
+              </button>
+              {chosen && (
+                <button type="button" disabled={pending} onClick={() => use(chosen, true)} className="flex items-center gap-1.5 rounded-control bg-accent-ink/15 px-3 py-2 text-sm font-semibold hover:bg-accent-ink/25 disabled:opacity-50">
+                  <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
+                  </svg>
+                  {pending ? "Recoloring…" : "Recolor everything"}
+                </button>
+              )}
+            </div>
+          )
+        }
+      >
       {own === null ? (
-        <p className="mt-1.5 text-sm text-muted">Run supabase/minute-by-minute/088_custom_themes.sql in Supabase to make your own.</p>
+        <p className="mt-5 text-sm text-muted">Run supabase/minute-by-minute/088_custom_themes.sql in Supabase to make your own.</p>
       ) : (
-        <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
+        <div className="mt-5 grid gap-2 sm:grid-cols-2">
           {mine.map((t) =>
             row(
               t,
@@ -83,16 +113,7 @@ export default function ThemePicker({ current, own }: { current: string | null; 
               </button>,
             ),
           )}
-          <button
-            type="button"
-            onClick={() => setEditing("new")}
-            className="flex items-center justify-center gap-2 rounded-card border-2 border-dashed border-line px-4 py-3 text-sm font-semibold text-muted transition-colors hover:border-muted hover:text-ink"
-          >
-            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            Make your own
-          </button>
+          {!mine.length && <p className="text-sm text-muted">None yet. Make your own up on the band.</p>}
         </div>
       )}
       {editing && (
@@ -111,13 +132,10 @@ export default function ThemePicker({ current, own }: { current: string | null; 
         />
       )}
 
-      {chosen && (
-        <button type="button" disabled={pending} onClick={() => use(chosen, true)} className="mt-3 text-sm font-semibold text-muted hover:text-ink hover:underline disabled:opacity-50">
-          {pending ? "Recoloring…" : "Recolor everything, including colors you picked"}
-        </button>
-      )}
-      {message && <p className="mt-2 text-sm text-danger">{message}</p>}
-    </section>
+      {chosen && own !== null && <p className="mt-4 text-xs text-muted">Recolor everything: every job and category takes your theme&apos;s colors again, including ones you picked yourself.</p>}
+      </SettingsGroup>
+      {message && <p className="text-sm text-danger">{message}</p>}
+    </div>
   );
 }
 

@@ -10,10 +10,11 @@ import { deleteCategory, deleteJob, jobEntryCount, placeIdFor, resetColor, saveC
 import PageMark from "./PageMark";
 import { setPrivate } from "@/app/mbm/social/actions";
 import Menu from "./IconMenu";
-import { reveal } from "./reveal";
 import PlaceSearch from "./PlaceSearch";
 import { PALETTE, themeById, type Theme } from "@/mbm/colors";
 import { eventJobId, overlap } from "@/mbm/eventJob";
+import SettingsGroup, { groupIcon } from "./SettingsGroup";
+import ShrinkHeader from "./ShrinkHeader";
 
 // Jobs and categories. Each job's settings are written as what will actually happen ("Work starts
 // by itself when you arrive at Russell Labs…"), with an "In short" line that updates as you change
@@ -34,15 +35,54 @@ const RECENT = 5;
 const STALE_DAYS = 50; // (not used in this long: listed apart, below)
 
 // Which page: the list, Categories, or one job (deleting: opened at "Delete?").
-export type JobsViewKind = "list" | "categories" | { job: string; deleting?: boolean };
+export type JobsViewKind = "list" | "categories" | { job: string; deleting?: boolean } | { category: string }; // (category "new": adding one)
 type Props = { view?: JobsViewKind; jobs: Job[]; categories: Category[]; places: Place[]; needsSql?: boolean; now?: number; events?: CalEvent[]; theme?: string | null; own?: Theme[] };
 
 export default function JobsView(props: Props) {
   const t = themeById(props.theme, props.own);
   return (
     <Swatches.Provider value={{ colors: t?.colors ?? PALETTE, theme: !!t }}>
-      {props.view === "categories" ? <CategoriesPage {...props} /> : typeof props.view === "object" ? <JobPage {...props} job={props.view.job} deleting={!!props.view.deleting} /> : <JobsPage {...props} />}
+      {props.view === "categories" ? (
+        <CategoriesPage {...props} />
+      ) : typeof props.view === "object" && "category" in props.view ? (
+        <CategoryPage {...props} category={props.view.category} />
+      ) : typeof props.view === "object" ? (
+        <JobPage {...props} job={props.view.job} deleting={!!props.view.deleting} />
+      ) : (
+        <JobsPage {...props} />
+      )}
     </Swatches.Provider>
+  );
+}
+
+const Back = ({ href, label }: { href: string; label: string }) => (
+  <p className="text-sm font-semibold text-muted">
+    <Link href={href} className="inline-flex items-center gap-1 hover:text-ink">
+      <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+        <path d="M12.5 4.5 7 10l5.5 5.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      {label}
+    </Link>
+  </p>
+);
+
+// A job's or category's page top: its color and name, which stick at the top as you scroll down
+// (shrinking into a bar, like Stats'). The link back folds away.
+function StickyHead({ back, color, name }: { back: { href: string; label: string }; color?: string; name: string }) {
+  return (
+    <>
+      <PageMark kind="jobs" />
+      <ShrinkHeader
+        top={<Back {...back} />}
+        controls={null}
+        title={
+          <h1 className="flex min-w-0 items-center gap-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+            {color && <span className="size-4 shrink-0 rounded-full" style={{ background: color }} aria-hidden="true" />}
+            <span className="truncate">{name}</span>
+          </h1>
+        }
+      />
+    </>
   );
 }
 
@@ -51,14 +91,7 @@ function Head({ back, title, note, children }: { back: { href: string; label: st
   return (
     <>
       <PageMark kind="jobs" />
-      <p className="text-sm font-semibold text-muted">
-        <Link href={back.href} className="inline-flex items-center gap-1 hover:text-ink">
-          <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <path d="M12.5 4.5 7 10l5.5 5.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          {back.label}
-        </Link>
-      </p>
+      <Back {...back} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
         {children}
@@ -74,21 +107,9 @@ function JobPage({ jobs, categories, places, events = [], job: id, deleting }: P
   const job = jobs.find((j) => j.id === id);
   return (
     <div className="relative isolate">
-      <Head
-        back={{ href: "/account/jobs", label: "Jobs" }}
-        title={
-          job ? (
-            <span className="flex items-center gap-3">
-              <span className="size-4 shrink-0 rounded-full" style={{ background: job.color }} aria-hidden="true" />
-              {job.name}
-            </span>
-          ) : (
-            "Not found"
-          )
-        }
-      />
+      <StickyHead back={{ href: "/account/jobs", label: "Jobs" }} color={job?.color} name={job?.name ?? "Not found"} />
       {job ? (
-        <div className="mt-6 overflow-hidden rounded-card border border-line bg-paper">
+        <div className="mt-4">
           <JobSettings key={`${job.id}-${deleting}`} job={job} jobs={jobs} categories={categories} places={places} events={events} startDeleting={deleting} onDone={() => router.push("/account/jobs")} />
         </div>
       ) : (
@@ -98,37 +119,62 @@ function JobPage({ jobs, categories, places, events = [], job: id, deleting }: P
   );
 }
 
-// Settings → Jobs → Categories: each opens in place, and a new one.
-function CategoriesPage({ jobs, categories, places, needsSql = false }: Props) {
-  const [openCat, setOpenCat] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
-  useEffect(() => {
-    if (openCat) reveal(`cat-${openCat}`);
-    else if (adding) reveal("cat-new");
-  }, [openCat, adding]);
+// Settings → Jobs → Categories: each opens its own page, and so does a new one.
+function CategoriesPage({ jobs, categories, needsSql = false }: Props) {
   return (
     <div className="relative isolate">
       <Head back={{ href: "/account/jobs", label: "Jobs" }} title="Categories" note="A category gives its jobs one color, and settings they follow unless you change them.">
-        {!adding && !needsSql && (
-          <button type="button" onClick={() => setAdding(true)} className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-accent-ink">
+        {!needsSql && (
+          <Link href="/account/jobs/categories/new" className="flex items-center gap-1.5 rounded-control bg-accent px-4 py-2.5 text-sm font-semibold text-accent-ink">
+            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
             New category
-          </button>
+          </Link>
         )}
       </Head>
-      <div className="mt-6 grid gap-3">
-        {adding && <CategoryCard places={places} jobs={[]} open onToggle={() => setAdding(false)} onDone={() => setAdding(false)} />}
-        {categories.map((c) => (
-          <CategoryCard
-            key={c.id}
-            category={c}
-            places={places}
-            jobs={jobs.filter((j) => j.category_id === c.id)}
-            open={openCat === c.id}
-            onToggle={() => setOpenCat(openCat === c.id ? null : c.id)}
-            onDone={() => setOpenCat(null)}
-          />
-        ))}
-        {categories.length === 0 && !adding && <p className="text-sm text-muted">None yet. A category like School can hold CS577, CS577 DIS and ENTOM201.</p>}
+      <ul className="mt-6 divide-y divide-line overflow-hidden rounded-card border border-line bg-paper">
+        {categories.map((c) => {
+          const its = jobs.filter((j) => j.category_id === c.id);
+          return (
+            <li key={c.id}>
+              <Link href={`/account/jobs/categories/${c.id}`} className="group flex items-center gap-4 px-5 py-4 transition-colors hover:bg-surface/60">
+                <span className="h-10 w-1.5 shrink-0 rounded-full" style={{ background: c.color }} aria-hidden="true" />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-display text-lg font-semibold">{c.name}</span>
+                  <span className="block truncate text-sm text-muted">{its.length ? its.map((j) => j.name).join(", ") : "No jobs in it yet. Pick it in a job's settings."}</span>
+                </span>
+                {c.weekly_goal_min && <span className="shrink-0 text-sm text-muted">{hours(c.weekly_goal_min)}/{c.goal_per ?? "week"}</span>}
+                <svg viewBox="0 0 20 20" className="size-4 shrink-0 text-muted transition-transform group-hover:translate-x-0.5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M7.5 4.5 13 10l-5.5 5.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </Link>
+            </li>
+          );
+        })}
+        {categories.length === 0 && <li className="px-5 py-4 text-sm text-muted">None yet. A category like School can hold CS577, CS577 DIS and ENTOM201.</li>}
+      </ul>
+    </div>
+  );
+}
+
+// Settings → Jobs → Categories → one (or a new one): its settings, grouped like a job's.
+function CategoryPage({ jobs, categories, places, category: id }: Props & { category: string }) {
+  const router = useRouter();
+  const category = id === "new" ? undefined : categories.find((c) => c.id === id);
+  const back = { href: "/account/jobs/categories", label: "Categories" };
+  if (id !== "new" && !category)
+    return (
+      <div className="relative isolate">
+        <StickyHead back={back} name="Not found" />
+        <p className="mt-4 text-muted">That category isn&apos;t here anymore.</p>
+      </div>
+    );
+  return (
+    <div className="relative isolate">
+      <StickyHead back={back} color={category?.color} name={category?.name ?? "New category"} />
+      <div className="mt-4">
+        <CategoryForm category={category} jobs={jobs.filter((j) => category && j.category_id === category.id)} places={places} onDone={() => router.push("/account/jobs/categories")} />
       </div>
     </div>
   );
@@ -400,6 +446,83 @@ function short(j: Job, c: Category | null, places: Place[]) {
 
 // ---------- A job ----------
 
+const TagIcon = groupIcon(<><path d="M3 12V4h8l10 10-8 8z" /><circle cx="7.5" cy="8.5" r="1.5" /></>);
+const WhereIcon = groupIcon(<><path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z" /><circle cx="12" cy="9" r="2.5" /></>);
+const GoalIcon = groupIcon(<><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="0.8" /></>);
+const LockIcon = groupIcon(<><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>);
+
+// Leaving with changes not saved (a link anywhere on the page, or closing the tab): "Save your
+// changes?" Save, Discard, or Keep editing. The Cancel button itself just goes. (The browser's
+// own back button isn't caught: only closing or reloading the tab gets the browser's question.)
+function useLeaveGuard(dirty: boolean, save: () => Promise<boolean>, what: string): ReactNode {
+  const router = useRouter();
+  const [to, setTo] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const dirtyRef = useRef(dirty);
+  useEffect(() => {
+    dirtyRef.current = dirty;
+  }, [dirty]);
+  useEffect(() => {
+    const unload = (e: BeforeUnloadEvent) => {
+      if (dirtyRef.current) e.preventDefault();
+    };
+    const click = (e: MouseEvent) => {
+      if (!dirtyRef.current || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
+      const url = new URL(a.href, window.location.href);
+      if (url.origin !== window.location.origin || (url.pathname === window.location.pathname && url.search === window.location.search)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setTo(url.pathname + url.search + url.hash);
+    };
+    window.addEventListener("beforeunload", unload);
+    document.addEventListener("click", click, true);
+    return () => {
+      window.removeEventListener("beforeunload", unload);
+      document.removeEventListener("click", click, true);
+    };
+  }, []);
+  if (!to) return null;
+  const go = () => {
+    dirtyRef.current = false;
+    router.push(to);
+  };
+  return (
+    <div role="dialog" aria-modal="true" aria-labelledby="leave-title" className="fixed inset-0 z-[60] grid place-items-center bg-ink/30 p-4 backdrop-blur-[2px]">
+      <div className="w-full max-w-sm rounded-card bg-paper p-6 shadow-xl ring-1 ring-line">
+        <h2 id="leave-title" className="font-display text-xl font-semibold">
+          Save your changes{what ? ` to ${what}` : ""}?
+        </h2>
+        <p className="mt-1 text-sm text-muted">You changed things here and haven&apos;t saved them.</p>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <button
+            type="button"
+            autoFocus
+            disabled={saving}
+            onClick={async () => {
+              setSaving(true);
+              const ok = await save();
+              setSaving(false);
+              if (ok) go();
+              else setTo(null);
+            }}
+            className="h-11 rounded-control bg-accent px-5 font-semibold text-accent-ink disabled:opacity-60"
+          >
+            {saving ? "Saving…" : "Save"}
+          </button>
+          <button type="button" disabled={saving} onClick={go} className="h-11 rounded-control px-4 text-sm font-semibold text-danger hover:bg-danger/10">
+            Discard
+          </button>
+          <button type="button" disabled={saving} onClick={() => setTo(null)} className="ml-auto h-11 rounded-control px-4 text-sm font-semibold text-muted hover:bg-surface">
+            Keep editing
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function JobSettings({
   job,
   jobs,
@@ -438,8 +561,10 @@ function JobSettings({
   const [message, setMessage] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [deleting, setDeleting] = useState(startDeleting);
-  const save = () =>
-    start(async () => {
+  // (What it was when the page opened: anything different is unsaved, and leaving asks.)
+  const [was] = useState(() => JSON.stringify({ p, color, name, calNames, calIgnore }));
+  const dirty = JSON.stringify({ p, color, name, calNames, calIgnore }) !== was;
+  const write = async () => {
       const res = await saveJob(job.id, {
         ...p,
         ...(color !== (job.category_id ? (job.own_color ?? job.color) : job.color) ? { color } : {}),
@@ -447,13 +572,23 @@ function JobSettings({
         ...(calNames.join("\n") !== (job.calendar_names ?? []).join("\n") ? { calendar_names: calNames } : {}),
         ...(calIgnore.join("\n") !== (job.calendar_ignore ?? []).join("\n") ? { calendar_ignore: calIgnore } : {}),
       });
-      if (!res.ok) return setMessage(res.message);
+      if (!res.ok) {
+        setMessage(res.message);
+        return false;
+      }
       router.refresh();
-      onDone();
+      return true;
+  };
+  const save = () =>
+    start(async () => {
+      if (await write()) onDone();
     });
+  const guard = useLeaveGuard(dirty && !pending, write, job.name);
   return (
-    <div className="border-t border-line bg-surface/40 px-5 py-6 sm:px-6">
+    <div className="grid gap-5">
+      {guard}
       <InShort lines={sentences(job.name, effective(p, cat), places)} />
+      <SettingsGroup icon={TagIcon} title="Basics" note="Its name, category and color.">
       <Field title="Name">
         <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} aria-label="Name" className="w-full max-w-sm rounded-control border border-line bg-paper px-3 py-2.5 focus:border-ink" style={{ outline: "none" }} />
       </Field>
@@ -483,7 +618,10 @@ function JobSettings({
           }
         />
       </Field>
+      </SettingsGroup>
+      <SettingsGroup icon={WhereIcon} title="Where & when" note="Where it happens, and when it starts and stops by itself.">
       <Prefs
+        part="where"
         name={job.name}
         value={p}
         onChange={(v) => setP({ ...p, ...v })}
@@ -505,7 +643,13 @@ function JobSettings({
         }
         synced={calNames.length > 0 || events.some((e) => eventJobId(e.title, jobs.map((j) => (j.id === job.id ? draft : j))) === job.id)}
       />
-      <PrivateSwitch kind="job" id={job.id} on={!!job.private} inherited={!!cat?.private} />
+      </SettingsGroup>
+      <SettingsGroup icon={GoalIcon} title="Goal & stats" note="A goal to aim for, and whether it counts in Stats.">
+        <Prefs part="goal" name={job.name} value={p} onChange={(v) => setP({ ...p, ...v })} parent={cat} places={places} />
+      </SettingsGroup>
+      <SettingsGroup icon={LockIcon} title="Privacy" note="What others see of it.">
+        <PrivateSwitch kind="job" id={job.id} on={!!job.private} inherited={!!cat?.private} />
+      </SettingsGroup>
       {deleting ? (
         <DeleteJob job={job} jobs={jobs} onCancel={() => setDeleting(false)} onDone={onDone} />
       ) : (
@@ -745,7 +889,7 @@ function DeleteJob({ job, jobs, onCancel, onDone }: { job: Job; jobs: Job[]; onC
 
 // ---------- A category ----------
 
-function CategoryCard({ category, jobs, places, open, onToggle, onDone }: { category?: Category; jobs: Job[]; places: Place[]; open: boolean; onToggle: () => void; onDone: () => void }) {
+function CategoryForm({ category, jobs, places, onDone }: { category?: Category; jobs: Job[]; places: Place[]; onDone: () => void }) {
   const router = useRouter();
   const [name, setName] = useState(category?.name ?? "");
   const swatches = useContext(Swatches);
@@ -759,12 +903,22 @@ function CategoryCard({ category, jobs, places, open, onToggle, onDone }: { cate
   );
   const [message, setMessage] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  // (Unsaved: anything different from when the page opened. A new one: once it has a name or
+  // anything set.)
+  const [was] = useState(() => JSON.stringify({ name, color, p }));
+  const dirty = JSON.stringify({ name, color, p }) !== was && (!!category || !!name.trim() || JSON.stringify(p) !== JSON.stringify(blank));
+  const write = async () => {
+    const res = await saveCategory({ id: category?.id, name, color, colorPicked: picked, ...p });
+    if (!res.ok) {
+      setMessage(res.message);
+      return false;
+    }
+    router.refresh();
+    return true;
+  };
   const save = () =>
     start(async () => {
-      const res = await saveCategory({ id: category?.id, name, color, colorPicked: picked, ...p });
-      if (!res.ok) return setMessage(res.message);
-      router.refresh();
-      onDone();
+      if (await write()) onDone();
     });
   const remove = () =>
     start(async () => {
@@ -775,49 +929,47 @@ function CategoryCard({ category, jobs, places, open, onToggle, onDone }: { cate
       onDone();
     });
   const label = name.trim() || "This category";
+  const guard = useLeaveGuard(dirty && !pending, write, name.trim() || (category ? category.name : "the new category"));
   return (
-    <div id={category ? `cat-${category.id}` : "cat-new"} className="scroll-mt-24 overflow-hidden rounded-card border border-line bg-paper">
+    <div className="grid gap-5">
+      {guard}
+      <InShort lines={[`Every job in ${label} is this color.`, ...sentences(label, effective(p, null), places, true)]} />
+      <SettingsGroup icon={TagIcon} title="Basics" note={category ? (jobs.length ? `Holds ${jobs.map((j) => j.name).join(", ")}.` : "No jobs in it yet. Pick it in a job's settings.") : "Its name and color."}>
+        <Field title="Name">
+          <input autoFocus={!category} value={name} onChange={(e) => setName(e.target.value)} placeholder="School" className="w-full max-w-sm rounded-control border border-line bg-paper px-3 py-2.5" />
+        </Field>
+        <Field title="Color" help={`Every job in ${label} gets this color. A job taken out of it gets its own color back.`}>
+          <ColorChoice
+            color={color}
+            onChange={(c) => {
+              setColor(c);
+              setPicked(true);
+            }}
+            onReset={
+              category && byHand && !picked
+                ? async () => {
+                    const res = await resetColor("category", category.id);
+                    if (res.ok && res.color) setColor(res.color);
+                    if (res.ok) setByHand(false);
+                    return res;
+                  }
+                : undefined
+            }
+          />
+        </Field>
+      </SettingsGroup>
+      <SettingsGroup icon={WhereIcon} title="Where & when" note="For its jobs. A job can still choose differently.">
+        <Prefs part="where" name={`${label}'s jobs`} value={p} onChange={(v) => setP({ ...p, ...v })} places={places} group />
+      </SettingsGroup>
+      <SettingsGroup icon={GoalIcon} title="Goal & stats" note="For all its jobs together.">
+        <Prefs part="goal" name={`${label}'s jobs`} value={p} onChange={(v) => setP({ ...p, ...v })} places={places} group />
+      </SettingsGroup>
       {category && (
-        <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-4 px-5 py-4 text-left hover:bg-surface/60">
-          <span className="h-10 w-1.5 shrink-0 rounded-full" style={{ background: category.color }} aria-hidden="true" />
-          <span className="min-w-0 flex-1">
-            <span className="block font-display text-lg font-semibold">{category.name}</span>
-            <span className="block truncate text-sm text-muted">{jobs.length ? jobs.map((j) => j.name).join(", ") : "No jobs in it yet. Pick it in a job's settings above."}</span>
-          </span>
-          {category.weekly_goal_min && <span className="shrink-0 text-sm text-muted">{hours(category.weekly_goal_min)}/{category.goal_per ?? "week"}</span>}
-        </button>
+        <SettingsGroup icon={LockIcon} title="Privacy" note="What others see of its jobs.">
+          <PrivateSwitch kind="category" id={category.id} on={!!category.private} />
+        </SettingsGroup>
       )}
-      {open && (
-        <div className={`${category ? "border-t border-line" : ""} bg-surface/40 px-5 py-6 sm:px-6`}>
-          <InShort lines={[`Every job in ${label} is this color.`, ...sentences(label, effective(p, null), places, true)]} />
-          <Field title="Name">
-            <input autoFocus={!category} value={name} onChange={(e) => setName(e.target.value)} placeholder="School" className="w-full max-w-sm rounded-control border border-line bg-paper px-3 py-2.5" />
-          </Field>
-          <Field title="Color" help={`Every job in ${label} gets this color. A job taken out of it gets its own color back.`}>
-            <ColorChoice
-              color={color}
-              onChange={(c) => {
-                setColor(c);
-                setPicked(true);
-              }}
-              onReset={
-                category && byHand && !picked
-                  ? async () => {
-                      const res = await resetColor("category", category.id);
-                      if (res.ok && res.color) setColor(res.color);
-                      if (res.ok) setByHand(false);
-                      return res;
-                    }
-                  : undefined
-              }
-            />
-          </Field>
-          <p className="mt-6 text-sm text-muted">Settings for its jobs (a job can still choose differently):</p>
-          <Prefs name={`${label}'s jobs`} value={p} onChange={(v) => setP({ ...p, ...v })} places={places} group />
-          {category && <PrivateSwitch kind="category" id={category.id} on={!!category.private} />}
-          <Buttons pending={pending} onSave={save} onCancel={onDone} onDelete={category ? remove : undefined} deleteLabel="Delete category (its jobs stay)" message={message} />
-        </div>
-      )}
+      <Buttons pending={pending} onSave={save} onCancel={onDone} onDelete={category ? remove : undefined} deleteLabel="Delete category (its jobs stay)" message={message} saveLabel={category ? "Save" : "Add"} />
     </div>
   );
 }
@@ -834,7 +986,9 @@ function Prefs({
   group = false,
   calendar = null,
   synced = true,
+  part = "all",
 }: {
+  part?: "all" | "where" | "goal"; // (where: places, starting and stopping; goal: goal and Stats)
   name: string;
   value: JobPrefs;
   onChange: (v: Partial<JobPrefs>) => void;
@@ -860,8 +1014,12 @@ function Prefs({
   const same = (shown: string) => (parent ? [{ v: null, label: `Same as ${parent.name}`, note: shown }] : []);
   const parentMode = (parent?.start_mode ?? "never") as Mode;
   const modeWords: Record<Mode, string> = { always: "start by itself", calendar: "start only if it's on your calendar", never: "you start it yourself" };
+  const where = part !== "goal";
+  const goals = part !== "where";
   return (
     <>
+      {where && (
+      <>
       <Field title={group ? "Where do they happen?" : `Where does ${name} happen?`} help="Your named places (name a stop on the Day map to make one). Leave it empty if it can happen anywhere.">
         <ListBox
           add={following ? null : <AddPlace places={places.filter((p) => !myPlaces.includes(p.id))} onAdd={(id, place) => onChange({ places: [...myPlaces, id] }, place)} />}
@@ -926,7 +1084,11 @@ function Prefs({
           ]}
         />
       </Field>
+      </>
+      )}
 
+      {goals && (
+      <>
       <Field title="Goal" help={`${group ? "For all its jobs together. " : ""}Shown on Stats: a daily goal on each day (and ×7 on the week), a weekly one on the week.`}>
         <Goal value={value.weekly_goal_min} per={value.goal_per ?? "week"} onChange={(min, per) => onChange({ weekly_goal_min: min, goal_per: per })} />
       </Field>
@@ -942,6 +1104,8 @@ function Prefs({
           ]}
         />
       </Field>
+      </>
+      )}
     </>
   );
 }
@@ -1034,11 +1198,11 @@ function Field({ title, help, children }: { title: string; help?: string; childr
   );
 }
 
-function Buttons({ pending, onSave, onCancel, onDelete, deleteLabel, message }: { pending: boolean; onSave: () => void; onCancel: () => void; onDelete?: () => void; deleteLabel: string; message: string | null }) {
+function Buttons({ pending, onSave, onCancel, onDelete, deleteLabel, message, saveLabel = "Save" }: { pending: boolean; onSave: () => void; onCancel: () => void; onDelete?: () => void; deleteLabel: string; message: string | null; saveLabel?: string }) {
   return (
-    <div className="mt-8 flex flex-wrap items-center gap-2">
+    <div className="mt-2 flex flex-wrap items-center gap-2">
       <button type="button" onClick={onSave} disabled={pending} className="h-11 rounded-control bg-accent px-6 font-semibold text-accent-ink disabled:opacity-60">
-        {pending ? "Saving…" : "Save"}
+        {pending ? (saveLabel === "Add" ? "Adding…" : "Saving…") : saveLabel}
       </button>
       <button type="button" onClick={onCancel} className="h-11 rounded-control px-4 text-sm font-semibold text-muted hover:bg-surface">
         Cancel

@@ -11,7 +11,7 @@ import JobsView, { type Category, type Job, type JobsViewKind } from "@/mbm/comp
 // ENTOM...) that give their jobs one color and settings. (Not a page itself: they import it.)
 export default function JobsFrame({ view, next }: { view: JobsViewKind; next: string }) {
   return (
-    <main className={`mx-auto w-full ${view === "list" ? "max-w-6xl" : "max-w-3xl"} px-4 pb-24 pt-10 sm:pt-14`}>
+    <main className={`mx-auto w-full ${view === "list" ? "max-w-6xl" : "max-w-5xl"} px-4 pb-24 pt-10 sm:pt-14`}>
       <Suspense fallback={<Loading tall />}>
         <Jobs view={view} next={next} />
       </Suspense>
