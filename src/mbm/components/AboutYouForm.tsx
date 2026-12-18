@@ -128,7 +128,21 @@ function Split({ profile, pending, message, save }: { profile: Profile | null; p
               {(["female", "male"] as const).map((x) => (
                 <label key={x} className="flex flex-1 cursor-pointer items-center justify-center rounded-control border border-line px-3 py-2.5 text-sm has-[:checked]:border-ink has-[:checked]:bg-surface has-[:checked]:font-semibold">
                   <input type="radio" name="sex" value={x} defaultChecked={profile?.sex === x} className="sr-only" />
-                  {x === "female" ? "Female" : "Male"}
+                  {/* (The symbols, ♀ and ♂, drawn; the word for screen readers.) */}
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    {x === "female" ? (
+                      <>
+                        <circle cx="12" cy="9" r="5.5" />
+                        <path d="M12 14.5V22M8.5 18.5h7" />
+                      </>
+                    ) : (
+                      <>
+                        <circle cx="10" cy="14" r="5.5" />
+                        <path d="M14 10l6-6M14.5 4H20v5.5" />
+                      </>
+                    )}
+                  </svg>
+                  <span className="sr-only">{x === "female" ? "Female" : "Male"}</span>
                 </label>
               ))}
             </div>
