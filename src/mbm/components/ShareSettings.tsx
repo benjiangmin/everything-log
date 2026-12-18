@@ -273,11 +273,11 @@ function Group({ icon, title, note, children }: { icon: ReactNode; title: string
   return (
     <section className="overflow-hidden rounded-card border border-line bg-paper">
       {/* Its heading on a brown band across the top, so the parts stand apart. */}
-      <div className="flex items-start gap-3 bg-[#7a5238] px-6 py-5 text-[#fbf6ef] sm:px-7">
-        <span className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-[#fbf6ef]/15">{icon}</span>
+      <div className="flex items-start gap-3 bg-accent px-6 py-5 text-accent-ink sm:px-7">
+        <span className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-accent-ink/15">{icon}</span>
         <div>
           <h2 className="font-display text-xl font-semibold">{title}</h2>
-          {note && <p className="mt-0.5 text-sm text-[#fbf6ef]/75">{note}</p>}
+          {note && <p className="mt-0.5 text-sm text-accent-ink/75">{note}</p>}
         </div>
       </div>
       <div className="p-6 pt-0 sm:p-7 sm:pt-0">
