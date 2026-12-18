@@ -3390,13 +3390,14 @@ function MeHere({ at, color, me, onStop = false, dot = 32 }: { at: Spot; color: 
   return (
     <HtmlMarker position={at} zIndex={20} passive above>
       <span className="pointer-events-none relative flex flex-col items-center">
-        <span className="relative rounded-full bg-white p-[3px] shadow-[0_4px_14px_rgb(0_0_0/0.28)]">
+        {/* (Picture and point over the stop's pulse, which now reaches up under the point.) */}
+        <span className="relative z-[1] rounded-full bg-white p-[3px] shadow-[0_4px_14px_rgb(0_0_0/0.28)]">
           {!onStop && <span aria-hidden="true" className="mbm-me-ping absolute inset-0 rounded-full" style={{ background: color }} />}
           <span className="relative block">
             <Avatar src={me?.avatar} name={me?.name} size={38} />
           </span>
         </span>
-        <svg width="16" height="9" viewBox="0 0 16 9" aria-hidden="true" className="-mt-px drop-shadow-[0_2px_2px_rgb(0_0_0/0.18)]">
+        <svg width="16" height="9" viewBox="0 0 16 9" aria-hidden="true" className="relative z-[1] -mt-px drop-shadow-[0_2px_2px_rgb(0_0_0/0.18)]">
           <path d="M0 0h16L9.2 8.2a1.6 1.6 0 0 1-2.4 0z" fill="#fff" />
         </svg>
         {onStop && (
