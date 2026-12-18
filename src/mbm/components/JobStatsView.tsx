@@ -342,8 +342,8 @@ function Against({ job, range }: { job: JobStat; range: Range }) {
   );
 }
 
-// One number on a card. Pointing at it: a small note over it saying what it is, in words (no
-// pointer change, no browser tooltip). (right: the right-hand column, so the note opens leftward
+// One number on a card. Pointing at it a moment (not just passing over): a small note over it
+// saying what it is, in words (no pointer change, no browser tooltip). It goes at once. (right: the right-hand column, so the note opens leftward
 // and stays inside the card.)
 function Fact({ label, value, about, right = false }: { label: string; value: string; about: string; right?: boolean }) {
   return (
@@ -352,7 +352,7 @@ function Fact({ label, value, about, right = false }: { label: string; value: st
       <dd className="num truncate font-semibold">{value}</dd>
       <p
         role="tooltip"
-        className={`pointer-events-none absolute bottom-full z-10 mb-1.5 w-52 rounded-[12px] bg-paper px-3 py-2 text-xs leading-snug text-ink opacity-0 shadow-lg ring-1 ring-line transition-opacity duration-150 group-hover/fact:opacity-100 motion-reduce:transition-none ${right ? "right-0" : "left-0"}`}
+        className={`pointer-events-none absolute bottom-full z-10 mb-1.5 w-52 rounded-[12px] bg-paper px-3 py-2 text-xs leading-snug text-ink opacity-0 shadow-lg ring-1 ring-line transition-opacity duration-150 group-hover/fact:opacity-100 group-hover/fact:delay-[450ms] motion-reduce:transition-none ${right ? "right-0" : "left-0"}`}
       >
         {about}
       </p>
