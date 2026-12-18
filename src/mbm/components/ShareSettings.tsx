@@ -271,16 +271,18 @@ export default function ShareSettings({
 
 function Group({ icon, title, note, children }: { icon: ReactNode; title: string; note?: string; children: ReactNode }) {
   return (
-    <section className="rounded-card border border-line bg-paper p-6 sm:p-7">
-      <div className="flex items-start gap-3">
-        {/* (Each part's heading in brown, so the parts stand apart.) */}
-        <span className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-[#8a5a3c]/12 text-[#8a5a3c]">{icon}</span>
+    <section className="overflow-hidden rounded-card border border-line bg-paper">
+      {/* Its heading on a brown band across the top, so the parts stand apart. */}
+      <div className="flex items-start gap-3 bg-[#7a5238] px-6 py-5 text-[#fbf6ef] sm:px-7">
+        <span className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-[#fbf6ef]/15">{icon}</span>
         <div>
-          <h2 className="font-display text-xl font-semibold text-[#8a5a3c]">{title}</h2>
-          {note && <p className="mt-0.5 text-sm text-muted">{note}</p>}
+          <h2 className="font-display text-xl font-semibold">{title}</h2>
+          {note && <p className="mt-0.5 text-sm text-[#fbf6ef]/75">{note}</p>}
         </div>
       </div>
+      <div className="p-6 pt-0 sm:p-7 sm:pt-0">
       <div className="mt-6 grid gap-6">{children}</div>
+      </div>
     </section>
   );
 }
