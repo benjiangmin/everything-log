@@ -62,16 +62,21 @@ export default function ThemePicker({ current, own }: { current: string | null; 
   // (Each kind of theme its own part, like the rest of Settings.)
   return (
     <div className="mt-6 grid gap-5">
-      {(
-        [
-          ["One color", "Shades of one color, light to dark.", THEMES.filter((t) => t.one), <path key="d" d="M12 3.5s6 6.4 6 10.5a6 6 0 0 1-12 0c0-4.1 6-10.5 6-10.5z" />],
-          ["Mixed", "A spread of different colors.", THEMES.filter((t) => !t.one), <><circle cx="8" cy="9" r="3.5" /><circle cx="16" cy="9" r="3.5" /><circle cx="12" cy="16" r="3.5" /></>],
-        ] as const
-      ).map(([label, note, list, d]) => (
-        <SettingsGroup key={label} icon={groupIcon(d)} title={label} note={note}>
-          <div className="mt-5 grid gap-2 sm:grid-cols-2">{list.map((t) => row(t))}</div>
-        </SettingsGroup>
-      ))}
+      {/* The ready-made ones: one color, then mixed, a line between. */}
+      <SettingsGroup icon={groupIcon(<><circle cx="8" cy="9" r="3.5" /><circle cx="16" cy="9" r="3.5" /><circle cx="12" cy="16" r="3.5" /></>)} title="Themes" note="Ready-made sets of colors.">
+        {(
+          [
+            ["One color", "Shades of one color, light to dark.", THEMES.filter((t) => t.one)],
+            ["Mixed", "A spread of different colors.", THEMES.filter((t) => !t.one)],
+          ] as const
+        ).map(([label, note, list], k) => (
+          <div key={label} className={k ? "mt-6 border-t border-line pt-6" : "mt-5"}>
+            <p className="font-semibold">{label}</p>
+            <p className="text-sm text-muted">{note}</p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">{list.map((t) => row(t))}</div>
+          </div>
+        ))}
+      </SettingsGroup>
 
       {/* Yours: themes you made; making one, and recoloring everything, up on its band. */}
       <SettingsGroup
@@ -132,7 +137,6 @@ export default function ThemePicker({ current, own }: { current: string | null; 
         />
       )}
 
-      {chosen && own !== null && <p className="mt-4 text-xs text-muted">Recolor everything: every job and category takes your theme&apos;s colors again, including ones you picked yourself.</p>}
       </SettingsGroup>
       {message && <p className="text-sm text-danger">{message}</p>}
     </div>

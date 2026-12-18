@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import Floating from "./Floating";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
-import { deleteCategory, deleteJob, jobEntryCount, placeIdFor, resetColor, saveCategory, saveJob, type JobPrefs } from "@/app/mbm/actions";
+import { deleteCategory, deleteJob, jobEntryCount, placeIdFor, resetColor, saveCategory, saveJob, setJobCategory, type JobPrefs } from "@/app/mbm/actions";
 import PageMark from "./PageMark";
 import { setPrivate } from "@/app/mbm/social/actions";
 import Menu from "./IconMenu";
@@ -174,7 +174,7 @@ function CategoryPage({ jobs, categories, places, category: id }: Props & { cate
     <div className="relative isolate">
       <StickyHead back={back} color={category?.color} name={category?.name ?? "New category"} />
       <div className="mt-4">
-        <CategoryForm category={category} jobs={jobs.filter((j) => category && j.category_id === category.id)} places={places} onDone={() => router.push("/account/jobs/categories")} />
+        <CategoryForm category={category} jobs={jobs.filter((j) => category && j.category_id === category.id)} allJobs={jobs} places={places} onDone={() => router.push("/account/jobs/categories")} />
       </div>
     </div>
   );
@@ -592,7 +592,7 @@ function JobSettings({
       <Field title="Name">
         <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} aria-label="Name" className="w-full max-w-sm rounded-control border border-line bg-paper px-3 py-2.5 focus:border-ink" style={{ outline: "none" }} />
       </Field>
-      <Field title="Category" help={cat ? `${job.name} is ${cat.name}'s color. Anything below left on “Same as ${cat.name}” follows ${cat.name}'s settings.` : "Put it in a category to give it the category's color and settings."}>
+      <Field title="Category">
         <Select
           value={p.category_id ?? ""}
           onChange={(v) => setP({ ...p, category_id: v || null })}
@@ -889,7 +889,65 @@ function DeleteJob({ job, jobs, onCancel, onDone }: { job: Job; jobs: Job[]; onC
 
 // ---------- A category ----------
 
-function CategoryForm({ category, jobs, places, onDone }: { category?: Category; jobs: Job[]; places: Place[]; onDone: () => void }) {
+// A category's jobs: each with a × to take it out, and any other job to put in. Saved right away.
+function CategoryJobs({ category, jobs, all }: { category: Category; jobs: Job[]; all: Job[] }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [message, setMessage] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const move = (j: Job, to: string | null) =>
+    start(async () => {
+      const res = await setJobCategory(j.id, to);
+      setMessage(res.ok ? null : (res.message ?? "That didn't save."));
+      if (res.ok) {
+        setAdding(false);
+        router.refresh();
+      }
+    });
+  const others = all.filter((j) => j.category_id !== category.id).sort((a, b) => a.name.localeCompare(b.name));
+  return (
+    <div className={pending ? "opacity-60 transition-opacity" : "transition-opacity"}>
+      <ListBox
+        add={
+          adding ? (
+            <div className="flex items-center gap-2 px-3 py-2.5">
+              <Select
+                value=""
+                onChange={(v) => {
+                  const j = all.find((x) => x.id === v);
+                  if (j) move(j, category.id);
+                }}
+                label="A job to put in it"
+                className="w-full max-w-sm"
+                options={[{ value: "", label: "Pick a job…" }, ...others.map((j) => ({ value: j.id, label: j.category_id ? `${j.name} (now in another category)` : j.name }))]}
+              />
+              <button type="button" onClick={() => setAdding(false)} className="rounded-control px-3 py-2 text-sm font-semibold text-muted hover:bg-surface">
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <AddRow label="Add a job" onClick={() => setAdding(true)} />
+          )
+        }
+      >
+        {jobs.map((j) => (
+          <div key={j.id} className="flex items-center gap-3 px-3 py-2.5">
+            <span className="size-3 shrink-0 rounded-full" style={{ background: j.color }} aria-hidden="true" />
+            <Link href={`/account/jobs/${j.id}`} className="min-w-0 flex-1 truncate font-semibold hover:underline">
+              {j.name}
+            </Link>
+            <button type="button" disabled={pending} onClick={() => move(j, null)} className="text-xs font-semibold text-muted hover:text-ink">
+              Take out
+            </button>
+          </div>
+        ))}
+      </ListBox>
+      {message && <p className="mt-1.5 text-sm text-danger">{message}</p>}
+    </div>
+  );
+}
+
+function CategoryForm({ category, jobs, allJobs, places, onDone }: { category?: Category; jobs: Job[]; allJobs: Job[]; places: Place[]; onDone: () => void }) {
   const router = useRouter();
   const [name, setName] = useState(category?.name ?? "");
   const swatches = useContext(Swatches);
@@ -934,7 +992,7 @@ function CategoryForm({ category, jobs, places, onDone }: { category?: Category;
     <div className="grid gap-5">
       {guard}
       <InShort lines={[`Every job in ${label} is this color.`, ...sentences(label, effective(p, null), places, true)]} />
-      <SettingsGroup icon={TagIcon} title="Basics" note={category ? (jobs.length ? `Holds ${jobs.map((j) => j.name).join(", ")}.` : "No jobs in it yet. Pick it in a job's settings.") : "Its name and color."}>
+      <SettingsGroup icon={TagIcon} title="Basics" note={category ? "Its name, color and jobs." : "Its name and color."}>
         <Field title="Name">
           <input autoFocus={!category} value={name} onChange={(e) => setName(e.target.value)} placeholder="School" className="w-full max-w-sm rounded-control border border-line bg-paper px-3 py-2.5" />
         </Field>
@@ -956,6 +1014,9 @@ function CategoryForm({ category, jobs, places, onDone }: { category?: Category;
                 : undefined
             }
           />
+        </Field>
+        <Field title="Jobs in it">
+          {category ? <CategoryJobs category={category} jobs={jobs} all={allJobs} /> : <p className="text-sm text-muted">Add it first, then put jobs in it here.</p>}
         </Field>
       </SettingsGroup>
       <SettingsGroup icon={WhereIcon} title="Where & when" note="For its jobs. A job can still choose differently.">
@@ -1117,35 +1178,34 @@ function PrivateSwitch({ kind, id, on, inherited = false }: { kind: "job" | "cat
   const [message, setMessage] = useState<string | null>(null);
   const [pending, start] = useTransition();
   return (
-    <Field title="Private" help={inherited && !value ? "Its category is private, so it already shows as Busy." : undefined}>
-      <label className="flex cursor-pointer items-start gap-3 rounded-control px-3 py-2.5 ring-1 ring-line hover:bg-paper/70">
-        <input
-          type="checkbox"
-          checked={value}
-          disabled={pending}
-          onChange={(e) => {
-            const next = e.target.checked;
-            setValue(next);
-            start(async () => {
-              const res = await setPrivate(kind, id, next);
-              if (!res.ok) {
-                setValue(!next);
-                setMessage(res.message);
-              } else {
-                setMessage(null);
-                router.refresh();
-              }
-            });
-          }}
-          className="mt-1 size-4 accent-[var(--accent)]"
-        />
-        <span>
-          <span className="block font-semibold">{kind === "job" ? "Keep this job private" : "Keep these jobs private"}</span>
-          <span className="block text-sm text-muted">Others see it as &ldquo;Busy&rdquo; on anything you share. You still see it as it is.</span>
-        </span>
-      </label>
+    // (Bubbles like every other setting; saved right away.)
+    <div className="mt-5">
+      {inherited && !value && <p className="mb-2 text-sm text-muted">Its category is private, so it already shows as Busy.</p>}
+      <Choices
+        disabled={pending}
+        value={value ? "private" : "shown"}
+        onChange={(v) => {
+          const next = v === "private";
+          if (next === value) return;
+          setValue(next);
+          start(async () => {
+            const res = await setPrivate(kind, id, next);
+            if (!res.ok) {
+              setValue(!next);
+              setMessage(res.message);
+            } else {
+              setMessage(null);
+              router.refresh();
+            }
+          });
+        }}
+        options={[
+          { v: "shown", label: kind === "job" ? "Show it as it is" : "Show them as they are", note: "To whoever you share your day with." },
+          { v: "private", label: kind === "job" ? "Keep this job private" : "Keep these jobs private", note: "Others see “Busy” on anything you share. You still see it as it is." },
+        ]}
+      />
       {message && <p className="mt-1.5 text-sm text-danger">{message}</p>}
-    </Field>
+    </div>
   );
 }
 

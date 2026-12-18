@@ -1634,6 +1634,16 @@ export async function saveJob(id: string, input: JobPrefs & { category_id: strin
   return { ok: true };
 }
 
+// Putting a job in a category, or taking it out (Categories → a category → its jobs). Just that:
+// its other settings stay as they are.
+export async function setJobCategory(jobId: string, categoryId: string | null): Promise<Result> {
+  if (!isUuid(jobId) || (categoryId !== null && !isUuid(categoryId))) return fail("Not found.");
+  const { error } = await (await mbm()).from("activities").update({ category_id: categoryId }).eq("id", jobId);
+  if (error) return fail(missing043(error.message) ? NEEDS_043 : error.message);
+  refresh();
+  return { ok: true };
+}
+
 export async function saveCategory(input: { id?: string; name: string; color: string; colorPicked?: boolean } & JobPrefs): Promise<Result & { id?: string }> {
   const name = input.name.trim().slice(0, 60);
   if (!name) return fail("Give it a name.");
