@@ -152,7 +152,7 @@ function Tile({ item: i, slim, onPick }: { item: Item; slim: boolean; onPick?: (
       title={slim ? i.label : undefined}
       className={`relative flex shrink-0 items-center overflow-hidden rounded-[20px] transition-[transform,background-color,box-shadow] duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
         slim ? "size-16 justify-center" : "min-h-[4.5rem] gap-4 px-5 py-4"
-      } ${i.on ? "text-[#fbf6ef] shadow-lg" : `hover:-translate-y-0.5 ${i.plain ? "bg-surface text-ink hover:bg-line/70" : ""}`}`}
+      } ${i.on ? "text-[#fbf6ef] shadow-lg" : `hover:-translate-y-0.5 ${i.plain ? "bg-surface text-muted hover:bg-line/70" : ""}`}`}
       style={
         // (Jobs and Places: the coffee of the page's boxes, a deeper coffee when picked.)
         i.plain

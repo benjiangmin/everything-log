@@ -28,7 +28,7 @@ const ORDERS = [
   { id: "most", label: "Most" },
   { id: "least", label: "Least" },
 ] as const;
-const FIRST = 5;
+const FIRST = 15;
 const MORE = 6;
 
 const hm = (seconds: number) => {

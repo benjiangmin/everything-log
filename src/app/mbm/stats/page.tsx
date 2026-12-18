@@ -166,8 +166,9 @@ function Header({ period, range, isNow, dayKey, today, view }: { period: Period;
             Your <span style={{ color: RANGE_COLOR[range] }}>{range}</span> in {view}
           </p>
         ) : (
-          <p className="flex items-center gap-2 text-sm font-semibold capitalize" style={{ color: RANGE_COLOR[range] }}>
-            <span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: RANGE_COLOR[range] }} />
+          // (The words share a baseline: "at a glance" is smaller, and centred it sat higher.)
+          <p className="flex items-baseline gap-2 text-sm font-semibold capitalize" style={{ color: RANGE_COLOR[range] }}>
+            <span aria-hidden="true" className="size-2.5 self-center rounded-full" style={{ background: RANGE_COLOR[range] }} />
             {range}
             <span className="text-xs font-medium normal-case text-muted">at a glance</span>
           </p>

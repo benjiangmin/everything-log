@@ -35,7 +35,7 @@ function savePlacePrefs(p: PlacePrefs) {
   document.cookie = `${PLACES_COOKIE}=${encodeURIComponent(JSON.stringify(p))}; path=/; max-age=31536000; samesite=lax`;
 }
 
-const FIRST = 5;
+const FIRST = 15;
 const MORE = 6;
 
 const hm = (seconds: number) => {
