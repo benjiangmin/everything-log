@@ -936,8 +936,10 @@ function CategoryJobs({ category, jobs, all }: { category: Category; jobs: Job[]
             <Link href={`/account/jobs/${j.id}`} className="min-w-0 flex-1 truncate font-semibold hover:underline">
               {j.name}
             </Link>
-            <button type="button" disabled={pending} onClick={() => move(j, null)} className="text-xs font-semibold text-muted hover:text-ink">
-              Take out
+            <button type="button" disabled={pending} onClick={() => move(j, null)} aria-label={`Take ${j.name} out of ${category.name}`} className="grid size-8 place-items-center rounded-full text-muted transition-colors hover:bg-surface hover:text-danger">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+              </svg>
             </button>
           </div>
         ))}
