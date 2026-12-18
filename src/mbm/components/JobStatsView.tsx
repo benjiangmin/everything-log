@@ -147,12 +147,12 @@ export default function JobStatsView({
 }
 
 // The span: Day / Week / Month / Year, each the whole of it (links: the page is worked out for it).
-// In the side menu's colors: each tinted its own, the picked one solid.
+// One track like the other filters, in the side menu's colors: each word its own, the picked one solid.
 export function Spans({ spans, range }: { spans: Record<Range, string>; range: Range }) {
   return (
     <div role="radiogroup" aria-label="Span" className="flex items-center gap-2 text-sm">
       <span className="text-muted">Span</span>
-      <div className="flex gap-1">
+      <div className="flex rounded-control bg-surface p-1">
         {(["day", "week", "month", "year"] as const).map((r) => {
           const on = r === range;
           const c = RANGE_COLOR[r];
@@ -162,8 +162,8 @@ export function Spans({ spans, range }: { spans: Record<Range, string>; range: R
               href={spans[r]}
               role="radio"
               aria-checked={on}
-              className={`rounded-[10px] px-3 py-1.5 font-semibold capitalize transition-[transform,background-color] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${on ? "text-[#fbf6ef]" : "hover:-translate-y-px"}`}
-              style={on ? { background: c, boxShadow: `0 6px 16px -8px ${c}`, outlineColor: c } : { background: `${c}1a`, color: c, outlineColor: c }}
+              className={`rounded-[9px] px-3 py-1.5 font-semibold capitalize transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${on ? "text-[#fbf6ef] shadow-sm" : "hover:bg-paper/60"}`}
+              style={on ? { background: c, outlineColor: c } : { color: c, outlineColor: c }}
             >
               {r}
             </Link>
