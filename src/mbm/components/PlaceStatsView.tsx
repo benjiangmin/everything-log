@@ -10,6 +10,7 @@ import type { PlaceStat, Range } from "@/mbm/stats";
 import { PLACES_COOKIE, type PlacePrefs } from "@/mbm/placePrefs";
 import { groundFor, KEY, stylesFor } from "./mapBits";
 import { VIEW_COLOR } from "./StatsNav";
+import { Spans } from "./JobStatsView";
 
 // Stats → Places: the places you went to most in a day / week / month / year, as big cards with
 // a little map of each (its building outlined). Top 5 first, then more on request. Sort by visits,
@@ -47,7 +48,21 @@ const hm = (seconds: number) => {
 const when = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 const SPAN: Record<Range, string> = { day: "today", week: "this week", month: "this month", year: "this year" };
 
-export default function PlaceStatsView({ places, range, isNow, saved = null }: { places: PlaceStat[]; range: Range; isNow: boolean; saved?: PlacePrefs | null }) {
+export default function PlaceStatsView({
+  places,
+  range,
+  isNow,
+  saved = null,
+  title,
+  spans,
+}: {
+  places: PlaceStat[];
+  range: Range;
+  isNow: boolean;
+  saved?: PlacePrefs | null;
+  title: string; // (the period, in words)
+  spans: Record<Range, string>; // (a link to each span, the same day in it)
+}) {
   const [sort, setSort] = useState<Sort>(saved?.sort ?? "visits");
   const [order, setOrder] = useState<"most" | "least">(saved?.order ?? "most");
   const [show, setShow] = useState<"named" | "unnamed" | "all">(saved?.show ?? "named");
@@ -62,14 +77,27 @@ export default function PlaceStatsView({ places, range, isNow, saved = null }: {
     return found.sort((a, b) => (order === "most" ? most(a, b) : most(b, a)));
   }, [places, query, sort, order, show]);
   const span = isNow ? SPAN[range] : `that ${range}`;
+  // What you're looking at, in words.
+  const memo = [
+    `${list.length} ${show === "named" ? "of your places" : show === "unnamed" ? (list.length === 1 ? "unnamed stop" : "unnamed stops") : list.length === 1 ? "place" : "places"}`,
+    query ? `called “${q.trim()}”` : "",
+    `${isNow ? SPAN[range] : `${range === "day" ? "on" : "in"} ${title}`}${isNow && range !== "day" ? ` (${title})` : ""},`,
+    sort === "time" ? (order === "most" ? "most time first" : "least time first") : sort === "visits" ? (order === "most" ? "most visits first" : "fewest visits first") : order === "most" ? "most recent first" : "least recent first",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <div className="mt-6 flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+        <Spans spans={spans} range={range} color={VIEW_COLOR.places} />
         <Choice label="Show" options={SHOWS} value={show} onPick={setShow} />
         <Choice label="Sort by" options={SORTS} value={sort} onPick={setSort} />
         <Choice label="Order" options={ORDERS} value={order} onPick={setOrder} />
       </div>
+      <p className="-mb-2 px-1 text-sm text-muted" aria-live="polite">
+        Showing {memo}.
+      </p>
       <div className="relative">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted">
           <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2.2" />

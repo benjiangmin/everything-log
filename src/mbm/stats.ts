@@ -2,6 +2,7 @@ import "server-only";
 import { mbm } from "./supabase";
 import { dayKeyOf, shiftDay, zonedTime } from "./time";
 import { DAY_DUE_HOUR, unmetGoals, WEEK_DUE_DAY } from "./goals";
+import { AVERAGE_MIN, AVERAGE_OVER } from "./jobAverage";
 
 // The Stats pages: a day, a week (Sunday to Saturday), a month or a year, and what happened in it
 // (supabase/minute-by-minute/020_stats.sql does the adding up).
@@ -205,9 +206,12 @@ export async function getPlaceStats(period: Period, tz: string): Promise<PlaceSt
 // ---------- Stats → Jobs ----------
 
 // Each job in a day / week / month / year: how much (time, sessions, the usual and the longest
-// session), how often (days done, the longest run of days in a row), against the period before,
-// and where: the places you were at while doing it (from your stops during it, or the place you
-// gave the entry), each with the time there. Jobs hidden from stats are left out.
+// session), how often (days done, the longest run of days in a row), against your average day /
+// week / month / year for it, and where: the places you were at while doing it (from your stops
+// during it, or the place you gave the entry), each with the time there. Jobs hidden from stats
+// are left out.
+//
+// The average: see jobAverage.ts.
 export type JobPlace = { id: string; name: string; lat: number; lng: number; seconds: number };
 export type JobStat = {
   id: string;
@@ -220,19 +224,25 @@ export type JobStat = {
   longest: number; // seconds
   days: number; // days it was done on
   streak: number; // the most days in a row it was done, in the period
-  before: number; // seconds in the period before
+  average: number | null; // seconds in your average day / week / … of it (null: too few to say)
+  doneIn: number; // how many days / weeks / … of the stretch before it was done in
   last: string; // when it last started
   places: JobPlace[]; // most time first
 };
-export type JobStats = { jobs: JobStat[]; categories: { id: string; name: string; color: string }[]; daysSoFar: number };
+export type JobStats = { jobs: JobStat[]; daysSoFar: number };
 
 export async function getJobStats(period: Period, tz: string): Promise<JobStats> {
   const client = await mbm();
   const today = dayKeyOf(new Date(), tz);
-  const prev = periodOf(period.range, period.prev, today);
   const from = zonedTime(period.first, 0, tz);
   const to = zonedTime(period.next, 0, tz);
-  const prevFrom = zonedTime(prev.first, 0, tz);
+  // (The stretch the average is over: back from the start of this one.)
+  const over = AVERAGE_OVER[period.range];
+  let lookKey = period.first;
+  if (over.count !== null) for (let i = 0; i < over.count; i++) lookKey = periodOf(period.range, shiftDay(lookKey, -1), today).first;
+  const prevFrom = over.count === null ? new Date(0) : zonedTime(lookKey, 0, tz);
+  // (Which day / week / month / year a day's in.)
+  const unitOf = (dayKey: string) => (period.range === "day" ? dayKey : period.range === "year" ? dayKey.slice(0, 4) : period.range === "month" ? dayKey.slice(0, 7) : periodOf("week", dayKey, today).first);
   const now = Date.now();
   const end = Math.min(+to, now);
   const [b, a, c, p, v] = await Promise.all([
@@ -243,7 +253,7 @@ export async function getJobStats(period: Period, tz: string): Promise<JobStats>
       .lt("started_at", to.toISOString())
       .or(`ended_at.is.null,ended_at.gt.${prevFrom.toISOString()}`)
       .order("started_at")
-      .limit(20000),
+      .limit(40000),
     client.from("activities").select("id, name, color, category_id, hide_from_stats"),
     client.from("categories").select("id, name, color, hide_from_stats"),
     client.from("profiles").select("pinned_jobs").maybeSingle(),
@@ -267,7 +277,7 @@ export async function getJobStats(period: Period, tz: string): Promise<JobStats>
   const acts = new Map(((a.data ?? []) as A[]).filter((x) => !(x.hide_from_stats ?? (x.category_id ? catHidden.get(x.category_id) : false))).map((x) => [x.id, x]));
   const visits = ((v.data ?? []) as V[]).map((x) => ({ ...x, a: +new Date(x.arrived_at), d: x.departed_at ? +new Date(x.departed_at) : now }));
 
-  type Acc = JobStat & { dayset: Set<string>; at: Map<string, JobPlace> };
+  type Acc = JobStat & { dayset: Set<string>; at: Map<string, JobPlace>; units: Map<string, number> };
   const by = new Map<string, Acc>();
   const entryPlaces = new Set<string>();
   for (const x of (b.data ?? []) as B[]) {
@@ -277,11 +287,18 @@ export async function getJobStats(period: Period, tz: string): Promise<JobStats>
     const e = x.ended_at ? +new Date(x.ended_at) : now;
     const acc =
       by.get(job.id) ??
-      ({ id: job.id, name: job.name, color: job.color, category: job.category_id, pinned: pinned.has(job.id), seconds: 0, sessions: 0, longest: 0, days: 0, streak: 0, before: 0, last: x.started_at, places: [], dayset: new Set(), at: new Map() } as Acc);
+      ({ id: job.id, name: job.name, color: job.color, category: job.category_id, pinned: pinned.has(job.id), seconds: 0, sessions: 0, longest: 0, days: 0, streak: 0, average: null, doneIn: 0, last: x.started_at, places: [], dayset: new Set(), at: new Map(), units: new Map() } as Acc);
     by.set(job.id, acc);
-    // (The period before: just its total.)
-    const pb = Math.min(e, +from) - Math.max(s, +prevFrom);
-    if (pb > 0) acc.before += pb / 1000;
+    // (Before this one, in the stretch: its time in each day, added up by day / week / …)
+    const b0 = Math.max(s, +prevFrom);
+    const b1 = Math.min(e, +from);
+    for (let t = b0; t < b1; ) {
+      const k = dayKeyOf(new Date(t), tz);
+      const next = Math.min(b1, +zonedTime(shiftDay(k, 1), 0, tz));
+      const u = unitOf(k);
+      acc.units.set(u, (acc.units.get(u) ?? 0) + (next - t) / 1000);
+      t = next;
+    }
     const a0 = Math.max(s, +from);
     const a1 = Math.min(e, end);
     if (a1 - a0 <= 0) continue;
@@ -338,13 +355,23 @@ export async function getJobStats(period: Period, tz: string): Promise<JobStats>
       if (near) near.seconds += spot.seconds;
       else spots.push({ ...spot });
     }
-    const { dayset: _d, at: _a, ...stat } = acc;
+    // (Only the days / weeks / … it was done in, a minute or more.)
+    const done = [...acc.units.values()].filter((x) => x >= 60);
+    const { dayset: _d, at: _a, units: _u, ...stat } = acc;
     void _d;
     void _a;
-    jobs.push({ ...stat, days: days.length, streak, places: spots.sort((x, y) => y.seconds - x.seconds).slice(0, 12) });
+    void _u;
+    jobs.push({
+      ...stat,
+      days: days.length,
+      streak,
+      doneIn: done.length,
+      average: done.length >= AVERAGE_MIN ? done.reduce((n, x) => n + x, 0) / done.length : null,
+      places: spots.sort((x, y) => y.seconds - x.seconds).slice(0, 12),
+    });
   }
   // (Days so far: the whole period, or up to today in the current one.)
   let daysSoFar = 0;
   for (let k = period.first; k < period.next && k <= today; k = shiftDay(k, 1)) daysSoFar++;
-  return { jobs, categories: cats.filter((x) => !x.hide_from_stats).map(({ id, name, color }) => ({ id, name, color })), daysSoFar };
+  return { jobs, daysSoFar };
 }

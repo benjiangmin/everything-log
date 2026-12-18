@@ -16,6 +16,7 @@ import StatsNav, { VIEW_COLOR, type StatsViewKind } from "@/mbm/components/Stats
 import PlaceStatsView from "@/mbm/components/PlaceStatsView";
 import JobStatsView from "@/mbm/components/JobStatsView";
 import { PLACES_COOKIE, readPlacePrefs } from "@/mbm/placePrefs";
+import { JOBS_COOKIE, readJobPrefs } from "@/mbm/jobPrefs";
 import { DAY_DUE_HOUR, WEEK_DUE_DAY } from "@/mbm/goals";
 import JumpTo from "@/mbm/components/JumpTo";
 import ShrinkHeader from "@/mbm/components/ShrinkHeader";
@@ -42,14 +43,17 @@ export default function MbmStatsPage(props: PageProps<"/mbm/stats">) {
   );
 }
 
-const href = (range: Range, day?: string, view: StatsViewKind = "time") =>
-  view === "jobs" ? "/stats?view=jobs" : `/stats?${view === "places" ? "view=places&" : ""}range=${range}${day ? `&day=${day}` : ""}`;
+// (Jobs and Places keep their span and day too: Jobs' links all went to /stats?view=jobs, which
+// is today's day, whatever you picked, Dec 17.)
+const href = (range: Range, day?: string, view: StatsViewKind = "time") => `/stats?${view === "time" ? "" : `view=${view}&`}range=${range}${day ? `&day=${day}` : ""}`;
 
 async function StatsFor({ view, range: askedRange, day: asked, q }: { view: StatsViewKind; range: Range | null; day?: string; q: string }) {
   await connection();
   // (Places: picks up where you left off, its span and filters, kept in a cookie.)
-  const placePrefs = view === "places" ? readPlacePrefs((await cookies()).get(PLACES_COOKIE)?.value) : null;
-  const range: Range = askedRange ?? (view === "places" ? (placePrefs?.range ?? "month") : "day");
+  const jar = await cookies();
+  const placePrefs = view === "places" ? readPlacePrefs(jar.get(PLACES_COOKIE)?.value) : null;
+  const jobPrefs = view === "jobs" ? readJobPrefs(jar.get(JOBS_COOKIE)?.value) : null;
+  const range: Range = askedRange ?? (view === "places" ? (placePrefs?.range ?? "month") : view === "jobs" ? (jobPrefs?.range ?? "week") : "day");
   if (!mbmReady()) return <p className="rounded-card bg-surface px-5 py-4 text-sm">Minute by Minute isn&apos;t connected yet.</p>;
   const user = await mbmUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(href(range, asked, view))}`);
@@ -65,7 +69,8 @@ async function StatsFor({ view, range: askedRange, day: asked, q }: { view: Stat
       range={range}
       hrefFor={{
         range: { day: href("day", asked), week: href("week", asked), month: href("month", asked), year: href("year", asked) },
-        jobs: href(range, asked, "jobs"),
+        // (Each opens as you left it: its own span, from its cookie.)
+        jobs: "/stats?view=jobs",
         places: "/stats?view=places",
       }}
     />
@@ -87,7 +92,15 @@ async function StatsFor({ view, range: askedRange, day: asked, q }: { view: Stat
         {jobs instanceof Error ? (
           <p className="mt-6 rounded-card bg-surface px-5 py-4 text-sm text-danger">{jobs.message}</p>
         ) : (
-          <JobStatsView key={`${period.first}-${range}`} stats={jobs} range={range} isNow={isNow} />
+          <JobStatsView
+            key={`${period.first}-${range}`}
+            stats={jobs}
+            range={range}
+            isNow={isNow}
+            title={period.title}
+            spans={{ day: href("day", asked, "jobs"), week: href("week", asked, "jobs"), month: href("month", asked, "jobs"), year: href("year", asked, "jobs") }}
+            saved={jobPrefs}
+          />
         )}
       </>,
     );
@@ -101,7 +114,15 @@ async function StatsFor({ view, range: askedRange, day: asked, q }: { view: Stat
         {places instanceof Error ? (
           <p className="mt-6 rounded-card bg-surface px-5 py-4 text-sm text-danger">{places.message}</p>
         ) : (
-          <PlaceStatsView key={`${period.first}-${range}`} places={places} range={range} isNow={isNow} saved={placePrefs} />
+          <PlaceStatsView
+            key={`${period.first}-${range}`}
+            places={places}
+            range={range}
+            isNow={isNow}
+            saved={placePrefs}
+            title={period.title}
+            spans={{ day: href("day", asked, "places"), week: href("week", asked, "places"), month: href("month", asked, "places"), year: href("year", asked, "places") }}
+          />
         )}
       </>,
     );
@@ -130,7 +151,7 @@ async function StatsFor({ view, range: askedRange, day: asked, q }: { view: Stat
 
 // Which day / week / month / year this is, with back / forward / jump: stays at the top as you
 // scroll. On Places, a Day / Week / Month / Year switch too.
-function Header({ period, range, isNow, dayKey, today, view, asked }: { period: Period; range: Range; isNow: boolean; dayKey: string; today: string; view: StatsViewKind; asked?: string }) {
+function Header({ period, range, isNow, dayKey, today, view }: { period: Period; range: Range; isNow: boolean; dayKey: string; today: string; view: StatsViewKind; asked?: string }) {
   const arrow = "grid size-10 place-items-center rounded-control transition-colors hover:bg-surface";
   const to = (r: Range, d?: string) => href(r, d, view);
   // (Jobs and Places: a span switch, in their own color.)
@@ -139,20 +160,11 @@ function Header({ period, range, isNow, dayKey, today, view, asked }: { period: 
     <ShrinkHeader
       top={
         side ? (
-          <div role="radiogroup" aria-label="Span" className="flex rounded-control bg-surface p-1 text-sm">
-            {(["day", "week", "month", "year"] as const).map((r) => (
-              <Link
-                key={r}
-                href={to(r, asked)}
-                role="radio"
-                aria-checked={r === range}
-                className={`rounded-[9px] px-3 py-1.5 font-semibold capitalize transition-colors ${r === range ? "bg-paper shadow-sm" : "text-muted hover:text-ink"}`}
-                style={r === range ? { color: side } : undefined}
-              >
-                {r}
-              </Link>
-            ))}
-          </div>
+          // (Jobs and Places: their span's down in their own row of filters.)
+          <p className="flex items-center gap-2 text-sm font-semibold capitalize" style={{ color: side }}>
+            <span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: side }} />
+            {view} · {range}
+          </p>
         ) : (
           <p className="flex items-center gap-2 text-sm font-semibold capitalize" style={{ color: RANGE_COLOR[range] }}>
             <span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: RANGE_COLOR[range] }} />

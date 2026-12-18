@@ -1,18 +1,22 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { APIProvider, Map as GoogleMap, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
 import { readDark, readDarkServer, subscribeDark } from "@/components/ui/theme";
 import { useMapLook } from "@/mbm/mapLook";
 import type { JobPlace, JobStat, JobStats, Range } from "@/mbm/stats";
+import { AVERAGE_OVER } from "@/mbm/jobAverage";
+import { JOBS_COOKIE, type JobPrefs } from "@/mbm/jobPrefs";
 import { groundFor, HtmlMarker, KEY, stylesFor } from "./mapBits";
 import { VIEW_COLOR } from "./StatsNav";
 
 // Stats → Jobs: each job in a day / week / month / year, as a card like Places': a little map of
 // where you did it on top (a dot at each place, as big as the time there), then how much (time,
 // sessions, the usual and the longest session), how often (days done, days in a row), and against
-// the period before. Show all, just your pinned jobs, or a category; sort by time, sessions or most
-// recent; search by name. Top 5 first, then more on request.
+// your average day / week / … of it. Its own span (Day / Week / Month / Year: the whole of it), all
+// or just your pinned jobs, sorted by time, sessions or most recent; search by name; and a line
+// saying, in words, just what you're looking at. Top 5 first, then more on request.
 
 type Sort = "time" | "sessions" | "recent";
 const SORTS: { id: Sort; label: string }[] = [
@@ -35,43 +39,68 @@ const hm = (seconds: number) => {
   return m ? `${h.toLocaleString()}h ${m}m` : `${h.toLocaleString()}h`;
 };
 const SPAN: Record<Range, string> = { day: "today", week: "this week", month: "this month", year: "this year" };
-const BEFORE: Record<Range, string> = { day: "the day before", week: "last week", month: "last month", year: "last year" };
+const SHOWS = [
+  { id: "all", label: "All" },
+  { id: "pinned", label: "Pinned" },
+] as const;
+function saveJobPrefs(p: JobPrefs) {
+  document.cookie = `${JOBS_COOKIE}=${encodeURIComponent(JSON.stringify(p))}; path=/; max-age=31536000; samesite=lax`;
+}
 const isLight = (hex: string) => {
   const n = parseInt(hex.replace("#", "").padEnd(6, "0").slice(0, 6), 16);
   return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.62;
 };
 
-export default function JobStatsView({ stats, range, isNow }: { stats: JobStats; range: Range; isNow: boolean }) {
-  const [show, setShow] = useState<string>("all"); // all | pinned | a category's id
-  const [sort, setSort] = useState<Sort>("time");
-  const [order, setOrder] = useState<"most" | "least">("most");
+export default function JobStatsView({
+  stats,
+  range,
+  isNow,
+  title,
+  spans,
+  saved = null,
+}: {
+  stats: JobStats;
+  range: Range;
+  isNow: boolean;
+  title: string; // (the period, in words: "Week of Dec 14", "December 2026"…)
+  spans: Record<Range, string>; // (a link to each span, the same day in it)
+  saved?: JobPrefs | null;
+}) {
+  const [show, setShow] = useState<"all" | "pinned">(saved?.show ?? "all");
+  const [sort, setSort] = useState<Sort>(saved?.sort ?? "time");
+  const [order, setOrder] = useState<"most" | "least">(saved?.order ?? "most");
+  useEffect(() => saveJobPrefs({ range, show, sort, order }), [range, show, sort, order]);
   const [q, setQ] = useState("");
   const [shown, setShown] = useState(FIRST);
   const query = q.trim().toLowerCase();
-  // (Only the categories that have a job here.)
-  const cats = stats.categories.filter((c) => stats.jobs.some((j) => j.category === c.id));
   const list = useMemo(() => {
-    const found = stats.jobs.filter(
-      (j) => (show === "all" || (show === "pinned" ? j.pinned : j.category === show)) && (!query || j.name.toLowerCase().includes(query)),
-    );
+    const found = stats.jobs.filter((j) => (show === "all" || j.pinned) && (!query || j.name.toLowerCase().includes(query)));
     const most = (a: JobStat, b: JobStat) =>
       sort === "sessions" ? b.sessions - a.sessions || b.seconds - a.seconds : sort === "recent" ? b.last.localeCompare(a.last) : b.seconds - a.seconds;
     return found.sort((a, b) => (order === "most" ? most(a, b) : most(b, a)));
   }, [stats.jobs, show, query, sort, order]);
   const span = isNow ? SPAN[range] : `that ${range}`;
-  const shows = [
-    { id: "all", label: "All" },
-    ...(stats.jobs.some((j) => j.pinned) ? [{ id: "pinned", label: "Pinned" }] : []),
-    ...cats.map((c) => ({ id: c.id, label: c.name, color: c.color })),
-  ];
+  // What you're looking at, in words.
+  const memo = [
+    `${list.length} ${show === "pinned" ? "pinned " : ""}${list.length === 1 ? "job" : "jobs"}`,
+    query ? `called “${q.trim()}”` : "",
+    `${isNow ? SPAN[range] : `${range === "day" ? "on" : "in"} ${title}`}${isNow && range !== "day" ? ` (${title})` : ""},`,
+    sort === "time" ? (order === "most" ? "most time first" : "least time first") : sort === "sessions" ? (order === "most" ? "most sessions first" : "fewest sessions first") : order === "most" ? "most recent first" : "least recent first",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <div className="mt-6 flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        <Choice label="Show" options={shows} value={show} onPick={setShow} />
+        <Spans spans={spans} range={range} />
+        <Choice label="Show" options={SHOWS} value={show} onPick={setShow} />
         <Choice label="Sort by" options={SORTS} value={sort} onPick={setSort} />
         <Choice label="Order" options={ORDERS} value={order} onPick={setOrder} />
       </div>
+      <p className="-mb-2 px-1 text-sm text-muted" aria-live="polite">
+        Showing {memo}.
+      </p>
       <div className="relative">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted">
           <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2.2" />
@@ -117,6 +146,29 @@ export default function JobStatsView({ stats, range, isNow }: { stats: JobStats;
   );
 }
 
+// The span: Day / Week / Month / Year, each the whole of it (links: the page is worked out for it).
+export function Spans({ spans, range, color = VIEW_COLOR.jobs }: { spans: Record<Range, string>; range: Range; color?: string }) {
+  return (
+    <div role="radiogroup" aria-label="Span" className="flex items-center gap-2 text-sm">
+      <span className="text-muted">Span</span>
+      <div className="flex rounded-control bg-surface p-1">
+        {(["day", "week", "month", "year"] as const).map((r) => (
+          <Link
+            key={r}
+            href={spans[r]}
+            role="radio"
+            aria-checked={r === range}
+            className={`rounded-[9px] px-3 py-1.5 font-semibold capitalize transition-colors ${r === range ? "bg-paper shadow-sm" : "text-muted hover:text-ink"}`}
+            style={r === range ? { color } : undefined}
+          >
+            {r}
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // A row of buttons, one chosen (a category's with its color dot).
 function Choice<T extends string>({ label, options, value, onPick }: { label: string; options: readonly { id: T; label: string; color?: string }[]; value: T; onPick: (v: T) => void }) {
   return (
@@ -145,7 +197,6 @@ function Grid({ list, span, sort, range, daysSoFar }: { list: JobStat[]; span: s
   return (
     <ol className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {list.map((j, i) => {
-        const change = j.seconds - j.before;
         const avg = j.seconds / Math.max(1, j.sessions);
         return (
           <li key={j.id} className="overflow-hidden rounded-card border border-line bg-paper">
@@ -170,24 +221,8 @@ function Grid({ list, span, sort, range, daysSoFar }: { list: JobStat[]; span: s
                 </span>
                 <span className="text-muted">{sort === "sessions" ? `${j.sessions === 1 ? "session" : "sessions"} ${span}` : span}</span>
               </p>
-              {/* Against the period before. */}
-              <p className="mt-2 flex items-center gap-1.5 text-sm">
-                {j.before <= 0 ? (
-                  <span className="text-muted">New {span === "today" ? "today" : `this ${range}`}: none {BEFORE[range]}</span>
-                ) : Math.abs(change) < 60 ? (
-                  <span className="text-muted">Same as {BEFORE[range]}</span>
-                ) : (
-                  <>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={change > 0 ? "text-[#3f7d4e]" : "text-[#a3473a]"}>
-                      {change > 0 ? <path d="M12 19V5M6 11l6-6 6 6" /> : <path d="M12 5v14M6 13l6 6 6-6" />}
-                    </svg>
-                    <span className="num font-semibold">{hm(Math.abs(change))}</span>
-                    <span className="text-muted">
-                      {change > 0 ? "more" : "less"} than {BEFORE[range]}
-                    </span>
-                  </>
-                )}
-              </p>
+              {/* Against your average day / week / … of it (over the ones you did it in, recently). */}
+              <Against job={j} range={range} />
               {/* How it went: sessions, the usual and the longest; days done, days in a row. */}
               <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-4 text-sm">
                 <Fact label={sort === "sessions" ? "Time" : "Sessions"} value={sort === "sessions" ? hm(j.seconds) : String(j.sessions)} />
@@ -206,6 +241,42 @@ function Grid({ list, span, sort, range, daysSoFar }: { list: JobStat[]; span: s
         );
       })}
     </ol>
+  );
+}
+
+const UNIT: Record<Range, [string, string]> = { day: ["day", "days"], week: ["week", "weeks"], month: ["month", "months"], year: ["year", "years"] };
+function Against({ job, range }: { job: JobStat; range: Range }) {
+  const [one, many] = UNIT[range];
+  const over = AVERAGE_OVER[range];
+  if (job.average === null)
+    // (Too few to say: how many it was done in, and over what.)
+    return (
+      <p className="mt-2 text-sm text-muted">
+        Not enough for an average yet: {job.doneIn} {job.doneIn === 1 ? one : many} {over.count === null ? "before this one" : `in ${over.label}`}
+      </p>
+    );
+  const change = job.seconds - job.average;
+  return (
+    <div className="mt-2 text-sm">
+      <p className="flex items-center gap-1.5">
+        {Math.abs(change) < 60 ? (
+          <span className="text-muted">Right on your average {one}</span>
+        ) : (
+          <>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={change > 0 ? "text-[#3f7d4e]" : "text-[#a3473a]"}>
+              {change > 0 ? <path d="M12 19V5M6 11l6-6 6 6" /> : <path d="M12 5v14M6 13l6 6 6-6" />}
+            </svg>
+            <span className="num font-semibold">{hm(Math.abs(change))}</span>
+            <span className="text-muted">
+              {change > 0 ? "more" : "less"} than your average {one}
+            </span>
+          </>
+        )}
+      </p>
+      <p className="mt-0.5 text-xs text-muted">
+        Average {hm(job.average)} a {one}, over the {job.doneIn} {many} you did it in {over.label}
+      </p>
+    </div>
   );
 }
 
