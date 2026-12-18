@@ -608,6 +608,7 @@ export default function DayBar({
     // (Once the page's fonts are in, measured again with them.)
     document.fonts?.ready.then(() => setMeasureFont(`600 13px ${f} `));
   }, [resting]);
+  const restEdges: { dir: "left" | "right"; name: string; color: string; more: number; left: number; w: number }[] = [];
   const restLabels = (() => {
     if (!resting || !measureFont || barWidth < 50) return [];
     const ctx = typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
@@ -617,6 +618,7 @@ export default function DayBar({
     const fromMap = markArrows && marks?.length ? marks : null;
     const taken: Record<"up" | "down", [number, number][]> = { up: [], down: [] };
     const out: { id: string; name: string; color: string; x: number; left: number; w: number; side: "up" | "down"; how: How | null }[] = [];
+    const edges = restEdges;
     // A commute's way of getting there: the trip that overlaps it most (none known: its name).
     const howFor = (p: { start: number; end: number }) => {
       let best: How | null = null;
@@ -627,6 +629,26 @@ export default function DayBar({
       }
       return best;
     };
+    // Pointing at something on the map whose entries are off the bar's view (zoomed in): a name
+    // at that edge, with an arrow out to it. Its room's kept first, so the others go round it.
+    if (fromMap) {
+      for (const dir of ["left", "right"] as const) {
+        const off = main
+          .filter((p) => (dir === "left" ? p.end <= from : p.start >= to) && fromMap.some((m) => m.start < p.end && m.end > p.start))
+          .sort((x, y) => (dir === "left" ? y.end - x.end : x.start - y.start)); // (the nearest first)
+        const names: { name: string; color: string }[] = [];
+        for (const p of off) {
+          const a = nameOf(p.block);
+          if (a && !names.some((n) => n.name === a.name)) names.push({ name: a.name, color: a.color ?? "#a98467" });
+        }
+        if (!names.length) continue;
+        const more = names.length - 1;
+        const w = Math.ceil(ctx.measureText(names[0].name).width) + 12 * 2 + 8 + 6 + (more ? Math.ceil(ctx.measureText(`+${more}`).width) + 6 : 0);
+        const left = dir === "left" ? EDGE_ARROW : barWidth - EDGE_ARROW - w;
+        taken.up.push(dir === "left" ? [0, left + w] : [left, barWidth]);
+        edges.push({ dir, name: names[0].name, color: names[0].color, more, left, w });
+      }
+    }
     const seen = main
       .filter((p) => p.end > from && p.start < to)
       .map((p) => ({ p, a: nameOf(p.block) }))
@@ -770,7 +792,7 @@ export default function DayBar({
           const edgeY = l.side === "up" ? restGeo.barTop : restGeo.barBottom;
           const [y0, y1] = l.side === "up" ? [pillTop + REST_PILL, edgeY] : [edgeY, pillTop];
           return (
-            <div key={`rest-${l.id}`} aria-hidden="true" className={`pointer-events-none ${fade}`}>
+            <div key={`rest-${l.id}`} aria-hidden="true" className={`pointer-events-none rest-in ${fade}`}>
               <span className="absolute z-10 w-px -translate-x-1/2 bg-muted/60" style={{ left: l.x, top: y0, height: Math.max(0, y1 - y0) }} />
               <span className="absolute z-20 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-muted ring-[1.5px] ring-paper" style={{ left: l.x, top: edgeY }} />
               {l.how ? (
@@ -790,6 +812,32 @@ export default function DayBar({
                   {l.name}
                 </div>
               )}
+            </div>
+          );
+        })}
+      {/* Off the view (zoomed in): the name at that edge, an arrow out to it. Up with the others;
+          fades in, and gives way to the usual name once it's in view. */}
+      {restGeo &&
+        restEdges.map((l) => {
+          const y = REST_PILL_AT + REST_PILL / 2;
+          const [x0, x1] = l.dir === "left" ? [3, l.left] : [l.left + l.w, barWidth - 3];
+          return (
+            <div key={`edge-${l.dir}`} aria-hidden="true" className={`pointer-events-none rest-in transition-opacity duration-300 motion-reduce:transition-none ${restHidden ? "opacity-0" : "opacity-100"}`}>
+              <svg className="absolute z-20 overflow-visible text-muted" style={{ left: x0, top: y - 6, width: x1 - x0, height: 12 }} viewBox={`0 0 ${x1 - x0} 12`} aria-hidden="true">
+                {l.dir === "left" ? (
+                  <path d={`M${x1 - x0} 6H1.5M6 1.5 1.5 6 6 10.5`} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                ) : (
+                  <path d={`M0 6H${x1 - x0 - 1.5}M${x1 - x0 - 6} 1.5 ${x1 - x0 - 1.5} 6 ${x1 - x0 - 6} 10.5`} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                )}
+              </svg>
+              <div
+                className="absolute z-20 flex items-center gap-1.5 whitespace-nowrap rounded-full bg-surface/70 px-3 text-[13px] font-semibold text-ink ring-1 ring-line"
+                style={{ left: l.left, width: l.w, top: REST_PILL_AT, height: REST_PILL }}
+              >
+                <span className="size-2 shrink-0 rounded-full ring-1 ring-ink/25" style={{ background: l.color }} />
+                {l.name}
+                {l.more > 0 && <span className="text-muted">+{l.more}</span>}
+              </div>
             </div>
           );
         })}
@@ -1337,6 +1385,7 @@ const MIN_VIEW = 10 * 60000; // zoom in as far as 10 minutes across
 const REST_BAND = 44; // the room over and under the bar for the names that stay up (see restLabels)
 const REST_BAND_DOWN = 38; // (under: a little less)
 const REST_GAP = 14;
+const EDGE_ARROW = 22; // (an off-screen name's arrow: from the bar's edge to its bubble)
 const REST_PILL = 28; // (a name bubble's height)
 const REST_PILL_AT = 2; // (how far it sits from the top of the box's room over the bar, or the bottom of the room under) // between two of them, at least
 const TINY_PX = 7; // narrower than this on screen: drawn as a chip this wide
