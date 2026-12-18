@@ -3400,10 +3400,11 @@ function MeHere({ at, color, me, onStop = false, dot = 32 }: { at: Spot; color: 
           <path d="M0 0h16L9.2 8.2a1.6 1.6 0 0 1-2.4 0z" fill="#fff" />
         </svg>
         {onStop && (
-          // (Its point in the middle of the stop's dot: half a dot's room under it, the pulse
-          // centred on its bottom, which is the spot. Dec 18: it stopped at the dot's top edge.)
+          // (A stop's dot sits with its bottom on the spot, so its middle is half a dot up. The
+          // point goes there: half a dot's room under it. The pulse is centred on the point,
+          // which is the dot's middle. Dec 18: the point stopped at the dot's top edge.)
           <span className="relative block" style={{ width: dot, height: dot / 2 }}>
-            <span className="mbm-me-ping absolute left-0 top-0 inline-flex rounded-full" style={{ background: color, width: dot, height: dot }} />
+            <span className="mbm-me-ping absolute left-0 inline-flex rounded-full" style={{ background: color, width: dot, height: dot, top: -dot / 2 }} />
           </span>
         )}
       </span>
