@@ -179,21 +179,39 @@ export default function ShareSettings({
                 });
               }}
             />
+            {/* Change (pencil) and remove (trash), one over the other, beside it. */}
             {banner && (
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() =>
-                  run(async () => {
-                    const res = await saveBanner("");
-                    if (res.ok) setBanner(null);
-                    return res;
-                  })
-                }
-                className="rounded-full px-4 py-2 text-sm font-semibold text-muted ring-1 ring-line hover:bg-surface hover:text-ink"
-              >
-                Remove
-              </button>
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => file.current?.click()}
+                  aria-label="Change background"
+                  className="grid size-10 place-items-center rounded-full text-muted ring-1 ring-line transition-colors hover:bg-surface hover:text-ink disabled:opacity-40"
+                >
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() =>
+                    run(async () => {
+                      const res = await saveBanner("");
+                      if (res.ok) setBanner(null);
+                      return res;
+                    })
+                  }
+                  aria-label="Remove background"
+                  className="grid size-10 place-items-center rounded-full text-danger ring-1 ring-line transition-colors hover:bg-surface disabled:opacity-40"
+                >
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+                  </svg>
+                </button>
+              </div>
             )}
           </div>
         </Group>
