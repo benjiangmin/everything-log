@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { mbm } from "@/mbm/supabase";
 import { mbmTz } from "@/mbm/data";
 import { dayKeyOf } from "@/mbm/time";
+import type { ExceptionPart } from "@/mbm/exceptions";
 
 // Social (070_social.sql). Every call goes through the database's own functions, which check
 // following, blocks and what each person shares before anything comes back.
@@ -170,6 +171,23 @@ export async function removeFollower(id: string): Promise<Done> {
 export async function setClose(id: string, close: boolean): Promise<Done> {
   return isId(id) ? call("set_close", { p_them: id, p_close: !!close }) : { ok: false, message: "Not found." };
 }
+// ---------- Exceptions (149): one person, shown or hidden each part whatever your setting ----------
+export type Exception = Person & { exceptions: Partial<Record<ExceptionPart, "show" | "hide">> };
+
+// null: 149 isn't run yet.
+export async function loadExceptions(): Promise<Exception[] | null> {
+  const { data, error } = await (await mbm()).rpc("my_share_exceptions");
+  return error ? null : ((data as Exception[] | null) ?? []);
+}
+export async function setException(id: string, share: Exception["exceptions"] | null): Promise<Done> {
+  if (!isId(id)) return { ok: false, message: "Not found." };
+  const { error } = await (await mbm()).rpc("set_share_exception", { p_viewer: id, p_share: share });
+  if (error) return { ok: false, message: /function .* does not exist|schema cache/i.test(error.message) ? "Run supabase/minute-by-minute/149_share_exceptions.sql in Supabase first." : error.message };
+  revalidatePath("/mbm/account/sharing", "layout");
+  revalidatePath("/mbm/social", "layout");
+  return { ok: true };
+}
+
 export async function blockUser(id: string): Promise<Done> {
   return isId(id) ? call("block_user", { p_them: id }) : { ok: false, message: "Not found." };
 }

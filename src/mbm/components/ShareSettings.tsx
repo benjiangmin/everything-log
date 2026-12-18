@@ -8,6 +8,8 @@ import FriendProfile from "./FriendProfile";
 import Select from "./Select";
 import { addPinnedStat, pinDay, removePinnedStat, updatePinnedStat, setShare, setUsername, type Profile, type Share, type StatKind, type StatSpan } from "@/app/mbm/social/actions";
 import { SPAN_TEXT, statText } from "./PinnedStatCards";
+import ShareExceptions from "./ShareExceptions";
+import type { Exception } from "@/app/mbm/social/actions";
 
 // Settings → What others see: your username, then who sees what, in groups (your day, your map),
 // each a row of buttons. Beside it, your profile as someone would see it (pick who: anyone, a
@@ -92,7 +94,9 @@ export default function ShareSettings({
   tz,
   renderedAt,
   options,
+  exceptions = null,
 }: {
+  exceptions?: Exception[] | null; // (null: 149 not run yet)
   options: { jobs: { id: string; name: string; color: string }[]; categories: { id: string; name: string; color: string }[]; places: { id: string; name: string }[]; apps: string[] };
   username: string | null;
   share: Partial<Share>;
@@ -243,6 +247,9 @@ export default function ShareSettings({
           <Setting icon={<RouteIcon />} label="Routes" note="Off: just the stops, no lines between them." off={mapOff}>
             <Buttons label="Routes" options={ONOFF} value={value.map_routes ?? "on"} disabled={pending || mapOff} onPick={(v) => change("map_routes", v)} />
           </Setting>
+        </Group>
+        <Group icon={<PersonIcon />} title="Exceptions" note="People who see more or less than your settings give them, like family who can see your map but not your pinned days.">
+          <ShareExceptions people={exceptions} />
         </Group>
         {message && <p className="text-sm text-danger">{message}</p>}
       </div>
@@ -618,6 +625,7 @@ const NowIcon = () => icon(<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 
 const BarIcon = () => icon(<><rect x="2" y="9" width="20" height="6" rx="3" /><path d="M9 9v6M15 9v6" /></>);
 const PinIcon = () => icon(<><path d="M12 17v5" /><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3z" /></>);
 const MapIcon = () => icon(<><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z" /><path d="M9 4v14M15 6v14" /></>);
+const PersonIcon = () => icon(<><circle cx="12" cy="8" r="4" /><path d="M4.5 21a7.5 7.5 0 0 1 15 0" /></>);
 const PeopleIcon = () => icon(<><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14a6.5 6.5 0 0 1 3 6" /></>);
 const NameIcon = () => icon(<><path d="M12 21s-7-6.4-7-11.5a7 7 0 0 1 14 0C19 14.6 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></>);
 const RouteIcon = () => icon(<><circle cx="6" cy="19" r="2.5" /><circle cx="18" cy="5" r="2.5" /><path d="M8.5 19H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5" /></>);
