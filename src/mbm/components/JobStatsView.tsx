@@ -263,7 +263,7 @@ function Grid({ list, span, sort, range, daysSoFar }: { list: JobStat[]; span: s
                 )}
                 {/* (Its settings: Settings → Jobs, opened at it. As Places' cards.) */}
                 <Link
-                  href={`/account/jobs#job-${j.id}`}
+                  href={`/account/jobs/${j.id}`}
                   aria-label={`${j.name} in Settings`}
                   className="-mr-2 grid size-9 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-surface hover:text-ink"
                 >

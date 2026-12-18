@@ -33,40 +33,121 @@ const blank: JobPrefs = { stop_on_commute: null, places: null, start_mode: null,
 const RECENT = 5;
 const STALE_DAYS = 50; // (not used in this long: listed apart, below)
 
-export default function JobsView(props: { jobs: Job[]; categories: Category[]; places: Place[]; needsSql?: boolean; now?: number; events?: CalEvent[]; theme?: string | null; own?: Theme[] }) {
+// Which page: the list, Categories, or one job (deleting: opened at "Delete?").
+export type JobsViewKind = "list" | "categories" | { job: string; deleting?: boolean };
+type Props = { view?: JobsViewKind; jobs: Job[]; categories: Category[]; places: Place[]; needsSql?: boolean; now?: number; events?: CalEvent[]; theme?: string | null; own?: Theme[] };
+
+export default function JobsView(props: Props) {
   const t = themeById(props.theme, props.own);
   return (
     <Swatches.Provider value={{ colors: t?.colors ?? PALETTE, theme: !!t }}>
-      <JobsPage {...props} />
+      {props.view === "categories" ? <CategoriesPage {...props} /> : typeof props.view === "object" ? <JobPage {...props} job={props.view.job} deleting={!!props.view.deleting} /> : <JobsPage {...props} />}
     </Swatches.Provider>
   );
 }
 
-function JobsPage({ jobs, categories, places, needsSql = false, now = 0, events = [], theme, own = [] }: { jobs: Job[]; categories: Category[]; places: Place[]; needsSql?: boolean; now?: number; events?: CalEvent[]; theme?: string | null; own?: Theme[] }) {
-  const [openJob, setOpenJob] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null); // (opened straight at "Delete?")
+// A page's top: where it sits (a link back), its title, what it's for.
+function Head({ back, title, note, children }: { back: { href: string; label: string }; title: ReactNode; note?: string; children?: ReactNode }) {
+  return (
+    <>
+      <PageMark kind="jobs" />
+      <p className="text-sm font-semibold text-muted">
+        <Link href={back.href} className="inline-flex items-center gap-1 hover:text-ink">
+          <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M12.5 4.5 7 10l5.5 5.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          {back.label}
+        </Link>
+      </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
+        {children}
+      </div>
+      {note && <p className="mt-2 max-w-2xl text-muted">{note}</p>}
+    </>
+  );
+}
+
+// Settings → Jobs → one job: its settings, on a page of their own.
+function JobPage({ jobs, categories, places, events = [], job: id, deleting }: Props & { job: string; deleting: boolean }) {
+  const router = useRouter();
+  const job = jobs.find((j) => j.id === id);
+  return (
+    <div className="relative isolate">
+      <Head
+        back={{ href: "/account/jobs", label: "Jobs" }}
+        title={
+          job ? (
+            <span className="flex items-center gap-3">
+              <span className="size-4 shrink-0 rounded-full" style={{ background: job.color }} aria-hidden="true" />
+              {job.name}
+            </span>
+          ) : (
+            "Not found"
+          )
+        }
+      />
+      {job ? (
+        <div className="mt-6 overflow-hidden rounded-card border border-line bg-paper">
+          <JobSettings key={`${job.id}-${deleting}`} job={job} jobs={jobs} categories={categories} places={places} events={events} startDeleting={deleting} onDone={() => router.push("/account/jobs")} />
+        </div>
+      ) : (
+        <p className="mt-4 text-muted">That job isn&apos;t here anymore.</p>
+      )}
+    </div>
+  );
+}
+
+// Settings → Jobs → Categories: each opens in place, and a new one.
+function CategoriesPage({ jobs, categories, places, needsSql = false }: Props) {
   const [openCat, setOpenCat] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  useEffect(() => {
+    if (openCat) reveal(`cat-${openCat}`);
+    else if (adding) reveal("cat-new");
+  }, [openCat, adding]);
+  return (
+    <div className="relative isolate">
+      <Head back={{ href: "/account/jobs", label: "Jobs" }} title="Categories" note="A category gives its jobs one color, and settings they follow unless you change them.">
+        {!adding && !needsSql && (
+          <button type="button" onClick={() => setAdding(true)} className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-accent-ink">
+            New category
+          </button>
+        )}
+      </Head>
+      <div className="mt-6 grid gap-3">
+        {adding && <CategoryCard places={places} jobs={[]} open onToggle={() => setAdding(false)} onDone={() => setAdding(false)} />}
+        {categories.map((c) => (
+          <CategoryCard
+            key={c.id}
+            category={c}
+            places={places}
+            jobs={jobs.filter((j) => j.category_id === c.id)}
+            open={openCat === c.id}
+            onToggle={() => setOpenCat(openCat === c.id ? null : c.id)}
+            onDone={() => setOpenCat(null)}
+          />
+        ))}
+        {categories.length === 0 && !adding && <p className="text-sm text-muted">None yet. A category like School can hold CS577, CS577 DIS and ENTOM201.</p>}
+      </div>
+    </div>
+  );
+}
+
+// Settings → Jobs: your jobs on the left (search, sort, filter; each opens its own page), your
+// color theme and categories on the right.
+function JobsPage({ jobs, categories, places, needsSql = false, now = 0, theme, own = [] }: Props) {
+  const router = useRouter();
   const [q, setQ] = useState("");
   // Sort and filter, like Places. Untouched (most recent, all jobs), it's your 5 most recent.
   const [sort, setSort] = useState<"recent" | "az" | "za" | "oldest">("recent");
   const [show, setShow] = useState("all"); // all | cat:<id> | none | stale | auto
   const catOf = (j: Job) => categories.find((c) => c.id === j.category_id) ?? null;
-  // What you open scrolls to the middle of the screen.
-  useEffect(() => {
-    if (openJob) reveal(`job-${openJob}`);
-  }, [openJob]);
-  useEffect(() => {
-    if (openCat) reveal(`cat-${openCat}`);
-    else if (adding) reveal("cat-new");
-  }, [openCat, adding]);
-  // Linked from an entry's box: /mbm/account/jobs#job-<id> opens that job.
+  // (Old links, /account/jobs#job-<id>: that job's own page now.)
   useEffect(() => {
     const m = window.location.hash.match(/^#job-(.+)$/);
-    if (!m) return;
-    const t = setTimeout(() => setOpenJob(m[1]), 0);
-    return () => clearTimeout(t);
-  }, []);
+    if (m) router.replace(`/account/jobs/${m[1]}`);
+  }, [router]);
 
   const query = q.trim().toLowerCase();
   const stale = (j: Job) => !!now && (!j.last_used_at || +new Date(j.last_used_at) < now - STALE_DAYS * 864e5);
@@ -87,192 +168,178 @@ function JobsPage({ jobs, categories, places, needsSql = false, now = 0, events 
   const found = browsing ? jobs.filter((j) => !stale(j)).slice(0, RECENT) : sorted(jobs.filter((j) => matches(j) && kept(j)));
   const old = browsing ? jobs.filter(stale) : [];
   const showName = show === "none" ? "No category" : show === "stale" ? `Not used in ${STALE_DAYS}+ days` : show === "auto" ? "Start by themselves" : categories.find((c) => `cat:${c.id}` === show)?.name;
-  // (The one you came here for stays in the list.)
-  const opened = openJob && !found.some((j) => j.id === openJob) && !old.some((j) => j.id === openJob) ? jobs.find((j) => j.id === openJob) : undefined;
-  const shown = opened ? [opened, ...found] : found;
+  const shown = found;
   const list = (items: Job[], empty?: string) => (
     <ul className="mt-2 divide-y divide-line overflow-hidden rounded-card border border-line bg-paper">
       {items.map((j) => (
         <li key={j.id} id={`job-${j.id}`} className="group relative scroll-mt-24">
-          <button
-            type="button"
-            disabled={needsSql}
-            onClick={() => {
-              setDeleting(null);
-              setOpenJob(openJob === j.id ? null : j.id);
-            }}
-            aria-expanded={openJob === j.id}
-            className="flex w-full items-center gap-3 rounded-[inherit] px-5 py-3.5 pr-24 text-left outline-none hover:bg-surface/60 focus-visible:bg-surface/60 disabled:cursor-default"
+          <Link
+            href={needsSql ? "#" : `/account/jobs/${j.id}`}
+            aria-disabled={needsSql}
+            className="flex w-full items-center gap-3 rounded-[inherit] px-5 py-3.5 pr-24 text-left outline-none hover:bg-surface/60 focus-visible:bg-surface/60"
           >
             <span className="size-3.5 shrink-0 rounded-full" style={{ background: j.color }} aria-hidden="true" />
             <span className="min-w-0 flex-1 truncate font-semibold">{j.name}</span>
             <span className="hidden max-w-[50%] truncate text-sm text-muted sm:block">{short(j, catOf(j), places)}</span>
             {catOf(j) && <span className="shrink-0 rounded-full bg-surface px-2.5 py-0.5 text-xs font-semibold">{catOf(j)!.name}</span>}
-          </button>
+          </Link>
           {/* Edit and delete, on the right when you point at it. */}
           {!needsSql && (
             <span className="absolute right-3 top-[1.6rem] flex -translate-y-1/2 gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-              <IconButton
-                label={`Edit ${j.name}`}
-                onClick={() => {
-                  setDeleting(null);
-                  setOpenJob(j.id);
-                }}
-              >
+              <IconButton label={`Edit ${j.name}`} onClick={() => router.push(`/account/jobs/${j.id}`)}>
                 <path d="M4 20h4L19 9l-4-4L4 16v4z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
               </IconButton>
               <IconButton
                 label={`Delete ${j.name}`}
                 danger
-                onClick={() => {
-                  setDeleting(j.id);
-                  setOpenJob(j.id);
-                }}
+                onClick={() => router.push(`/account/jobs/${j.id}?delete=1`)}
               >
                 <path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
               </IconButton>
             </span>
           )}
-          {openJob === j.id && <JobSettings key={`${j.id}-${deleting === j.id}`} job={j} jobs={jobs} categories={categories} places={places} events={events} startDeleting={deleting === j.id} onDone={() => setOpenJob(null)} />}
         </li>
       ))}
       {items.length === 0 && empty && <li className="px-5 py-4 text-sm text-muted">{empty}</li>}
     </ul>
   );
 
+  const t = themeById(theme, own);
   return (
     <div className="relative isolate">
-      <PageMark kind="jobs" />
-      <p className="text-sm font-semibold text-muted">
-        <Link href="/account" className="hover:text-ink">
-          Settings
-        </Link>
-      </p>
-      <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">Jobs</h1>
-      <p className="mt-2 max-w-2xl text-muted">Choose where each job happens, and whether it starts and stops by itself. Put jobs in a category to give them one color and the same settings.</p>
+      <Head
+        back={{ href: "/account", label: "Settings" }}
+        title="Jobs"
+        note="Choose where each job happens, and whether it starts and stops by itself. Put jobs in a category to give them one color and the same settings."
+      />
       {needsSql && (
         <p role="alert" className="mt-4 rounded-control bg-surface px-4 py-3 text-sm text-danger">
           Run 043_jobs_and_categories.sql, then 044_clearer_jobs.sql, in Supabase to use this page.
         </p>
       )}
-      {/* The color theme: its own page, a row here. */}
-      {theme !== undefined && !needsSql && (
-        <Link href="/account/jobs/colors" className="group mt-8 flex items-center gap-4 rounded-card border border-line bg-paper px-5 py-4 transition-colors hover:bg-surface/60">
-          <span className="min-w-0 flex-1">
-            <span className="block font-semibold">Color theme</span>
-            <span className="block text-sm text-muted">{themeById(theme, own)?.name ?? "None yet: pick one to color every job and category"}</span>
-          </span>
-          <span className="flex h-3 w-28 shrink-0 overflow-hidden rounded-full" aria-hidden="true">
-            {(themeById(theme, own)?.colors ?? PALETTE).slice(0, 8).map((c) => (
-              <span key={c} className="flex-1" style={{ background: c }} />
-            ))}
-          </span>
-          <svg viewBox="0 0 20 20" className="size-4 shrink-0 text-muted transition-transform group-hover:translate-x-0.5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <path d="M7.5 4.5 13 10l-5.5 5.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </Link>
-      )}
-
-      {/* Jobs: a search, with your 5 most recent before you type (or sort or filter them all). */}
-      <section className="mt-8">
-        <div className="relative">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted">
-            <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2.2" />
-            <path d="M20 20l-3.5-3.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-          </svg>
-          <input
-            type="search"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && setQ("")}
-            placeholder={`Search your ${jobs.length} jobs…`}
-            aria-label="Search your jobs"
-            className="w-full rounded-full border border-line bg-paper py-3 pl-11 pr-11 outline-none focus:border-ink [&::-webkit-search-cancel-button]:hidden"
-          />
-          {q && <ClearSearch onClear={() => setQ("")} />}
-        </div>
-        <div className="mt-4 flex items-center justify-between gap-3">
-          <p className="text-sm font-semibold text-muted">{browsing ? "Used most recently" : query ? `${found.length} found` : `${found.length} ${found.length === 1 ? "job" : "jobs"}`}</p>
-          <div className="flex items-center gap-1.5">
-            {show !== "all" && (
-              <button
-                type="button"
-                onClick={() => setShow("all")}
-                aria-label={`Stop showing only ${showName}`}
-                className="flex items-center gap-1.5 rounded-full bg-ink py-1 pl-3 pr-2 text-sm font-semibold text-paper"
-              >
-                {showName}
-                <span aria-hidden="true" className="text-paper/70">
-                  ×
-                </span>
-              </button>
-            )}
-            <Menu
-              label="Sort"
-              icon={<path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />}
-              value={sort}
-              onPick={(v) => setSort(v as typeof sort)}
-              options={[
-                ["recent", "Used most recently"],
-                ["oldest", "Used longest ago"],
-                ["az", "A to Z"],
-                ["za", "Z to A"],
-              ]}
+      <div className="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        {/* Jobs: a search, with your 5 most recent before you type (or sort or filter them all). */}
+        <section className="min-w-0">
+          <div className="relative">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted">
+              <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2.2" />
+              <path d="M20 20l-3.5-3.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+            </svg>
+            <input
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => e.key === "Escape" && setQ("")}
+              placeholder={`Search your ${jobs.length} jobs…`}
+              aria-label="Search your jobs"
+              className="w-full rounded-full border border-line bg-paper py-3 pl-11 pr-11 outline-none focus:border-ink [&::-webkit-search-cancel-button]:hidden"
             />
-            <Menu
-              label="Filter"
-              active={show !== "all"}
-              icon={<path d="M4 5h16l-6 7.5V19l-4 1.5v-8L4 5z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />}
-              value={show}
-              onPick={setShow}
-              options={[
-                ["all", "All jobs"],
-                ...categories.map((c) => [`cat:${c.id}`, c.name] as const),
-                ["none", "No category"],
-                ["auto", "Start by themselves"],
-                ["stale", `Not used in ${STALE_DAYS}+ days`],
-              ]}
-            />
+            {q && <ClearSearch onClear={() => setQ("")} />}
           </div>
-        </div>
-        {list(shown, query ? `No job called “${q.trim()}”.` : browsing ? "No jobs yet. They appear here once you track something." : "No jobs here.")}
-        {old.length > 0 && (
-          <>
-            <p className="mt-6 text-sm font-semibold text-muted">
-              Not used in {STALE_DAYS}+ days · {old.length}
-            </p>
-            {list(old)}
-          </>
-        )}
-      </section>
-
-      {/* Categories */}
-      <section className="mt-10">
-        <div className="flex items-end justify-between gap-3">
-          <h2 className="font-display text-xl font-semibold">Categories</h2>
-          {!adding && !needsSql && (
-            <button type="button" onClick={() => setAdding(true)} className="rounded-control px-3 py-2 text-sm font-semibold ring-1 ring-line hover:bg-surface">
-              New category
-            </button>
+          <div className="mt-4 flex items-center justify-between gap-3">
+            <p className="text-sm font-semibold text-muted">{browsing ? "Used most recently" : query ? `${found.length} found` : `${found.length} ${found.length === 1 ? "job" : "jobs"}`}</p>
+            <div className="flex items-center gap-1.5">
+              {show !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => setShow("all")}
+                  aria-label={`Stop showing only ${showName}`}
+                  className="flex items-center gap-1.5 rounded-full bg-ink py-1 pl-3 pr-2 text-sm font-semibold text-paper"
+                >
+                  {showName}
+                  <span aria-hidden="true" className="text-paper/70">
+                    ×
+                  </span>
+                </button>
+              )}
+              <Menu
+                label="Sort"
+                icon={<path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />}
+                value={sort}
+                onPick={(v) => setSort(v as typeof sort)}
+                options={[
+                  ["recent", "Used most recently"],
+                  ["oldest", "Used longest ago"],
+                  ["az", "A to Z"],
+                  ["za", "Z to A"],
+                ]}
+              />
+              <Menu
+                label="Filter"
+                active={show !== "all"}
+                icon={<path d="M4 5h16l-6 7.5V19l-4 1.5v-8L4 5z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />}
+                value={show}
+                onPick={setShow}
+                options={[
+                  ["all", "All jobs"],
+                  ...categories.map((c) => [`cat:${c.id}`, c.name] as const),
+                  ["none", "No category"],
+                  ["auto", "Start by themselves"],
+                  ["stale", `Not used in ${STALE_DAYS}+ days`],
+                ]}
+              />
+            </div>
+          </div>
+          {list(shown, query ? `No job called “${q.trim()}”.` : browsing ? "No jobs yet. They appear here once you track something." : "No jobs here.")}
+          {old.length > 0 && (
+            <>
+              <p className="mt-6 text-sm font-semibold text-muted">
+                Not used in {STALE_DAYS}+ days · {old.length}
+              </p>
+              {list(old)}
+            </>
           )}
-        </div>
-        <div className="mt-3 grid gap-3">
-          {adding && <CategoryCard places={places} jobs={[]} open onToggle={() => setAdding(false)} onDone={() => setAdding(false)} />}
-          {categories.map((c) => (
-            <CategoryCard
-              key={c.id}
-              category={c}
-              places={places}
-              jobs={jobs.filter((j) => j.category_id === c.id)}
-              open={openCat === c.id}
-              onToggle={() => setOpenCat(openCat === c.id ? null : c.id)}
-              onDone={() => setOpenCat(null)}
-            />
-          ))}
-          {categories.length === 0 && !adding && <p className="text-sm text-muted">None yet. A category like School can hold CS577, CS577 DIS and ENTOM201.</p>}
-        </div>
-      </section>
+        </section>
+
+        {/* Look & groups: your color theme and categories, each its own page. */}
+        {!needsSql && (
+          <aside className="overflow-hidden rounded-card border border-line bg-paper lg:sticky lg:top-24 max-lg:order-first">
+            <div className="bg-accent px-5 py-4 text-accent-ink">
+              <h2 className="font-display text-lg font-semibold">Look &amp; groups</h2>
+              <p className="text-sm text-accent-ink/75">How your jobs look, and what they&apos;re grouped in.</p>
+            </div>
+            <ul className="divide-y divide-line">
+              {theme !== undefined && (
+                <li>
+                  <GroupLink href="/account/jobs/colors" title="Color theme" note={t?.name ?? "None yet"}>
+                    <span className="flex h-3 w-20 shrink-0 overflow-hidden rounded-full" aria-hidden="true">
+                      {(t?.colors ?? PALETTE).slice(0, 8).map((c) => (
+                        <span key={c} className="flex-1" style={{ background: c }} />
+                      ))}
+                    </span>
+                  </GroupLink>
+                </li>
+              )}
+              <li>
+                <GroupLink href="/account/jobs/categories" title="Categories" note={categories.length ? `${categories.length} ${categories.length === 1 ? "category" : "categories"}` : "None yet"}>
+                  <span className="flex shrink-0 -space-x-1" aria-hidden="true">
+                    {categories.slice(0, 5).map((c) => (
+                      <span key={c.id} className="size-3.5 rounded-full ring-2 ring-paper" style={{ background: c.color }} />
+                    ))}
+                  </span>
+                </GroupLink>
+              </li>
+            </ul>
+          </aside>
+        )}
+      </div>
     </div>
+  );
+}
+
+// A row in Look & groups: what it is, a line about it, a little picture, and an arrow.
+function GroupLink({ href, title, note, children }: { href: string; title: string; note: string; children: ReactNode }) {
+  return (
+    <Link href={href} className="group flex items-center gap-3 px-5 py-4 transition-colors hover:bg-surface/60">
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold">{title}</span>
+        <span className="block truncate text-sm text-muted">{note}</span>
+      </span>
+      {children}
+      <svg viewBox="0 0 20 20" className="size-4 shrink-0 text-muted transition-transform group-hover:translate-x-0.5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+        <path d="M7.5 4.5 13 10l-5.5 5.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </Link>
   );
 }
 
