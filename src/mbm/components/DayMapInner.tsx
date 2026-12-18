@@ -3383,7 +3383,7 @@ function coveredIn(box: HTMLElement | null) {
 // opens, or grows, e.g. search results), the map slides so it's all in view.
 // Where you are now, like Find My: your picture in a white bubble, its point on the spot, with a
 // dot there pulsing in the colour of what you're doing. (No picture: your initial.)
-// At a stop, its point touches the stop's own dot (no second dot), which pulses.
+// At a stop, its point is in the middle of the stop's own dot (no second dot), which pulses.
 // The pulse: at a stop, from the middle of the stop's own dot (dot: its size), outwards; on the
 // move, from your picture itself (its point on the spot).
 function MeHere({ at, color, me, onStop = false, dot = 32 }: { at: Spot; color: string; me: { avatar: string | null; name: string | null } | null; onStop?: boolean; dot?: number }) {
@@ -3400,9 +3400,10 @@ function MeHere({ at, color, me, onStop = false, dot = 32 }: { at: Spot; color: 
           <path d="M0 0h16L9.2 8.2a1.6 1.6 0 0 1-2.4 0z" fill="#fff" />
         </svg>
         {onStop && (
-          // (Over the stop's dot: just the pulse, from its middle.)
-          <span className="relative grid place-items-center" style={{ width: dot, height: dot }}>
-            <span className="mbm-me-ping absolute inline-flex rounded-full" style={{ background: color, width: dot, height: dot }} />
+          // (Its point in the middle of the stop's dot: half a dot's room under it, the pulse
+          // centred on its bottom, which is the spot. Dec 18: it stopped at the dot's top edge.)
+          <span className="relative block" style={{ width: dot, height: dot / 2 }}>
+            <span className="mbm-me-ping absolute left-0 top-0 inline-flex rounded-full" style={{ background: color, width: dot, height: dot }} />
           </span>
         )}
       </span>
