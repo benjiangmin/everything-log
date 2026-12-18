@@ -144,10 +144,6 @@ function DayMapAll({
 }) {
   const viewOnly = useContext(ViewOnly);
   const [open, setOpen] = useState<Visit | null>(null);
-  // A dot that's more than one stop today (Chipotle at noon, and "Chipotle" at 9 PM that was
-  // really Popeyes, drawn on the same spot): which one you mean, first. (Dec 17: clicking just
-  // opened whichever was drawn on top.)
-  const [choosing, setChoosing] = useState<{ at: Visit; list: Visit[] } | null>(null);
   // A change to a stop under way (busy): its panel closes at once, its dot pulses, and a note up in
   // the corner says what's happening; what went wrong, if anything, for a few seconds after.
   const [busy, setBusy] = useState<{ id: string; text: string; error?: boolean } | null>(null);
@@ -438,16 +434,19 @@ function DayMapAll({
   };
   // The stop whose panel is open: its time stays outlined on the day bar (and comes back there
   // when you stop pointing at something else), so you see just which stretch you're changing.
+  // (Only while you're changing a stop that's one of several here: the one you're pointing at or
+  // picked. Sent only when it changes: each send re-draws the whole day page.)
   const heldSpan = useRef<{ start: number; end: number }[] | null>(null);
-  const spanOf = (v: Visit) => [{ start: +new Date(v.arrived_at), end: v.departed_at ? +new Date(v.departed_at) : Date.now() }];
   const hold = (v: Visit | null) => {
-    heldSpan.current = v ? spanOf(v) : null;
-    onPointer?.(heldSpan.current);
+    const next = v ? [{ start: +new Date(v.arrived_at), end: v.departed_at ? +new Date(v.departed_at) : +new Date(v.arrived_at) + 60_000 }] : null;
+    if (JSON.stringify(next) === JSON.stringify(heldSpan.current)) return;
+    heldSpan.current = next;
+    onPointer?.(next);
   };
   useEffect(() => {
-    hold(open);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- (just when another stop opens, or the "which one?" goes)
-  }, [open?.id, !!choosing]);
+    if (!open) hold(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- (just when the panel closes)
+  }, [open?.id]);
   const where = (e: { clientX: number; clientY: number }) => {
     const r = box.current?.getBoundingClientRect();
     return r ? { x: e.clientX - r.left, y: e.clientY - r.top } : { x: 0, y: 0 };
@@ -699,16 +698,7 @@ function DayMapAll({
                 onClick={() => {
                   if (gestures === "none" || viewOnly || v.arriving) return; // (not saved yet: nothing to edit)
                   point(null);
-                  const all = samePlace(visits, v)
-                    .filter((x) => !x.arriving && Math.hypot((x.lat - v.lat) * 111_000, (x.lng - v.lng) * 111_000 * Math.cos((v.lat * Math.PI) / 180)) < 25)
-                    .sort((a, b) => +new Date(a.arrived_at) - +new Date(b.arrived_at));
-                  if (all.length > 1) {
-                    setOpen(null);
-                    setChoosing({ at: v, list: all });
-                  } else {
-                    setChoosing(null);
-                    setOpen(v);
-                  }
+                  setOpen(v);
                 }}
                 onMouseEnter={(e) => gestures !== "none" && open?.id !== v.id && point({ trips: [], stops: samePlace(visits, v).map((x) => x.id), ...overStop(e.currentTarget, v) })}
                 onMouseLeave={() => point(null)}
@@ -792,21 +782,6 @@ function DayMapAll({
             </KeepInView>
           </InfoWindow>
         )}
-        {choosing && !open && (
-          <InfoWindow position={{ lat: choosing.at.lat, lng: choosing.at.lng }} pixelOffset={[0, -(DOT + 12)]} onCloseClick={() => setChoosing(null)} headerDisabled>
-            <KeepInView>
-              <WhichStop
-                list={choosing.list}
-                tz={tz}
-                onShow={(v) => hold(v)}
-                onPick={(v) => {
-                  setChoosing(null);
-                  setOpen(v);
-                }}
-              />
-            </KeepInView>
-          </InfoWindow>
-        )}
         {open && (
           <InfoWindow position={{ lat: open.lat, lng: open.lng }} pixelOffset={[0, -(DOT + 12)]} onCloseClick={() => setOpen(null)} headerDisabled>
             <KeepInView>
@@ -814,6 +789,12 @@ function DayMapAll({
                 key={open.id}
                 visit={open}
                 tz={tz}
+                // (Every stop today on this same dot: if there's more than one, changing the stop
+                // asks which.)
+                here={samePlace(visits, open)
+                  .filter((x) => !x.arriving && Math.hypot((x.lat - open.lat) * 111_000, (x.lng - open.lng) * 111_000 * Math.cos((open.lat * Math.PI) / 180)) < 25)
+                  .sort((a, b) => +new Date(a.arrived_at) - +new Date(b.arrived_at))}
+                onShow={hold}
                 onDone={() => setOpen(null)}
                 work={(text, job) => {
                   setOpen(null);
@@ -862,7 +843,6 @@ function DayMapAll({
           const at = e.detail.latLng;
           if (!moving) {
             setOpen(null); // (a click off the stop closes its popup; a drag doesn't)
-            setChoosing(null);
             // Clicked a trip: its menu (the untracked one first, where paths overlap).
             const under = pointed ? trips.filter((x) => pointed.trips.includes(x.key)) : [];
             const t = under.find((x) => tripRow(x, blocks, activities, tz).untracked) ?? under[0];
@@ -2252,46 +2232,19 @@ function WholeDay({ onClick, bottom = 0, beside = null }: { onClick: () => void;
 // Mochi at Pink Flamingo, Dec 16.) A stop with no place yet: just naming it.
 // (Google's popup pads only its left side; the extra right padding below evens it out.)
 // (work: hands the saving over, the panel closing at once; the map shows it's under way.)
-// A dot that's several of today's stops: each one by its time, to pick the one you mean. Pointing
-// at one outlines it on the day bar.
-function WhichStop({ list, tz, onShow, onPick }: { list: Visit[]; tz: string; onShow: (v: Visit | null) => void; onPick: (v: Visit) => void }) {
-  const [now] = useState(() => Date.now()); // (one still going: up to when this opened)
-  const name = list[0].place ?? list[0].auto_name ?? "this spot";
-  return (
-    <div className="flex w-72 flex-col gap-2 p-1 pr-4 font-sans" onMouseLeave={() => onShow(null)}>
-      <p className="px-0.5 text-sm text-[#2b1c14]">
-        You were at <b>{name}</b> {list.length} times. Which one?
-      </p>
-      <div className="flex flex-col gap-1">
-        {list.map((v) => (
-          <button
-            key={v.id}
-            type="button"
-            onMouseEnter={() => onShow(v)}
-            onFocus={() => onShow(v)}
-            onClick={() => onPick(v)}
-            className="flex items-center justify-between gap-2 rounded-[10px] bg-[#f0e7db] px-2.5 py-2 text-left text-sm text-[#2b1c14] transition-colors hover:bg-[#e6d8c6]"
-          >
-            <TimeSpan start={+new Date(v.arrived_at)} end={v.departed_at ? +new Date(v.departed_at) : null} now={now} tz={tz} />
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-[#86705f]">
-              <path d="M9 5l7 7-7 7" />
-            </svg>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 function NameStop({
   visit,
   tz,
+  here,
+  onShow,
   onDone,
   onMove,
   work,
 }: {
   visit: Visit;
   tz: string;
+  here: Visit[];
+  onShow: (v: Visit | null) => void; // (outlines it on the day bar)
   onDone: () => void;
   onMove: () => void;
   work: (text: string, job: () => Promise<{ ok: boolean; message?: string }>) => void;
@@ -2300,7 +2253,6 @@ function NameStop({
   const legacy = visit.placeReal === undefined; // (047 not run yet: just a name)
   const atPlace = !legacy && !!visit.placeId;
   const [tab, setTab] = useState<"stop" | "place">("stop");
-  const today = useState(() => new Date(visit.arrived_at).toDateString() === new Date().toDateString())[0];
   const [now] = useState(() => Date.now()); // (still going: up to when this opened)
   const mode = !atPlace ? "name" : tab;
   // Naming (no place yet), or the place (Place tab): your name for it, and the actual place.
@@ -2310,6 +2262,10 @@ function NameStop({
   const [searching, setSearching] = useState(!legacy && !visit.placeReal);
   // Wrong place (Stop tab): where you really were, and your name for it.
   const [wrong, setWrong] = useState(false);
+  // Several stops on this dot today: which one you're changing (asked once you say it was wrong).
+  const many = here.length > 1;
+  const [chosen, setChosen] = useState<Visit | null>(null);
+  const target = many ? chosen : visit;
   const [there, setThere] = useState<Found | null>(null);
   const [thereName, setThereName] = useState("");
   const [places, setPlaces] = useState<PlaceLite[]>([]);
@@ -2378,7 +2334,7 @@ function NameStop({
   }, [legacy, atPlace, visit.placeReal, visit.auto_name, visit.lat, visit.lng, placesLib]);
   const linked = real ? { name: real.label, address: real.detail } : (visit.placeReal ?? null);
   const changed =
-    mode === "stop" ? wrong && (!!there || !!thereName.trim()) : own.trim() !== startOwn.trim() || !!real;
+    mode === "stop" ? wrong && !!target && (!!there || !!thereName.trim()) : own.trim() !== startOwn.trim() || !!real;
   // Saving: the panel closes at once, the stop's dot pulses and the map says what's happening
   // (work). Checking a picked place is next to where the phone had you happens in the background
   // too: it's a trip to the server, and it held the panel open with nothing to show for it, Dec 17.
@@ -2386,11 +2342,12 @@ function NameStop({
   const save = () => {
     setMessage(null);
     if (mode === "stop") {
-      if (!wrong) return;
+      if (!wrong || !target) return;
       const pick = there;
       const name = thereName.trim() ? thereName : null;
+      const id = target.id;
       work("Changing stop…", async () => {
-        const far = pick ? await pickIsNear({ visitId: visit.id }, pick) : null;
+        const far = pick ? await pickIsNear({ visitId: id }, pick) : null;
         if (far) {
           const ok = await confirm({
             title: `Use ${pick?.label ?? "it"} anyway?`,
@@ -2399,7 +2356,7 @@ function NameStop({
           });
           if (!ok) return { ok: true };
         }
-        return stopWasReally(visit.id, name, pick ?? null);
+        return stopWasReally(id, name, pick ?? null);
       });
       return;
     }
@@ -2498,11 +2455,6 @@ function NameStop({
       }}
       className="flex w-72 flex-col gap-2 p-1 pr-4 font-sans"
     >
-      {/* Which stop: its time (outlined on the day bar too). */}
-      <p className="flex items-center gap-1.5 px-0.5 text-xs font-semibold text-[#3e281b]">
-        <TimeSpan start={+new Date(visit.arrived_at)} end={visit.departed_at ? +new Date(visit.departed_at) : null} now={now} tz={tz} />
-        {!today && <span className="font-normal text-[#86705f]">{new Date(visit.arrived_at).toLocaleDateString([], { month: "short", day: "numeric", timeZone: tz })}</span>}
-      </p>
       {atPlace ? (
         <>
           {/* Stop (this visit) or Place (the place, all its visits). */}
@@ -2570,45 +2522,65 @@ function NameStop({
                   <span className={`block truncate text-sm font-semibold ${wrong ? "" : "text-[#2b1c14]"}`}>{placeName}</span>
                   {placeDetail && <span className="block truncate text-xs text-[#86705f]">{placeDetail}</span>}
                 </span>
-                <button
-                  type="button"
-                  aria-label={wrong ? "It was right" : "Wrong place"}
-                  title={wrong ? "It was right" : "Wrong place"}
-                  aria-pressed={wrong}
-                  onClick={() => {
-                    setWrong((w) => !w);
-                    setThere(null);
-                    setThereName("");
-                    setMessage(null);
-                  }}
-                  className={`grid size-8 shrink-0 place-items-center rounded-full transition-colors ${
-                    wrong ? "bg-[#faf6f0] text-[#3e281b] ring-1 ring-[#e2d5c4] hover:bg-[#f0e7db]" : "text-[#86705f] hover:bg-[#e6dccd] hover:text-[#a3473a]"
-                  }`}
-                >
-                  <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    {wrong ? (
-                      <path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
-                    ) : (
-                      <>
-                        <path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z" />
-                        <circle cx="12" cy="11" r="2.2" />
-                        <path d="M4 3l16 18" />
-                      </>
-                    )}
-                  </svg>
-                </button>
               </div>
               {!wrong && (
-                <p className="px-0.5 text-xs text-[#86705f]">
-                  Weren&apos;t actually at {placeName} then? Change just this stop.
-                </p>
+                <div className="px-0.5 text-xs text-[#86705f]">
+                  <p>Weren&apos;t actually at {placeName}?</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWrong(true);
+                      setThere(null);
+                      setThereName("");
+                      setMessage(null);
+                    }}
+                    className="mt-0.5 font-semibold text-[#3e281b] underline underline-offset-2 hover:text-[#2b1c14]"
+                  >
+                    Change this stop
+                  </button>
+                </div>
               )}
               {wrong && (
                 <>
                   <svg viewBox="0 0 24 24" className="mx-auto -my-1 size-4 text-[#86705f]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M12 5v14M6 13l6 6 6-6" />
                   </svg>
-                  {there ? (
+                  {/* More than one stop on this dot today: which one, by its time (pointing at one
+                      outlines it on the day bar). Picked: just that one, then the rest. */}
+                  {many && (
+                    <div className="flex flex-col gap-1" onMouseLeave={() => onShow(chosen)}>
+                      {!chosen && (
+                        <p className="px-0.5 text-xs text-[#86705f]">
+                          <b className="text-[#2b1c14]">{here.length} stops</b> detected here. Which one?
+                        </p>
+                      )}
+                      {(chosen ? [chosen] : here).map((v) => (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onMouseEnter={() => onShow(v)}
+                          onFocus={() => onShow(v)}
+                          onClick={() => {
+                            setChosen(chosen ? null : v);
+                            onShow(chosen ? null : v);
+                          }}
+                          aria-pressed={chosen?.id === v.id}
+                          className={`flex items-center justify-between gap-2 rounded-[10px] px-2.5 py-2 text-left text-sm transition-colors ${
+                            chosen ? "bg-[#3e281b] text-[#faf6f0]" : "bg-[#f0e7db] text-[#2b1c14] hover:bg-[#e6d8c6]"
+                          }`}
+                        >
+                          <TimeSpan start={+new Date(v.arrived_at)} end={v.departed_at ? +new Date(v.departed_at) : null} now={now} tz={tz} />
+                          {chosen && <span className="text-xs font-semibold underline underline-offset-2">Change</span>}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {many && chosen && (
+                    <svg viewBox="0 0 24 24" className="mx-auto -my-1 size-4 text-[#86705f]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M12 5v14M6 13l6 6 6-6" />
+                    </svg>
+                  )}
+                  {many && !chosen ? null : there ? (
                     <div className="flex items-start gap-2 rounded-[10px] bg-[#f0e7db] px-2.5 py-2">
                       <svg viewBox="0 0 24 24" className="mt-0.5 size-4 shrink-0 text-[#3e281b]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                         <path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z" />
@@ -2635,13 +2607,15 @@ function NameStop({
                       onPick={(p) => setThere(p)}
                     />
                   )}
-                  <input
-                    value={thereName}
-                    onChange={(e) => setThereName(e.target.value)}
-                    placeholder={there ? `Your name for it (else “${there.label}”)` : "Your name for it (optional)"}
-                    maxLength={80}
-                    className={field}
-                  />
+                  {(!many || chosen) && (
+                    <input
+                      value={thereName}
+                      onChange={(e) => setThereName(e.target.value)}
+                      placeholder={there ? `Your name for it (else “${there.label}”)` : "Your name for it (optional)"}
+                      maxLength={80}
+                      className={field}
+                    />
+                  )}
                 </>
               )}
             </>
