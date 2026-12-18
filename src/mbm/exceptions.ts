@@ -18,6 +18,7 @@ export function generalSees(set: string | undefined, part: ExceptionPart, p: { f
   const follower = !!p.follows_me;
   const mutual = follower && !!p.following;
   if (v === "nobody") return false;
+  if (v === "close") return follower && !!p.close;
   if (part === "map") return v === "close" ? follower && !!p.close : v === "mutuals" ? mutual : v === "followers" ? follower : false;
   return v === "anyone" || (v === "followers" && follower) || (v === "mutuals" && mutual);
 }

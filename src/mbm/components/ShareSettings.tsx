@@ -25,6 +25,7 @@ const WHO: { id: Who; label: string }[] = [
 ];
 const PEOPLE = [
   { id: "nobody", label: "Nobody" },
+  { id: "close", label: "Close friends" }, // (150)
   { id: "mutuals", label: "Mutuals" },
   { id: "followers", label: "Followers" },
   { id: "anyone", label: "Anyone" },
@@ -52,6 +53,7 @@ const ONOFF = [
 // close friends: the most anyone can see.)
 function sees(set: string, who: Who, map = false): boolean {
   if (set === "nobody") return false;
+  if (set === "close") return who === "close";
   if (map) return set === "close" ? who === "close" : set === "mutuals" ? who === "mutual" || who === "close" : who !== "anyone";
   if (set === "anyone") return true;
   if (set === "followers") return who !== "anyone";
