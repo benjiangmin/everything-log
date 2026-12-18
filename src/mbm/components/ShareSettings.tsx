@@ -33,6 +33,14 @@ const MAP_PEOPLE = [
   { id: "mutuals", label: "Mutuals" },
   { id: "followers", label: "Followers" },
 ] as const;
+// What each choice means, in words: shown over it when you point at it a moment.
+const MEANS: Record<string, string> = {
+  nobody: "Only you can see this.",
+  close: "Only mutuals you've added to your close friends, on Social.",
+  mutuals: "People you follow who follow you back.",
+  followers: "Everyone who follows you, whether or not you follow them.",
+  anyone: "Anyone on Minute by Minute, even people who don't follow you.",
+};
 const ONOFF = [
   { id: "on", label: "Show" },
   { id: "off", label: "Hide" },
@@ -202,7 +210,7 @@ export default function ShareSettings({
               ))}
             </ItemList>
             <AddRow label="Pin a day">
-              <DatePicker value={day} max={yesterday(today)} onChange={setDay} label="A day to pin" className="w-56" />
+              <DatePicker value={day} max={yesterday(today)} onChange={setDay} label="A day to pin" placeholder="" className="w-56" />
               <button
                 type="button"
                 disabled={pending || !day || pinned.includes(day)}
@@ -258,9 +266,10 @@ function Group({ icon, title, note, children }: { icon: ReactNode; title: string
   return (
     <section className="rounded-card border border-line bg-paper p-6 sm:p-7">
       <div className="flex items-start gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-surface text-ink">{icon}</span>
+        {/* (Each part's heading in brown, so the parts stand apart.) */}
+        <span className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-[#8a5a3c]/12 text-[#8a5a3c]">{icon}</span>
         <div>
-          <h2 className="font-display text-xl font-semibold">{title}</h2>
+          <h2 className="font-display text-xl font-semibold text-[#8a5a3c]">{title}</h2>
           {note && <p className="mt-0.5 text-sm text-muted">{note}</p>}
         </div>
       </div>
@@ -301,17 +310,27 @@ function Buttons<T extends string>({
   return (
     <div role="radiogroup" aria-label={label} className={`inline-flex w-fit max-w-full flex-wrap rounded-control bg-surface p-1 ${small ? "text-xs" : "text-sm"}`}>
       {options.map((o) => (
-        <button
-          key={o.id}
-          type="button"
-          role="radio"
-          aria-checked={value === o.id}
-          disabled={disabled}
-          onClick={() => value !== o.id && onPick(o.id)}
-          className={`rounded-[9px] font-semibold transition-colors disabled:cursor-not-allowed ${small ? "px-2.5 py-1" : "px-3.5 py-2"} ${value === o.id ? "bg-paper text-ink shadow-sm" : "text-muted hover:text-ink"}`}
-        >
-          {o.label}
-        </button>
+        <span key={o.id} className="group/opt relative">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={value === o.id}
+            disabled={disabled}
+            onClick={() => value !== o.id && onPick(o.id)}
+            className={`rounded-[9px] font-semibold transition-colors disabled:cursor-not-allowed ${small ? "px-2.5 py-1" : "px-3.5 py-2"} ${value === o.id ? "bg-paper text-ink shadow-sm" : "text-muted hover:text-ink"}`}
+          >
+            {o.label}
+          </button>
+          {/* (Who that is, in words, before you pick it.) */}
+          {MEANS[o.id] && !small && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute left-1/2 top-full z-30 mt-2 w-56 -translate-x-1/2 rounded-[12px] bg-paper px-3 py-2 text-xs font-normal leading-snug text-ink opacity-0 shadow-lg ring-1 ring-line transition-opacity duration-150 group-hover/opt:opacity-100 group-hover/opt:delay-[300ms] motion-reduce:transition-none"
+            >
+              {MEANS[o.id]}
+            </span>
+          )}
+        </span>
       ))}
     </div>
   );

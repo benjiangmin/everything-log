@@ -13,8 +13,7 @@ const field = "w-full rounded-control border border-line bg-paper px-3 py-2.5 te
 // (each one you leave out uses everyone's average instead).
 // (split: Settings → About you's own layout, two boxes, one over the other, one row each: you,
 // and how you live. Elsewhere (the Future page's "Edit your details"), the plain grid.)
-type Sleep = { perDay: number; days: number } | null; // (seconds a day, over that many tracked days)
-export default function AboutYouForm({ profile, onDone, split = false, sleep = null }: { profile: Profile | null; onDone?: () => void; split?: boolean; sleep?: Sleep }) {
+export default function AboutYouForm({ profile, onDone, split = false }: { profile: Profile | null; onDone?: () => void; split?: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
@@ -26,7 +25,7 @@ export default function AboutYouForm({ profile, onDone, split = false, sleep = n
       onDone?.();
       router.refresh();
     });
-  if (split) return <Split profile={profile} pending={pending} message={message} save={save} sleep={sleep} />;
+  if (split) return <Split profile={profile} pending={pending} message={message} save={save} />;
   return (
     <form action={save} className="grid gap-4 sm:grid-cols-2">
       <label className="grid gap-1.5 text-sm font-semibold">
@@ -100,7 +99,6 @@ const INFO = {
   state: `Where you live matters too: from ${lo[1].toFixed(1)} years in ${lo[0]} to ${hi[1].toFixed(1)} in ${hi[0]}, against 77.5 for the U.S. (CDC state life tables, 2022.)`,
   education: "People with a bachelor's live about 11 years longer than those who didn't finish high school: 84.2 years against 73.5, counted from age 25. (IHME, Lancet Public Health, 2025.)",
   smoking: "Smoking now takes more than 10 years off, against never smoking. Quitting before 35 gives back about 10 of them. (Jha et al., NEJM, 2013.)",
-  sleep: "Sleeping under 7 hours a night is linked to about a 14% higher risk of death than 7 to 8 hours, and 9 hours or more to about 34% higher. It's shown here, not counted in your years: studies give it as risk, not years. (79 studies, GeroScience, 2025.)",
   weight: "Against a healthy weight (BMI 18.5 to 25): overweight costs about 1 year, obesity 2.4 to 9 years the higher it goes, and underweight about 4.5. (Bhaskaran et al., Lancet Diabetes & Endocrinology, 2018.)",
   exercise: "Even under 75 minutes a week of exercise adds about 1.8 years over none; 450 minutes or more adds about 4.5. (Moore et al., PLOS Medicine, 2012.)",
 };
@@ -174,25 +172,6 @@ function Body({ profile }: { profile: Profile | null }) {
   );
 }
 
-// Your sleep, from your tracked Sleep (not asked): how long a night, and which side of 7 to 9
-// hours. Information only.
-function SleepLine({ sleep }: { sleep: Sleep }) {
-  if (!sleep) return <p className="text-sm text-muted">Track a week of Sleep and it shows up here.</p>;
-  const h = sleep.perDay / 3600;
-  const min = Math.round(sleep.perDay / 60);
-  const hm = `${Math.floor(min / 60)}h ${min % 60}m`;
-  const [word, tone] = h < 7 ? ["Under 7 hours", "bg-[#f3e1d6] text-[#8a4a2f]"] : h >= 9 ? ["9 hours or more", "bg-[#f3e1d6] text-[#8a4a2f]"] : ["In the 7 to 9 hour range", "bg-[#e2ecdf] text-[#3f6b47]"];
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-      <span>
-        <b className="num">{hm}</b> a night
-      </span>
-      <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${tone}`}>{word}</span>
-      <span className="text-xs text-muted">Your last {sleep.days} tracked days</span>
-    </div>
-  );
-}
-
 function Box({ title, note, children }: { title: string; note: string; children: React.ReactNode }) {
   return (
     <section className="rounded-card border border-line bg-paper p-6">
@@ -203,7 +182,7 @@ function Box({ title, note, children }: { title: string; note: string; children:
   );
 }
 
-function Split({ profile, pending, message, save, sleep }: { profile: Profile | null; pending: boolean; message: string | null; save: (fd: FormData) => void; sleep: Sleep }) {
+function Split({ profile, pending, message, save }: { profile: Profile | null; pending: boolean; message: string | null; save: (fd: FormData) => void }) {
   const pick = (name: string, value: string | null | undefined, options: readonly { id: string; label: string }[]) => (
     <Select name={name} defaultValue={value ?? ""} options={[{ value: "", label: "Choose…" }, ...options.map((o) => ({ value: o.id, label: o.label }))]} />
   );
@@ -250,9 +229,6 @@ function Split({ profile, pending, message, save, sleep }: { profile: Profile | 
           <Row label="Exercise" info={INFO.exercise}>{pick("exercise", profile?.exercise, EXERCISE)}</Row>
           <Row label="Height & weight" info={INFO.weight}>
             <Body profile={profile} />
-          </Row>
-          <Row label="Sleep" info={INFO.sleep}>
-            <SleepLine sleep={sleep} />
           </Row>
         </Box>
       </div>

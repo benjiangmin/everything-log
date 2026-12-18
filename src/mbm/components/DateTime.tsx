@@ -201,7 +201,7 @@ export function DatePicker({
           disabled={disabled}
           aria-label={label}
           value={draft ?? shown}
-          placeholder={big ? placeholder : `${placeholder} (MM/DD/YYYY)`}
+          placeholder={big || !placeholder ? placeholder : `${placeholder} (MM/DD/YYYY)`} // ("": none at all)
           onFocus={() => {
             setDraft(sel ? `${pad(sel.m + 1)}/${pad(sel.d)}/${sel.y}` : "");
             if (!open) show();
