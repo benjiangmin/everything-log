@@ -555,11 +555,18 @@ function DayMapAll({
       const { x, y } = worldPxOf(here.at, zoom);
       keep.push({ l: x - 24, t: y - DOT / 2 - 64, r: x + 24, b: y - DOT / 2 + 2 }); // (your picture)
     }
+    // (Time there today, all its visits together: where names crowd, the most time wins.)
+    const timeAt = new globalThis.Map<string, number>();
+    const keyOf = (v: Visit) => v.placeId ?? `n:${v.place ?? v.auto_name}`;
+    for (const v of shownStops) {
+      const ms = (v.departed_at ? +new Date(v.departed_at) : +new Date(v.arrived_at) + 60_000) - +new Date(v.arrived_at);
+      timeAt.set(keyOf(v), (timeAt.get(keyOf(v)) ?? 0) + Math.max(0, ms));
+    }
     const stops = shownStops
       .filter((v) => (v.place ?? v.auto_name) && !(here && liveColor && (here.stop === v.id || hereSpot.has(v.id))))
       .map((v) => {
         const name = (v.place ?? v.auto_name)!;
-        return { id: v.id, lat: v.lat, lng: v.lng, name, width: textWidth(name, small) + (small ? 12 : 16), first: !!v.place };
+        return { id: v.id, lat: v.lat, lng: v.lng, name, width: textWidth(name, small) + (small ? 12 : 16), first: !!v.place, weight: timeAt.get(keyOf(v)) ?? 0 };
       });
     return placeLabels(stops, zoom, { dot: DOT, h: LABEL_H, gap: 3, over: TUCK, keep });
   }, [shownStops, zoom, here, liveColor, hereSpot, small, DOT, LABEL_H]);
