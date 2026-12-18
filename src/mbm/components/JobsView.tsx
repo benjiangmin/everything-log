@@ -69,9 +69,9 @@ const Back = ({ href, label }: { href: string; label: string }) => (
 // A job's or category's page top: its color and name, which stick at the top as you scroll down
 // (shrinking into a bar, like Stats'). The link back folds away.
 function StickyHead({ back, color, name }: { back: { href: string; label: string }; color?: string; name: string }) {
+  // (No big drawing behind it here: the settings cover it.)
   return (
     <>
-      <PageMark kind="jobs" />
       <ShrinkHeader
         top={<Back {...back} />}
         controls={null}
