@@ -31,8 +31,10 @@ async function Future() {
     // (039 adds education, smoking and exercise; until it's run, just the first ones.)
     client
       .from("profiles")
-      .select("name, birthday, sex, race, state, education, smoking, exercise, skipped")
+      .select("name, birthday, sex, race, state, education, smoking, exercise, height_in, weight_lb, skipped")
       .maybeSingle()
+      // (148 adds height and weight; 039 education, smoking and exercise: until they're run, less.)
+      .then(async (r) => (r.error ? await client.from("profiles").select("name, birthday, sex, race, state, education, smoking, exercise, skipped").maybeSingle() : r))
       .then(async (r) => (r.error ? await client.from("profiles").select("name, birthday, sex, race, state, skipped").maybeSingle() : r)),
     client.rpc("daily_averages", { p_days: 30, p_tz: mbmTz() }),
     client.from("activities").select("name, color"),

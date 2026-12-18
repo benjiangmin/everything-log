@@ -5,7 +5,7 @@ import Select from "./Select";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { saveProfile } from "@/app/mbm/actions";
-import { EDUCATION, EXERCISE, RACES, SMOKING, STATES, type Profile } from "@/mbm/life";
+import { BMI_BANDS, bmiOf, EDUCATION, EXERCISE, RACES, SMOKING, STATES, type Profile } from "@/mbm/life";
 
 const field = "w-full rounded-control border border-line bg-paper px-3 py-2.5 text-ink focus:border-ink";
 
@@ -99,6 +99,7 @@ const INFO = {
   state: `Where you live matters too: from ${lo[1].toFixed(1)} years in ${lo[0]} to ${hi[1].toFixed(1)} in ${hi[0]}, against 77.5 for the U.S. (CDC state life tables, 2022.)`,
   education: "People with a bachelor's live about 11 years longer than those who didn't finish high school: 84.2 years against 73.5, counted from age 25. (IHME, Lancet Public Health, 2025.)",
   smoking: "Smoking now takes more than 10 years off, against never smoking. Quitting before 35 gives back about 10 of them. (Jha et al., NEJM, 2013.)",
+  weight: "Against a healthy weight (BMI 18.5 to 25): overweight costs about 1 year, obesity 2.4 to 9 years the higher it goes, and underweight about 4.5. (Bhaskaran et al., Lancet Diabetes & Endocrinology, 2018.)",
   exercise: "Even under 75 minutes a week of exercise adds about 1.8 years over none; 450 minutes or more adds about 4.5. (Moore et al., PLOS Medicine, 2012.)",
 };
 
@@ -130,6 +131,44 @@ function Info({ text }: { text: string }) {
         {text}
       </span>
     </span>
+  );
+}
+
+// Height (feet, inches) and weight (pounds), on one line, with the BMI they make as you type.
+function Body({ profile }: { profile: Profile | null }) {
+  const h = profile?.height_in ?? null;
+  const [ft, setFt] = useState(h === null ? "" : String(Math.floor(h / 12)));
+  const [inch, setInch] = useState(h === null ? "" : String(h % 12));
+  const [lb, setLb] = useState(profile?.weight_lb == null ? "" : String(profile.weight_lb));
+  const height = ft || inch ? Number(ft || 0) * 12 + Number(inch || 0) : null;
+  const bmi = bmiOf({ height_in: height, weight_lb: lb ? Number(lb) : null });
+  const band = bmi === null || !Number.isFinite(bmi) ? null : BMI_BANDS.find((b) => bmi < b.upTo);
+  const box = (name: string, value: string, set: (v: string) => void, unit: string, w: string, max: number) => (
+    <label className="relative">
+      <input
+        name={name}
+        value={value}
+        onChange={(e) => set(e.target.value.replace(/\D/g, "").slice(0, 3))}
+        inputMode="numeric"
+        aria-label={unit}
+        className={`${field.replace("w-full ", "")} ${w} pr-8 text-sm`}
+        style={{ outline: "none" }}
+        maxLength={max}
+      />
+      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted">{unit === "pounds" ? "lb" : unit === "feet" ? "ft" : "in"}</span>
+    </label>
+  );
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {box("height_ft", ft, setFt, "feet", "w-[4.5rem]", 1)}
+      {box("height_inch", inch, setInch, "inches", "w-[4.5rem]", 2)}
+      {box("weight_lb", lb, setLb, "pounds", "w-24", 3)}
+      {band && bmi !== null && (
+        <span className="text-xs text-muted">
+          BMI <b className="text-ink">{bmi.toFixed(1)}</b>, {band.label.toLowerCase()}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -188,6 +227,9 @@ function Split({ profile, pending, message, save }: { profile: Profile | null; p
           <Row label="School" info={INFO.education}>{pick("education", profile?.education, EDUCATION)}</Row>
           <Row label="Smoking" info={INFO.smoking}>{pick("smoking", profile?.smoking, SMOKING)}</Row>
           <Row label="Exercise" info={INFO.exercise}>{pick("exercise", profile?.exercise, EXERCISE)}</Row>
+          <Row label="Height & weight" info={INFO.weight}>
+            <Body profile={profile} />
+          </Row>
         </Box>
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

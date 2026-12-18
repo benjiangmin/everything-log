@@ -1417,10 +1417,29 @@ export async function saveProfile(formData: FormData): Promise<Result> {
     skipped: false,
     updated_at: new Date().toISOString(),
   };
+  // Height (feet and inches) and weight (pounds), 148: only from a form that has them (the Future
+  // page's own form doesn't, and mustn't wipe them).
+  const extra: { height_in?: number | null; weight_lb?: number | null } = {};
+  if (formData.has("weight_lb")) {
+    const num = (k: string) => (text(k, 6) === null ? null : Number(text(k, 6)));
+    const ft = num("height_ft");
+    const inch = num("height_inch");
+    const lb = num("weight_lb");
+    const height = ft === null && inch === null ? null : (ft ?? 0) * 12 + (inch ?? 0);
+    if (height !== null && (!Number.isFinite(height) || height < 36 || height > 96)) return fail("That height doesn't look right.");
+    if (lb !== null && (!Number.isFinite(lb) || lb < 50 || lb > 800)) return fail("That weight doesn't look right.");
+    extra.height_in = height === null ? null : Math.round(height);
+    extra.weight_lb = lb === null ? null : Math.round(lb);
+  }
   const client = await mbm();
   const { data: auth } = await client.auth.getUser();
   if (!auth.user) return fail("Sign in again.");
-  let { error } = await client.from("profiles").upsert({ user_id: auth.user.id, ...row });
+  let { error } = await client.from("profiles").upsert({ user_id: auth.user.id, ...row, ...extra });
+  // (148 not run yet: save the rest, and say so.)
+  if (error && /height_in|weight_lb/.test(error.message)) {
+    ({ error } = await client.from("profiles").upsert({ user_id: auth.user.id, ...row }));
+    if (!error) return fail("Saved, except height and weight: run 148_weight.sql first.");
+  }
   // (039 not run yet: save the rest.)
   if (error && /education|smoking|exercise/.test(error.message)) {
     const rest = Object.fromEntries(Object.entries(row).filter(([k]) => !["education", "smoking", "exercise"].includes(k)));

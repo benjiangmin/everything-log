@@ -21,6 +21,8 @@ export type Profile = {
   education?: Education | null;
   smoking?: Smoking | null;
   exercise?: Exercise | null;
+  height_in?: number | null; // (148)
+  weight_lb?: number | null;
   skipped: boolean;
 };
 
@@ -55,6 +57,33 @@ export const EXERCISE: { id: Exercise; label: string; years: number }[] = [
   { id: "450", label: "450+ min/week", years: 1.9 },
 ];
 
+// Weight: Bhaskaran et al., Lancet Diabetes & Endocrinology 2018 (3.6 million UK adults), Table 3:
+//   years of life lost at 40 against a healthy BMI (18.5–25), never-smokers, men / women:
+//   underweight 4.3 / 4.5, overweight 1.0 / 0.8, obese class 1 (30–35) 3.4 / 2.4, class 2 (35–40)
+//   5.9 / 4.7, class 3 (40+) 9.1 / 7.7. Against today's U.S. mix (NHANES Aug 2021–Aug 2023: 32.1%
+//   overweight, 40.3% obese; obese all: 4.2 / 3.5 lost), the average loss is about 2.0 years for
+//   men and 1.7 for women, so a healthy weight is about that much over the table's average.
+//   (Underweight's share isn't in that count: left out.) Sex not given: the two averaged.
+export const BMI_BANDS: { id: string; label: string; upTo: number; lost: [number, number] }[] = [
+  { id: "under", label: "Underweight", upTo: 18.5, lost: [4.3, 4.5] },
+  { id: "healthy", label: "Healthy weight", upTo: 25, lost: [0, 0] },
+  { id: "over", label: "Overweight", upTo: 30, lost: [1.0, 0.8] },
+  { id: "obese1", label: "Obese (class 1)", upTo: 35, lost: [3.4, 2.4] },
+  { id: "obese2", label: "Obese (class 2)", upTo: 40, lost: [5.9, 4.7] },
+  { id: "obese3", label: "Obese (class 3)", upTo: Infinity, lost: [9.1, 7.7] },
+];
+const MIX_LOST: [number, number] = [0.321 * 1.0 + 0.403 * 4.2, 0.321 * 0.8 + 0.403 * 3.5];
+export function bmiOf(p: Pick<Profile, "height_in" | "weight_lb">): number | null {
+  return p.height_in && p.weight_lb ? (703 * p.weight_lb) / (p.height_in * p.height_in) : null;
+}
+export function weightYears(p: Profile): { label: string; years: number } | null {
+  const bmi = bmiOf(p);
+  if (bmi === null) return null;
+  const band = BMI_BANDS.find((b) => bmi < b.upTo)!;
+  const k = (pair: [number, number]) => (p.sex === "male" ? pair[0] : p.sex === "female" ? pair[1] : (pair[0] + pair[1]) / 2);
+  return { label: `${band.label} (BMI ${bmi.toFixed(1)})`, years: Math.round((k(MIX_LOST) - k(band.lost)) * 10) / 10 };
+}
+
 // The adjustments that apply, with what each is.
 export function adjustments(p: Profile): { label: string; years: number }[] {
   const out: { label: string; years: number }[] = [];
@@ -64,6 +93,8 @@ export function adjustments(p: Profile): { label: string; years: number }[] {
   if (s) out.push({ label: s.label, years: s.years });
   const x = EXERCISE.find((y) => y.id === p.exercise);
   if (x) out.push({ label: `Exercise: ${x.label.toLowerCase()}`, years: x.years });
+  const w = weightYears(p);
+  if (w) out.push(w);
   return out;
 }
 
