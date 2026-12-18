@@ -10,7 +10,6 @@ export default function AboutPage() {
   return (
     <AccountShell
       path="/account/about"
-      wide
       render={async () => {
         const client = await mbm();
         // (Newest columns first; older setups fall back to what they have.)

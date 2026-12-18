@@ -11,8 +11,8 @@ const field = "w-full rounded-control border border-line bg-paper px-3 py-2.5 te
 
 // Name, birthday, sex, group and state: what U.S. life tables are broken down by. All optional
 // (each one you leave out uses everyone's average instead).
-// (split: Settings → About you's own layout, two boxes side by side, one row each: you, and how
-// you live. Elsewhere (the Future page's "Edit your details"), the plain grid.)
+// (split: Settings → About you's own layout, two boxes, one over the other, one row each: you,
+// and how you live. Elsewhere (the Future page's "Edit your details"), the plain grid.)
 export default function AboutYouForm({ profile, onDone, split = false }: { profile: Profile | null; onDone?: () => void; split?: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -115,7 +115,7 @@ function Split({ profile, pending, message, save }: { profile: Profile | null; p
   );
   return (
     <form action={save} className="grid gap-5">
-      <div className="grid items-start gap-5 lg:grid-cols-2">
+      <div className="grid gap-5">
         <Box title="Personal" note="Who you are and where you live.">
           <Row label="Name">
             <input name="name" defaultValue={profile?.name ?? ""} autoComplete="given-name" placeholder="What should we call you?" className={field} style={{ outline: "none" }} />
