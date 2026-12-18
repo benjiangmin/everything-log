@@ -2248,6 +2248,58 @@ function NameStop({
       live = false;
     };
   }, [legacy]);
+  // An unmarked stop the app already named (Tipsy Cow): that actual place, filled in, waiting on
+  // your check mark. Only Google's place by that name right by the stop (within 100 m), so an
+  // address or a building's name fills in nothing. Not once you've picked something yourself.
+  const [guessed, setGuessed] = useState(false);
+  const pickedRef = useRef(false);
+  useEffect(() => {
+    const name = visit.auto_name?.trim();
+    if (legacy || atPlace || visit.placeReal || !name || !placesLib) return;
+    let live = true;
+    const near = { lat: visit.lat, lng: visit.lng };
+    const flat = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, "");
+    const same = (a: string) => !!flat(a) && (flat(a).includes(flat(name)) || flat(name).includes(flat(a)));
+    const close = (p: google.maps.places.Place) => {
+      const at = p.location;
+      if (!at) return false;
+      const k = Math.cos((near.lat * Math.PI) / 180);
+      return Math.hypot((at.lat() - near.lat) * 111_320, (at.lng() - near.lng) * 111_320 * k) <= 100;
+    };
+    const fields = ["id", "displayName", "formattedAddress", "location"];
+    (async () => {
+      let hit: google.maps.places.Place | undefined;
+      try {
+        const { places } = await placesLib.Place.searchNearby({ fields, locationRestriction: { center: near, radius: 100 }, maxResultCount: 20, rankPreference: placesLib.SearchNearbyRankPreference.DISTANCE });
+        hit = places.find((p) => p.displayName && same(p.displayName) && close(p));
+        if (!hit) {
+          // (Nearby only gives 20, the closest: a busy block can push it out.)
+          const r = await placesLib.Place.searchByText({ textQuery: name, fields, locationBias: { center: near, radius: 100 }, maxResultCount: 3 });
+          hit = r.places.find((p) => p.displayName && same(p.displayName) && close(p));
+        }
+      } catch {
+        return;
+      }
+      if (!live || !hit?.location) return;
+      const f: Found = {
+        kind: "real",
+        googleId: hit.id,
+        name: hit.displayName!,
+        address: hit.formattedAddress ?? null,
+        lat: hit.location.lat(),
+        lng: hit.location.lng(),
+        label: hit.displayName!,
+        detail: hit.formattedAddress ?? null,
+      };
+      if (pickedRef.current) return;
+      setReal(f);
+      setSearching(false);
+      setGuessed(true);
+    })();
+    return () => {
+      live = false;
+    };
+  }, [legacy, atPlace, visit.placeReal, visit.auto_name, visit.lat, visit.lng, placesLib]);
   const linked = real ? { name: real.label, address: real.detail } : (visit.placeReal ?? null);
   const changed =
     mode === "stop" ? wrong && (!!there || !!thereName.trim()) : own.trim() !== startOwn.trim() || !!real;
@@ -2324,15 +2376,18 @@ function NameStop({
   // (The actual place: what it's linked to, with Change; or the search.)
   const actual = (places: PlaceLite[]) =>
     linked && !searching ? (
-      <div className="flex items-start gap-2 rounded-[10px] bg-[#f0e7db] px-2.5 py-2">
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold text-[#2b1c14]">{linked.name}</span>
-          {linked.address && <span className="block truncate text-xs text-[#86705f]">{linked.address}</span>}
-        </span>
-        <button type="button" onClick={() => setSearching(true)} className="shrink-0 text-xs font-semibold text-[#3e281b] underline underline-offset-2">
-          Change
-        </button>
-      </div>
+      <>
+        <div className="flex items-start gap-2 rounded-[10px] bg-[#f0e7db] px-2.5 py-2">
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold text-[#2b1c14]">{linked.name}</span>
+            {linked.address && <span className="block truncate text-xs text-[#86705f]">{linked.address}</span>}
+          </span>
+          <button type="button" onClick={() => setSearching(true)} className="shrink-0 text-xs font-semibold text-[#3e281b] underline underline-offset-2">
+            Change
+          </button>
+        </div>
+        {guessed && real && <p className="text-xs text-[#86705f]">Looks like you were here. Check it to mark the stop.</p>}
+      </>
     ) : (
       <>
         <PlaceSearch
@@ -2345,7 +2400,9 @@ function NameStop({
           placeholder={!linked && visit.auto_name ? `Search, e.g. “${visit.auto_name}”` : "Search: Pres House, Target…"}
           inputClassName={`w-full ${searchField}`}
           onPick={(p) => {
+            pickedRef.current = true;
             setReal(p);
+            setGuessed(false);
             setSearching(false);
           }}
         />
