@@ -5,6 +5,9 @@ import type { Range } from "@/mbm/stats";
 // each with its own colour and a little picture of its size: one block, a week of bars, a
 // month of days, a year of months. The one you're on is filled in, so it's plain what you're
 // looking at.
+// Stats → Jobs and Places: their colors. (Here, not in StatsNav: that's a browser-only file, and
+// the server page can't read a value out of one; Jobs' header came out as a time view's.)
+export const VIEW_COLOR = { jobs: "#8a6c4c", places: "#4b7f76" } as const;
 export const RANGE_COLOR: Record<Range, string> = { day: "#c27a46", week: "#6c8757", month: "#587394", year: "#86658a" };
 
 export default function RangeRail({ range, hrefFor }: { range: Range; hrefFor: (r: Range) => string }) {

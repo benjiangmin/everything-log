@@ -5,7 +5,8 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Range } from "@/mbm/stats";
 import { NEWS_DOT } from "@/mbm/useSocialNews";
 import { useGoalNudges } from "@/mbm/useGoalNudges";
-import { Glyph, RANGE_COLOR } from "./RangeRail";
+import { Glyph, RANGE_COLOR, VIEW_COLOR } from "./RangeRail";
+export { VIEW_COLOR };
 
 // Stats' side menu: Day / Week / Month / Year at the top; Jobs and Places down at the bottom, in
 // the plain coffee of the page's boxes. On wide
@@ -13,7 +14,6 @@ import { Glyph, RANGE_COLOR } from "./RangeRail";
 // browser); on phones it slides out from the left. A blue dot on Day / Week when a goal's running
 // short (goals.ts).
 export type StatsViewKind = "time" | "jobs" | "places";
-export const VIEW_COLOR = { jobs: "#8a6c4c", places: "#4b7f76" } as const;
 
 const KEY = "mbm-stats-nav-folded";
 const listeners = new Set<() => void>();

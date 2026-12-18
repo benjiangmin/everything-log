@@ -11,8 +11,8 @@ import { getPins, getPlaceStats, getStats, isRange, periodOf, todayKey, type Per
 import StatsView from "@/mbm/components/StatsView";
 import ReflectButton from "@/mbm/components/ReflectButton";
 import { iconsFor } from "@/mbm/appIcons";
-import { RANGE_COLOR } from "@/mbm/components/RangeRail";
-import StatsNav, { VIEW_COLOR, type StatsViewKind } from "@/mbm/components/StatsNav";
+import { RANGE_COLOR, VIEW_COLOR } from "@/mbm/components/RangeRail";
+import StatsNav, { type StatsViewKind } from "@/mbm/components/StatsNav";
 import PlaceStatsView from "@/mbm/components/PlaceStatsView";
 import JobStatsView from "@/mbm/components/JobStatsView";
 import { PLACES_COOKIE, readPlacePrefs } from "@/mbm/placePrefs";
