@@ -10,6 +10,7 @@ import { AVERAGE_OVER } from "@/mbm/jobAverage";
 import { JOBS_COOKIE, type JobPrefs } from "@/mbm/jobPrefs";
 import { groundFor, HtmlMarker, KEY, stylesFor } from "./mapBits";
 import { VIEW_COLOR } from "./StatsNav";
+import { RANGE_COLOR } from "./RangeRail";
 
 // Stats → Jobs: each job in a day / week / month / year, as a card like Places': a little map of
 // where you did it on top (a dot at each place, as big as the time there), then how much (time,
@@ -80,15 +81,8 @@ export default function JobStatsView({
     return found.sort((a, b) => (order === "most" ? most(a, b) : most(b, a)));
   }, [stats.jobs, show, query, sort, order]);
   const span = isNow ? SPAN[range] : `that ${range}`;
-  // What you're looking at, in words.
-  const memo = [
-    `${list.length} ${show === "pinned" ? "pinned " : ""}${list.length === 1 ? "job" : "jobs"}`,
-    query ? `called “${q.trim()}”` : "",
-    `${isNow ? SPAN[range] : `${range === "day" ? "on" : "in"} ${title}`}${isNow && range !== "day" ? ` (${title})` : ""},`,
-    sort === "time" ? (order === "most" ? "most time first" : "least time first") : sort === "sessions" ? (order === "most" ? "most sessions first" : "fewest sessions first") : order === "most" ? "most recent first" : "least recent first",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const ordered =
+    sort === "time" ? (order === "most" ? "most time" : "least time") : sort === "sessions" ? (order === "most" ? "most sessions" : "fewest sessions") : order === "most" ? "most recent" : "least recent";
 
   return (
     <div className="mt-6 flex flex-col gap-5">
@@ -98,9 +92,15 @@ export default function JobStatsView({
         <Choice label="Sort by" options={SORTS} value={sort} onPick={setSort} />
         <Choice label="Order" options={ORDERS} value={order} onPick={setOrder} />
       </div>
-      <p className="-mb-2 px-1 text-sm text-muted" aria-live="polite">
-        Showing {memo}.
-      </p>
+      <Memo
+        color={VIEW_COLOR.jobs}
+        what={`${list.length} ${show === "pinned" ? "pinned " : ""}${list.length === 1 ? "job" : "jobs"}`}
+        query={q.trim()}
+        range={range}
+        isNow={isNow}
+        title={title}
+        order={ordered}
+      />
       <div className="relative">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted">
           <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2.2" />
@@ -147,24 +147,73 @@ export default function JobStatsView({
 }
 
 // The span: Day / Week / Month / Year, each the whole of it (links: the page is worked out for it).
-export function Spans({ spans, range, color = VIEW_COLOR.jobs }: { spans: Record<Range, string>; range: Range; color?: string }) {
+// In the side menu's colors: each tinted its own, the picked one solid.
+export function Spans({ spans, range }: { spans: Record<Range, string>; range: Range }) {
   return (
     <div role="radiogroup" aria-label="Span" className="flex items-center gap-2 text-sm">
       <span className="text-muted">Span</span>
-      <div className="flex rounded-control bg-surface p-1">
-        {(["day", "week", "month", "year"] as const).map((r) => (
-          <Link
-            key={r}
-            href={spans[r]}
-            role="radio"
-            aria-checked={r === range}
-            className={`rounded-[9px] px-3 py-1.5 font-semibold capitalize transition-colors ${r === range ? "bg-paper shadow-sm" : "text-muted hover:text-ink"}`}
-            style={r === range ? { color } : undefined}
-          >
-            {r}
-          </Link>
-        ))}
+      <div className="flex gap-1">
+        {(["day", "week", "month", "year"] as const).map((r) => {
+          const on = r === range;
+          const c = RANGE_COLOR[r];
+          return (
+            <Link
+              key={r}
+              href={spans[r]}
+              role="radio"
+              aria-checked={on}
+              className={`rounded-[10px] px-3 py-1.5 font-semibold capitalize transition-[transform,background-color] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${on ? "text-[#fbf6ef]" : "hover:-translate-y-px"}`}
+              style={on ? { background: c, boxShadow: `0 6px 16px -8px ${c}`, outlineColor: c } : { background: `${c}1a`, color: c, outlineColor: c }}
+            >
+              {r}
+            </Link>
+          );
+        })}
       </div>
+    </div>
+  );
+}
+
+// What you're looking at, in words: how many, of what, when (in that span's color), and in what
+// order. Its own box, in the page's color, just over the search.
+export function Memo({
+  color,
+  what,
+  query,
+  range,
+  isNow,
+  title,
+  order,
+}: {
+  color: string; // (the page's)
+  what: string; // ("3 pinned jobs")
+  query: string;
+  range: Range;
+  isNow: boolean;
+  title: string;
+  order: string; // ("most time")
+}) {
+  const when = isNow ? SPAN[range] : title;
+  return (
+    <div aria-live="polite" className="flex items-center gap-3 rounded-[14px] px-4 py-3" style={{ background: `${color}14` }}>
+      <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-[10px] text-[#fbf6ef]" style={{ background: color }}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      </span>
+      <p className="text-[15px] leading-snug text-ink">
+        You&rsquo;re looking at <b style={{ color }}>{what}</b>
+        {query && (
+          <>
+            {" "}
+            named like <b>&ldquo;{query}&rdquo;</b>
+          </>
+        )}{" "}
+        {isNow ? "" : range === "day" ? "on " : "in "}
+        <b style={{ color: RANGE_COLOR[range] }}>{when}</b>
+        {isNow && range !== "day" && <span className="text-muted"> ({title})</span>}, with the <b>{order}</b> first.
+      </p>
     </div>
   );
 }

@@ -10,7 +10,7 @@ import type { PlaceStat, Range } from "@/mbm/stats";
 import { PLACES_COOKIE, type PlacePrefs } from "@/mbm/placePrefs";
 import { groundFor, KEY, stylesFor } from "./mapBits";
 import { VIEW_COLOR } from "./StatsNav";
-import { Spans } from "./JobStatsView";
+import { Memo, Spans } from "./JobStatsView";
 
 // Stats → Places: the places you went to most in a day / week / month / year, as big cards with
 // a little map of each (its building outlined). Top 5 first, then more on request. Sort by visits,
@@ -77,27 +77,26 @@ export default function PlaceStatsView({
     return found.sort((a, b) => (order === "most" ? most(a, b) : most(b, a)));
   }, [places, query, sort, order, show]);
   const span = isNow ? SPAN[range] : `that ${range}`;
-  // What you're looking at, in words.
-  const memo = [
-    `${list.length} ${show === "named" ? "of your places" : show === "unnamed" ? (list.length === 1 ? "unnamed stop" : "unnamed stops") : list.length === 1 ? "place" : "places"}`,
-    query ? `called “${q.trim()}”` : "",
-    `${isNow ? SPAN[range] : `${range === "day" ? "on" : "in"} ${title}`}${isNow && range !== "day" ? ` (${title})` : ""},`,
-    sort === "time" ? (order === "most" ? "most time first" : "least time first") : sort === "visits" ? (order === "most" ? "most visits first" : "fewest visits first") : order === "most" ? "most recent first" : "least recent first",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const ordered =
+    sort === "time" ? (order === "most" ? "most time" : "least time") : sort === "visits" ? (order === "most" ? "most visits" : "fewest visits") : order === "most" ? "most recent" : "least recent";
 
   return (
     <div className="mt-6 flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        <Spans spans={spans} range={range} color={VIEW_COLOR.places} />
+        <Spans spans={spans} range={range} />
         <Choice label="Show" options={SHOWS} value={show} onPick={setShow} />
         <Choice label="Sort by" options={SORTS} value={sort} onPick={setSort} />
         <Choice label="Order" options={ORDERS} value={order} onPick={setOrder} />
       </div>
-      <p className="-mb-2 px-1 text-sm text-muted" aria-live="polite">
-        Showing {memo}.
-      </p>
+      <Memo
+        color={VIEW_COLOR.places}
+        what={`${list.length} ${show === "named" ? (list.length === 1 ? "named place" : "named places") : show === "unnamed" ? (list.length === 1 ? "unnamed stop" : "unnamed stops") : list.length === 1 ? "place" : "places"}`}
+        query={q.trim()}
+        range={range}
+        isNow={isNow}
+        title={title}
+        order={ordered}
+      />
       <div className="relative">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted">
           <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2.2" />
