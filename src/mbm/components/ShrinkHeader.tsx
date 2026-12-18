@@ -31,7 +31,8 @@ export default function ShrinkHeader({ top, controls, title, extra }: { top: Rea
           {controls}
           {extra && (
             <div className={fold} aria-hidden={small}>
-              <div className="min-h-0 overflow-hidden">
+              {/* (Room around it inside the fold, so the button's shadow and its hover grow aren't cut off.) */}
+              <div className="-mx-4 -mb-5 min-h-0 overflow-hidden px-4 pb-5">
                 <div className="pt-2">{extra}</div>
               </div>
             </div>

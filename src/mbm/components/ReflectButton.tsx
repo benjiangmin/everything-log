@@ -12,7 +12,7 @@ export default function ReflectButton({ dayKey, today }: { dayKey: string; today
       <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" />
     </svg>
   );
-  const look = "flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold";
+  const look = "flex shrink-0 items-center gap-2 rounded-[12px] px-4 py-2 text-sm font-semibold";
   if (today && !open) {
     return (
       <span aria-disabled="true" title={`Reflect opens at ${atLabel(at)}`} className={`${look} cursor-not-allowed bg-surface text-muted opacity-60`}>
