@@ -4,6 +4,29 @@ import { dayKeyOf, shiftDay, zonedTime } from "./time";
 import { DAY_DUE_HOUR, unmetGoals, WEEK_DUE_DAY } from "./goals";
 import { AVERAGE_MIN, AVERAGE_OVER } from "./jobAverage";
 
+// Every row a query matches, up to max: the database hands out at most 1,000 at a time, so they
+// come in pages of 1,000 (four pages at once). A .limit(40000) alone got just the first 1,000: a
+// year's jobs, or 12 weeks of them for the averages, could come back without the newest (Dec 19).
+type Page = { data: unknown[] | null; error: { message: string } | null };
+async function everyRow<T>(page: (from: number, to: number) => PromiseLike<Page>, max: number): Promise<{ data: T[]; error: { message: string } | null }> {
+  const out: T[] = [];
+  const SIZE = 1000;
+  const AT_ONCE = 4;
+  for (let from = 0; from < max; from += SIZE * AT_ONCE) {
+    const got = await Promise.all(
+      Array.from({ length: AT_ONCE }, (_, i) => from + i * SIZE)
+        .filter((a) => a < max)
+        .map((a) => page(a, Math.min(a + SIZE, max) - 1)),
+    );
+    for (const r of got) {
+      if (r.error) return { data: out, error: r.error };
+      out.push(...((r.data ?? []) as T[]));
+    }
+    if (got.some((r) => (r.data?.length ?? 0) < SIZE)) break;
+  }
+  return { data: out, error: null };
+}
+
 // The Stats pages: a day, a week (Sunday to Saturday), a month or a year, and what happened in it
 // (supabase/minute-by-minute/020_stats.sql does the adding up).
 
@@ -147,13 +170,18 @@ export async function getPlaceStats(period: Period, tz: string): Promise<PlaceSt
   const from = zonedTime(period.first, 0, tz);
   const to = zonedTime(period.next, 0, tz);
   const now = new Date();
-  const { data: vs, error } = await client
-    .from("visits")
-    .select("id, place_id, arrived_at, departed_at, lat, lng, auto_name, outline")
-    .lt("arrived_at", to.toISOString())
-    .or(`departed_at.is.null,departed_at.gt.${from.toISOString()}`)
-    .order("arrived_at", { ascending: false })
-    .limit(8000);
+  const { data: vs, error } = await everyRow(
+    (a, b) =>
+      client
+        .from("visits")
+        .select("id, place_id, arrived_at, departed_at, lat, lng, auto_name, outline")
+        .lt("arrived_at", to.toISOString())
+        .or(`departed_at.is.null,departed_at.gt.${from.toISOString()}`)
+        .order("arrived_at", { ascending: false })
+        .order("id") // (a tie-breaker, so pages never overlap or skip)
+          .range(a, b),
+    8000,
+  );
   if (error) throw new Error(error.message);
   type V = { id: string; place_id: string | null; arrived_at: string; departed_at: string | null; lat: number; lng: number; auto_name: string | null; outline: unknown };
   const by = new Map<string, { visits: number; seconds: number; last: string }>();
@@ -246,24 +274,34 @@ export async function getJobStats(period: Period, tz: string): Promise<JobStats>
   const now = Date.now();
   const end = Math.min(+to, now);
   const [b, a, c, p, v] = await Promise.all([
-    client
-      .from("blocks")
-      .select("id, activity_id, started_at, ended_at, place_id")
-      .not("activity_id", "is", null)
-      .lt("started_at", to.toISOString())
-      .or(`ended_at.is.null,ended_at.gt.${prevFrom.toISOString()}`)
-      .order("started_at")
-      .limit(40000),
+    everyRow(
+      (x, y) =>
+        client
+          .from("blocks")
+          .select("id, activity_id, started_at, ended_at, place_id")
+          .not("activity_id", "is", null)
+          .lt("started_at", to.toISOString())
+          .or(`ended_at.is.null,ended_at.gt.${prevFrom.toISOString()}`)
+          .order("started_at")
+          .order("id") // (a tie-breaker, so pages never overlap or skip)
+          .range(x, y),
+      40000,
+    ),
     client.from("activities").select("id, name, color, category_id, hide_from_stats"),
     client.from("categories").select("id, name, color, hide_from_stats"),
     client.from("profiles").select("pinned_jobs").maybeSingle(),
-    client
-      .from("visits")
-      .select("id, place_id, arrived_at, departed_at, lat, lng, auto_name")
-      .lt("arrived_at", to.toISOString())
-      .or(`departed_at.is.null,departed_at.gt.${from.toISOString()}`)
-      .order("arrived_at")
-      .limit(12000),
+    everyRow(
+      (x, y) =>
+        client
+          .from("visits")
+          .select("id, place_id, arrived_at, departed_at, lat, lng, auto_name")
+          .lt("arrived_at", to.toISOString())
+          .or(`departed_at.is.null,departed_at.gt.${from.toISOString()}`)
+          .order("arrived_at")
+          .order("id") // (a tie-breaker, so pages never overlap or skip)
+          .range(x, y),
+      12000,
+    ),
   ]);
   if (b.error) throw new Error(b.error.message);
   if (a.error) throw new Error(a.error.message);
