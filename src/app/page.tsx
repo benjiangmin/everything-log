@@ -7,7 +7,6 @@ import CategoryGrid from "@/components/home/CategoryGrid";
 import HomeGreeting from "@/components/home/HomeGreeting";
 import HomeScreens from "@/components/home/HomeScreens";
 import { PageHeader } from "@/components/home/bits";
-import HomeMbm from "@/mbm/components/HomeMbm";
 import TodoBox from "@/components/home/TodoBox";
 import { getTodos } from "@/lib/todos";
 
@@ -29,10 +28,17 @@ export default function Home() {
             </div>
             <div>
               <PageHeader title="Home" />
-              {/* Minute by Minute (its own app, see src/mbm): what you're doing now + today's bar. */}
-              <Suspense fallback={<div className="mt-6 h-40 animate-pulse rounded-card border-2 border-ink/15" />}>
-                <HomeMbm />
-              </Suspense>
+              {/* Minute by Minute: its own site now (Dec 19), so just a way there. */}
+              <a
+                href="https://minutexminute.com"
+                className="mt-6 flex items-center justify-between gap-4 rounded-card border-2 border-ink/15 px-5 py-4 transition-colors hover:bg-surface"
+              >
+                <span>
+                  <span className="block font-display text-lg font-semibold">Minute by Minute</span>
+                  <span className="block text-sm text-muted">Where your day goes, on its own site.</span>
+                </span>
+                <span aria-hidden="true" className="text-muted">↗</span>
+              </a>
               <Suspense fallback={<div className="mt-6 h-28 animate-pulse rounded-card border-2 border-ink/15" />}>
                 <Todos />
               </Suspense>

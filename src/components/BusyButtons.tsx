@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect } from "react";
-import { isMbmHost } from "@/mbm/paths";
 
 // Every button shows that it's working: the one you pressed turns into a spinner (in its own
 // color; in Minute by Minute it fades and pulses instead, a light sweeping across it) while what
@@ -29,7 +28,7 @@ export default function BusyButtons() {
       if (!pressed || !pressed.isConnected) return;
       if (!busySince) {
         busySince = Date.now();
-        const mbm = isMbmHost(location.host) || location.pathname === "/mbm" || location.pathname.startsWith("/mbm/");
+        const mbm = false; // (Minute by Minute is its own site now)
         if (mbm) {
           // (Positioned ones keep their place; others get a place for the pulse to sit in.)
           if (getComputedStyle(pressed).position === "static") pressed.classList.add("is-busy-static");

@@ -2,8 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useSyncExternalStore } from "react";
-import { sunTimes } from "@/mbm/sun";
-import { isMbmHost } from "@/mbm/paths";
+import { sunTimes } from "@/lib/sun";
 
 // Day / night, kept in this browser, separately for Minute by Minute and for everything-log (the
 // same colors; each app has its own switch). Each is one of:
@@ -18,8 +17,9 @@ import { isMbmHost } from "@/mbm/paths";
 export type ThemeMode = "day" | "night" | "sun";
 export type ThemeApp = "mbm" | "log";
 
-export const appOf = (path: string): ThemeApp =>
-  path === "/mbm" || path.startsWith("/mbm/") || (typeof location !== "undefined" && isMbmHost(location.host)) ? "mbm" : "log";
+// (Minute by Minute is its own site since Dec 19: always the everything-log's setting here.)
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export const appOf = (path: string): ThemeApp => "log";
 const keyOf = (app: ThemeApp) => `theme:${app}`;
 const WHERE = "theme:where"; // [lat, lng]
 const MADISON: [number, number] = [43.0731, -89.4012];

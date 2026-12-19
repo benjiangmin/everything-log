@@ -7,7 +7,7 @@ import { inboxCount } from "@/app/budget/inbox-actions";
 import dynamic from "next/dynamic";
 import { inboxCount as lettersInboxCount } from "@/app/letters/actions";
 // The side panels load when one's opened, not with every page: the letters ones pull in the rich
-// text editor (~400 KB), which every page, Minute by Minute's too, was downloading up front.
+// text editor (~400 KB), which every page was downloading up front.
 const InboxPanel = dynamic(() => import("@/components/budget/InboxPanel"));
 const SubscriptionsPanel = dynamic(() => import("@/components/subscriptions/SubscriptionsPanel"));
 const AppSearchPanel = dynamic(() => import("@/components/home/AppSearchPanel"));
@@ -15,7 +15,6 @@ const LettersInboxPanel = dynamic(() => import("@/components/letters/LettersInbo
 const SealedLettersPanel = dynamic(() => import("@/components/letters/SealedLettersPanel"));
 const FindCoversPanel = dynamic(() => import("@/components/board/FindCoversPanel"));
 const SeasonsPanel = dynamic(() => import("@/components/board/SeasonsPanel"));
-import MbmPanels from "@/mbm/components/MbmPanels";
 import { setMode, useThemeMode, type ThemeMode } from "./theme";
 import { useEffect, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 
@@ -117,13 +116,11 @@ export default function SideNav() {
     </>
   );
 
-  // Not on the login page, and not in Minute by Minute (its own app, with its own top bar).
-  if (pathname === "/login" || pathname === "/mbm" || pathname.startsWith("/mbm/")) return null;
+  // Not on the login page.
+  if (pathname === "/login") return null;
 
   return (
     <div data-side-nav>
-      {/* Minute by Minute's panels (opened from its sidebar buttons or the page itself). */}
-      <MbmPanels />
       {/* ---------- Wide screens: the rail ---------- */}
       <nav
         aria-label="Navigation"

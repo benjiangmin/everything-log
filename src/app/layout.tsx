@@ -8,7 +8,7 @@ import { ConfirmProvider } from "@/components/ui/ConfirmDialog";
 import SideNav from "@/components/ui/SideNav";
 import SubmitShortcut from "@/components/ui/SubmitShortcut";
 import { ThemeSync } from "@/components/ui/theme";
-import { sunTimes } from "@/mbm/sun";
+import { sunTimes } from "@/lib/sun";
 
 export const metadata: Metadata = {
   title: "benbadobee",
@@ -24,14 +24,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className="min-h-full">
-        {/* The button you pressed spins (pulses, in Minute by Minute) while its save is on its way. */}
+        {/* The button you pressed spins while its save is on its way. */}
         <BusyButtons />
         <ConfirmProvider>
           {/* The navigation bar on the left of every page (not the login page). */}
           <Suspense fallback={null}>
             <SideNav />
-            {/* Day / night follows you between Minute by Minute and everything-log (each has its
-                own setting), and the sun when it's set to. */}
+            {/* Day / night, and the sun when it's set to. */}
             <ThemeSync />
           </Suspense>
           {/* ⌘↵ / Ctrl+↵ submits whatever you're typing in. */}
@@ -43,11 +42,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   );
 }
 
-// Which app you're in (Minute by Minute or everything-log), its setting (day / night / sun), and
-// for "sun", whether it's between sunset and sunrise where you are (theme.ts has the same rules).
+// Its setting (day / night / sun), and for "sun", whether it's between sunset and sunrise where you are (theme.ts has the same rules).
 const THEME_SCRIPT = `try{
-var p=location.pathname,h=location.hostname,app=(p==="/mbm"||p.indexOf("/mbm/")===0||h==="minutexminute.com"||h==="www.minutexminute.com"||h==="mbm.localhost")?"mbm":"log";
-if(app==="mbm"&&p.indexOf("/mbm")!==0)document.documentElement.dataset.app="mbm";
+var app="log";
 var m=localStorage.getItem("theme:"+app);
 if(m!=="day"&&m!=="night"&&m!=="sun")m=localStorage.getItem("theme")==="dark"?"night":"day";
 var d=m==="night";
