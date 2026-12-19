@@ -603,17 +603,35 @@ function MergeJob({ job, jobs }: { job: Job; jobs: Job[] }) {
             </>
           ) : (
             <>
-              {/* What happens: the two, side by side, into this one. */}
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                {[job, other].map((j, k) => (
-                  <span key={j.id} className="flex items-center gap-2 rounded-full bg-paper px-3 py-1.5 ring-1 ring-line">
-                    <span className="size-2.5 rounded-full" style={{ background: j.color }} aria-hidden="true" />
-                    <b>{j.name}</b>
-                    <span className="text-muted">{counts ? n(counts[k]) : "…"}</span>
-                  </span>
-                ))}
-                <button type="button" onClick={() => setOther(null)} className="text-xs font-semibold text-muted underline underline-offset-2 hover:text-ink">
-                  Pick another
+              {/* What happens, drawn: the two jobs at the bottom, arrows up into the one they
+                  become (its name as you choose it, this job's color, every entry). */}
+              <div className="mx-auto grid w-full max-w-md justify-items-center">
+                <span className="flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-sm text-accent-ink shadow-sm">
+                  <span className="size-2.5 rounded-full ring-1 ring-accent-ink/40" style={{ background: job.color }} aria-hidden="true" />
+                  <b key={name} className="rest-in">{name || "…"}</b>
+                  <span className="text-accent-ink/70">{counts ? n(counts[0] + counts[1]) : "…"}</span>
+                </span>
+                <div className="relative h-12 w-full text-muted" aria-hidden="true">
+                  <svg className="absolute inset-0 size-full" viewBox="0 0 200 48" preserveAspectRatio="none" fill="none">
+                    <path d="M50 48 L100 6 M150 48 L100 6" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+                  </svg>
+                  <svg className="absolute left-1/2 top-px -translate-x-1/2" width="12" height="9" viewBox="0 0 12 9">
+                    <path d="M1 8 6 1l5 7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </div>
+                <div className="grid w-full grid-cols-2 gap-2">
+                  {[job, other].map((j, k) => (
+                    <div key={j.id} className="flex justify-center">
+                      <span className="flex max-w-full items-center gap-2 rounded-full bg-paper px-3 py-1.5 text-sm ring-1 ring-line">
+                        <span className="size-2.5 shrink-0 rounded-full" style={{ background: j.color }} aria-hidden="true" />
+                        <b className="truncate">{j.name}</b>
+                        <span className="shrink-0 text-muted">{counts ? n(counts[k]) : "…"}</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <button type="button" onClick={() => setOther(null)} className="mt-2 text-xs font-semibold text-muted underline underline-offset-2 hover:text-ink">
+                  Pick another job
                 </button>
               </div>
               <div>
@@ -649,7 +667,7 @@ function MergeJob({ job, jobs }: { job: Job; jobs: Job[] }) {
                 </div>
               </div>
               <p className="text-sm text-muted">
-                All of {other.name}&apos;s entries become {name || "it"}{counts ? ` (${n(counts[0] + counts[1])} in all)` : ""}, with {job.name}&apos;s color and settings. {other.name}&apos;s own settings go. This can&apos;t be undone.
+                It keeps {job.name}&apos;s color and settings; {other.name}&apos;s own settings go. This can&apos;t be undone.
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <button type="button" disabled={pending || !name} onClick={merge} className="h-11 rounded-control bg-accent px-5 font-semibold text-accent-ink disabled:opacity-60">
