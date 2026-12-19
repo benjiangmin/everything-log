@@ -605,20 +605,23 @@ function MergeJob({ job, jobs }: { job: Job; jobs: Job[] }) {
             <>
               {/* What happens, drawn: the two jobs at the bottom, arrows up into the one they
                   become (its name as you choose it, this job's color, every entry). */}
-              <div className="mx-auto grid w-full max-w-md justify-items-center">
+              <div className="mx-auto grid w-[360px] max-w-full justify-items-center">
                 <span className="flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-sm text-accent-ink shadow-sm">
                   <span className="size-2.5 rounded-full ring-1 ring-accent-ink/40" style={{ background: job.color }} aria-hidden="true" />
                   <b key={name} className="rest-in">{name || "…"}</b>
                   <span className="text-accent-ink/70">{counts ? n(counts[0] + counts[1]) : "…"}</span>
                 </span>
-                <div className="relative h-12 w-full text-muted" aria-hidden="true">
-                  <svg className="absolute inset-0 size-full" viewBox="0 0 200 48" preserveAspectRatio="none" fill="none">
-                    <path d="M50 48 L100 6 M150 48 L100 6" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-                  </svg>
-                  <svg className="absolute left-1/2 top-px -translate-x-1/2" width="12" height="9" viewBox="0 0 12 9">
-                    <path d="M1 8 6 1l5 7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </div>
+                {/* Two smooth arrows: up from each job, curving in, side by side into it. (Drawn
+                    at 360 px across, the two jobs in its quarters.) */}
+                <svg className="h-14 w-full text-muted" viewBox="0 0 360 56" fill="none" aria-hidden="true">
+                  <defs>
+                    <marker id="merge-head" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                      <path d="M1.5 1.5 8.5 5 1.5 8.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                    </marker>
+                  </defs>
+                  <path d="M90 54 C90 30 168 34 168 8" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" markerEnd="url(#merge-head)" />
+                  <path d="M270 54 C270 30 192 34 192 8" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" markerEnd="url(#merge-head)" />
+                </svg>
                 <div className="grid w-full grid-cols-2 gap-2">
                   {[job, other].map((j, k) => (
                     <div key={j.id} className="flex justify-center">
@@ -630,12 +633,14 @@ function MergeJob({ job, jobs }: { job: Job; jobs: Job[] }) {
                     </div>
                   ))}
                 </div>
-                <button type="button" onClick={() => setOther(null)} className="mt-2 text-xs font-semibold text-muted underline underline-offset-2 hover:text-ink">
-                  Pick another job
-                </button>
               </div>
               <div>
-                <p className="mb-2 text-sm font-semibold">Call it</p>
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <p className="text-sm font-semibold">Call it</p>
+                  <button type="button" onClick={() => setOther(null)} className="text-xs font-semibold text-muted underline underline-offset-2 hover:text-ink">
+                    Pick another job
+                  </button>
+                </div>
                 {/* Either name, or type a new one right in the third (picking it as you do). */}
                 <div role="radiogroup" aria-label="Call it" className="grid gap-1.5">
                   {(
