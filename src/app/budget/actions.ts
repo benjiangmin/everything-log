@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 
@@ -34,6 +36,7 @@ function readEntry(formData: FormData): { error: string } | { values: EntryValue
 }
 
 export async function addEntry(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const parsed = readEntry(formData);
   if ("error" in parsed) return { ok: false, message: parsed.error };
   const { values } = parsed;
@@ -46,6 +49,7 @@ export async function addEntry(_prev: FormState, formData: FormData): Promise<Fo
 }
 
 export async function updateEntry(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const id = String(formData.get("id") ?? "");
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that expense." };
 
@@ -65,6 +69,7 @@ export type NewCategoryResult =
   | { ok: false; message: string };
 
 export async function createCategory(name: string, color: string): Promise<NewCategoryResult> {
+  await requireUnlocked();
   const clean = name.trim().slice(0, 40);
   if (!clean) return { ok: false, message: "Give it a name." };
   if (!/^#[0-9a-f]{6}$/i.test(color)) return { ok: false, message: "Pick a color." };
@@ -97,6 +102,7 @@ export async function updateCategory(
   name: string,
   color: string,
 ): Promise<NewCategoryResult> {
+  await requireUnlocked();
   const clean = name.trim().slice(0, 40);
   if (!Number.isInteger(id) || id <= 0) return { ok: false, message: "Couldn't find that category." };
   if (!clean) return { ok: false, message: "Give it a name." };
@@ -119,6 +125,7 @@ export async function updateCategory(
 }
 
 export async function deleteCategory(id: number): Promise<{ ok: boolean; message?: string }> {
+  await requireUnlocked();
   if (!Number.isInteger(id) || id <= 0) return { ok: false, message: "Couldn't find that category." };
 
   const { error } = await db().from("categories").delete().eq("id", id);
@@ -138,6 +145,7 @@ export async function deleteCategory(id: number): Promise<{ ok: boolean; message
 }
 
 export async function deleteEntry(id: string): Promise<void> {
+  await requireUnlocked();
   if (!isUuid(id)) return;
   const { error } = await db().from("entries").delete().eq("id", id);
   if (error) throw new Error(`Couldn't delete: ${error.message}`);

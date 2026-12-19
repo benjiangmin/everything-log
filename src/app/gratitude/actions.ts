@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 
@@ -26,6 +28,7 @@ function readEntry(formData: FormData): { error: string } | { values: Values } {
 }
 
 export async function addGratitude(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const parsed = readEntry(formData);
   if ("error" in parsed) return { ok: false, message: parsed.error };
 
@@ -37,6 +40,7 @@ export async function addGratitude(_prev: FormState, formData: FormData): Promis
 }
 
 export async function updateGratitude(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const id = String(formData.get("id") ?? "");
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that entry." };
 
@@ -51,6 +55,7 @@ export async function updateGratitude(_prev: FormState, formData: FormData): Pro
 }
 
 export async function deleteGratitude(id: string): Promise<void> {
+  await requireUnlocked();
   if (!isUuid(id)) return;
   const { error } = await db().from("gratitude_entries").delete().eq("id", id);
   if (error) throw new Error(`Couldn't delete: ${error.message}`);

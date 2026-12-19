@@ -4,14 +4,20 @@
 --    people and were open to every signed-in user: anyone could ask them about anyone else (who
 --    follows whom, who blocked whom, who has an exception). Only the database's own functions
 --    use them (they run as the owner, so they still can); no one calls them directly.
-revoke all on function social_can_see(uuid, uuid, text) from public, anon, authenticated;
-revoke all on function social_follows(uuid, uuid) from public, anon, authenticated;
-revoke all on function social_blocked(uuid, uuid) from public, anon, authenticated;
-revoke all on function social_relation(uuid, uuid) from public, anon, authenticated;
+--    (Only the ones that are there: social_relation went with friends, Dec 19's first try failed on it.)
+do $$
+declare f text;
+begin
+  foreach f in array array['social_can_see(uuid,uuid,text)', 'social_follows(uuid,uuid)', 'social_blocked(uuid,uuid)', 'social_relation(uuid,uuid)'] loop
+    if to_regprocedure(f) is not null then
+      execute format('revoke all on function %s from public, anon, authenticated', f);
+    end if;
+  end loop;
+end $$;
 
 -- 2. The list of SQL files run (126) had no row level security: anyone with the site's public key
 --    could read or change it. Now only the database itself.
-alter table mbm_sql_runs enable row level security;
+alter table if exists mbm_sql_runs enable row level security;
 
 -- 3. Your picture and background are checked when you save them on the site, but a row could be
 --    written straight through the database's API with anything in them (a link to someone else's

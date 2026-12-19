@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 import { cleanDreamHtml, htmlToText } from "@/lib/dream-html";
@@ -19,6 +21,7 @@ function read(formData: FormData) {
 }
 
 export async function addPrayer(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const parsed = read(formData);
   if ("error" in parsed) return { ok: false, message: parsed.error ?? null };
   const top = await db().from("prayers").select("position").order("position", { ascending: false }).limit(1).maybeSingle();
@@ -29,6 +32,7 @@ export async function addPrayer(_prev: FormState, formData: FormData): Promise<F
 }
 
 export async function updatePrayer(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const id = String(formData.get("id") ?? "");
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that prayer." };
   const parsed = read(formData);
@@ -40,6 +44,7 @@ export async function updatePrayer(_prev: FormState, formData: FormData): Promis
 }
 
 export async function deletePrayer(id: string) {
+  await requireUnlocked();
   if (!isUuid(id)) return;
   const { error } = await db().from("prayers").delete().eq("id", id);
   if (error) throw new Error(`Couldn't delete: ${error.message}`);

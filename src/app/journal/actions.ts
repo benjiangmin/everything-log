@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 import { JOURNAL_BUCKET, getEntry, type JournalEntry } from "@/lib/journal";
@@ -12,6 +14,7 @@ const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
 
 // Load one day into the writing box.
 export async function loadJournalDay(date: string): Promise<JournalEntry | null> {
+  await requireUnlocked();
   if (!isDate(date)) throw new Error("Bad date.");
   return getEntry(date);
 }
@@ -21,6 +24,7 @@ export type SaveResult = { ok: true; exists: boolean } | { ok: false; message: s
 // Save a day's entry (creates it, updates it, or removes it if it's now empty).
 // `quiet`: used for today's autosave. Today isn't in the list yet, so the page doesn't need refreshing.
 export async function saveJournalDay(date: string, html: string, quiet = false): Promise<SaveResult> {
+  await requireUnlocked();
   if (!isDate(date)) return { ok: false, message: "Pick a date." };
   const body = cleanJournalHtml(html);
 
@@ -52,6 +56,7 @@ export async function saveJournalDay(date: string, html: string, quiet = false):
 }
 
 export async function deleteJournalEntry(id: string) {
+  await requireUnlocked();
   if (!isUuid(id)) throw new Error("Bad id.");
   const { data, error } = await db().from("journal_entries").select("entry_date, body").eq("id", id).maybeSingle();
   if (error) throw new Error(`Couldn't delete: ${error.message}`);
@@ -66,6 +71,7 @@ export async function deleteJournalEntry(id: string) {
 // Pictures are uploaded the moment you add them, so they can show right away in the text.
 // Returns the file name (saved in the entry) and a temporary link to show it now.
 export async function uploadJournalPicture(formData: FormData): Promise<{ path: string; url: string } | { error: string }> {
+  await requireUnlocked();
   const file = formData.get("file");
   if (!(file instanceof File) || !file.type.startsWith("image/")) return { error: "Only pictures can be added." };
   if (file.size > 10 * 1024 * 1024) return { error: "That picture is too big (10MB max)." };
@@ -82,6 +88,7 @@ export async function uploadJournalPicture(formData: FormData): Promise<{ path: 
 // Set up a new document's year type, once, when its card is first pointed at it.
 // If that year already exists, its setting is kept (a document's year type never changes).
 export async function createJournalDoc(year: number, startMonth: 1 | 9) {
+  await requireUnlocked();
   if (!Number.isInteger(year) || year < 1900 || year > 2100) throw new Error("Bad year.");
   if (startMonth !== 1 && startMonth !== 9) throw new Error("Bad year type.");
   const res = await db()

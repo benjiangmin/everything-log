@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 
@@ -37,6 +39,7 @@ function read(formData: FormData) {
 }
 
 export async function addGift(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const parsed = read(formData);
   if ("error" in parsed) return { ok: false, message: parsed.error ?? null };
   const top = await db().from("christmas_gifts").select("position").order("position", { ascending: false }).limit(1).maybeSingle();
@@ -47,6 +50,7 @@ export async function addGift(_prev: FormState, formData: FormData): Promise<For
 }
 
 export async function updateGift(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const id = String(formData.get("id") ?? "");
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that gift." };
   const parsed = read(formData);
@@ -59,6 +63,7 @@ export async function updateGift(_prev: FormState, formData: FormData): Promise<
 
 // To buy → Bought → Arrived.
 export async function setGiftStatus(id: string, status: string) {
+  await requireUnlocked();
   if (!isUuid(id) || !STATUSES.includes(status)) throw new Error("Bad update.");
   const { error } = await db().from("christmas_gifts").update({ status }).eq("id", id);
   if (error) throw new Error(`Couldn't update: ${error.message}`);
@@ -66,6 +71,7 @@ export async function setGiftStatus(id: string, status: string) {
 }
 
 export async function deleteGift(id: string) {
+  await requireUnlocked();
   if (!isUuid(id)) return;
   const { error } = await db().from("christmas_gifts").delete().eq("id", id);
   if (error) throw new Error(`Couldn't delete: ${error.message}`);

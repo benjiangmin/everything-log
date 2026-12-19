@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 import { safeCover, safeSourceId } from "@/lib/catalog";
@@ -31,6 +33,7 @@ function read(formData: FormData) {
 }
 
 export async function addGame(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const parsed = read(formData);
   if ("error" in parsed) return { ok: false, message: parsed.error ?? null };
   const dup = await duplicateMessage("games", parsed.values);
@@ -43,6 +46,7 @@ export async function addGame(_prev: FormState, formData: FormData): Promise<For
 }
 
 export async function updateGame(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const id = String(formData.get("id") ?? "");
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that game." };
   const parsed = read(formData);
@@ -56,6 +60,7 @@ export async function updateGame(_prev: FormState, formData: FormData): Promise<
 }
 
 export async function deleteGame(id: string) {
+  await requireUnlocked();
   if (!isUuid(id)) return;
   const { error } = await db().from("games").delete().eq("id", id);
   if (error) throw new Error(`Couldn't delete: ${error.message}`);
@@ -65,6 +70,7 @@ export async function deleteGame(id: string) {
 // Dragged to another column. If it has no date yet: moving to Playing sets the start to `today`,
 // moving to Completed sets the finish to `today` (your computer's date, sent by the board).
 export async function moveGame(id: string, status: string, today: string) {
+  await requireUnlocked();
   if (!isUuid(id) || !STATUSES.includes(status)) throw new Error("Bad move.");
   const { data, error } = await db().from("games").select("started_on, finished_on").eq("id", id).maybeSingle();
   if (error || !data) throw new Error(`Couldn't move it: ${error?.message ?? "not found"}`);

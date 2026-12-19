@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 
@@ -23,6 +25,7 @@ function read(formData: FormData) {
 }
 
 export async function addCompliment(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const parsed = read(formData);
   if ("error" in parsed) return { ok: false, message: parsed.error ?? null };
   // New ones go on top of the same day.
@@ -37,6 +40,7 @@ export async function addCompliment(_prev: FormState, formData: FormData): Promi
 }
 
 export async function updateCompliment(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const id = String(formData.get("id") ?? "");
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that compliment." };
   const parsed = read(formData);
@@ -48,6 +52,7 @@ export async function updateCompliment(_prev: FormState, formData: FormData): Pr
 }
 
 export async function deleteCompliment(id: string) {
+  await requireUnlocked();
   if (!isUuid(id)) return;
   const { error } = await db().from("compliments").delete().eq("id", id);
   if (error) throw new Error(`Couldn't delete: ${error.message}`);

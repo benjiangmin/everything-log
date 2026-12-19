@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 import { focusHref } from "@/lib/home-pages";
@@ -11,6 +13,7 @@ const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 
 // A new, empty record (the home page's "Unrecreational record… (new)").
 export async function createFocusRecord(): Promise<string> {
+  await requireUnlocked();
   const { data, error } = await db().from("focus_records").insert({}).select("id").single();
   if (error) throw new Error(`Couldn't make the record: ${error.message}`);
   return data.id;
@@ -24,6 +27,7 @@ async function recordOfArea(areaId: string): Promise<string | null> {
 export type Result = { ok: true } | { ok: false; message: string };
 
 export async function addFocusArea(recordId: string, name: string, goal: string): Promise<Result> {
+  await requireUnlocked();
   if (!isUuid(recordId)) return { ok: false, message: "Bad record." };
   const n = name.trim().slice(0, 100);
   if (!n) return { ok: false, message: "Name the focus area." };
@@ -37,6 +41,7 @@ export async function addFocusArea(recordId: string, name: string, goal: string)
 }
 
 export async function updateFocusArea(areaId: string, name: string, goal: string): Promise<Result> {
+  await requireUnlocked();
   if (!isUuid(areaId)) return { ok: false, message: "Bad focus area." };
   const n = name.trim().slice(0, 100);
   if (!n) return { ok: false, message: "Name the focus area." };
@@ -48,6 +53,7 @@ export async function updateFocusArea(areaId: string, name: string, goal: string
 }
 
 export async function deleteFocusArea(areaId: string) {
+  await requireUnlocked();
   if (!isUuid(areaId)) return;
   const record = await recordOfArea(areaId);
   const { error } = await db().from("focus_areas").delete().eq("id", areaId);
@@ -57,6 +63,7 @@ export async function deleteFocusArea(areaId: string) {
 
 // Save a day's log (one per day per focus area: saving a day that already has one replaces it).
 export async function saveFocusLog(areaId: string, date: string, log: string, notes: string): Promise<Result> {
+  await requireUnlocked();
   if (!isUuid(areaId)) return { ok: false, message: "Bad focus area." };
   if (!isDate(date)) return { ok: false, message: "Pick a date." };
   const l = log.trim().slice(0, 5000);
@@ -72,6 +79,7 @@ export async function saveFocusLog(areaId: string, date: string, log: string, no
 
 // Change a saved log (its date can move, as long as that day is free).
 export async function updateFocusLog(logId: string, date: string, log: string, notes: string): Promise<Result> {
+  await requireUnlocked();
   if (!isUuid(logId)) return { ok: false, message: "Bad log." };
   if (!isDate(date)) return { ok: false, message: "Pick a date." };
   const l = log.trim().slice(0, 5000);
@@ -86,6 +94,7 @@ export async function updateFocusLog(logId: string, date: string, log: string, n
 }
 
 export async function deleteFocusLog(logId: string) {
+  await requireUnlocked();
   if (!isUuid(logId)) return;
   const res = await db().from("focus_logs").delete().eq("id", logId).select("area_id").maybeSingle();
   if (res.error) throw new Error(`Couldn't delete: ${res.error.message}`);

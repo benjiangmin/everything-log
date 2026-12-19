@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 
@@ -40,6 +42,7 @@ async function exerciseBlock(id: string): Promise<string | null> {
 
 // Start Plan #N+1: a copy of the current plan, or blank. The old one stays as it is.
 export async function newPlan(mode: "copy" | "blank"): Promise<Result & { number?: number }> {
+  await requireUnlocked();
   const { data: latest } = await db().from("calisthenics_plans").select("id, number").order("number", { ascending: false }).limit(1).maybeSingle();
   const number = (latest?.number ?? 0) + 1;
   const { data: plan, error } = await db().from("calisthenics_plans").insert({ number }).select("id").single();
@@ -70,6 +73,7 @@ export async function newPlan(mode: "copy" | "blank"): Promise<Result & { number
 }
 
 export async function renamePlan(id: string, name: string): Promise<Result> {
+  await requireUnlocked();
   if (!isUuid(id)) return fail("Couldn't find that plan.");
   const { error } = await db().from("calisthenics_plans").update({ name: clean(name, 80) }).eq("id", id);
   return error ? fail(`Couldn't rename: ${error.message}`) : done();
@@ -78,6 +82,7 @@ export async function renamePlan(id: string, name: string): Promise<Result> {
 // Delete a plan with everything in it. If it was the current one, the one before it becomes
 // current again (the current plan is simply the newest).
 export async function deletePlan(id: string): Promise<Result> {
+  await requireUnlocked();
   if (!isUuid(id)) return fail("Couldn't find that plan.");
   const { error } = await db().from("calisthenics_plans").delete().eq("id", id); // blocks + exercises go with it
   return error ? fail(`Couldn't delete: ${error.message}`) : done();
@@ -86,6 +91,7 @@ export async function deletePlan(id: string): Promise<Result> {
 // ---------- Blocks (a day's sections: "Push", "Abs"…) ----------
 
 export async function addBlock(day: string): Promise<Result> {
+  await requireUnlocked();
   if (!DAYS.includes(day)) return fail("Unknown day.");
   const planId = await currentPlanId();
   if (!planId) return fail("Make a plan first.");
@@ -97,6 +103,7 @@ export async function addBlock(day: string): Promise<Result> {
 }
 
 export async function updateBlock(id: string, fields: { title?: string; duration?: string; note?: string }): Promise<Result> {
+  await requireUnlocked();
   if (!isUuid(id) || !(await blockIsCurrent(id))) return fail("Only the current plan can be changed.");
   const values: Record<string, string | null> = {};
   if (fields.title !== undefined) values.title = clean(fields.title, 80) ?? "Untitled";
@@ -107,6 +114,7 @@ export async function updateBlock(id: string, fields: { title?: string; duration
 }
 
 export async function deleteBlock(id: string): Promise<Result> {
+  await requireUnlocked();
   if (!isUuid(id) || !(await blockIsCurrent(id))) return fail("Only the current plan can be changed.");
   const { error } = await db().from("calisthenics_blocks").delete().eq("id", id);
   return error ? fail(`Couldn't delete: ${error.message}`) : done();
@@ -114,6 +122,7 @@ export async function deleteBlock(id: string): Promise<Result> {
 
 // Up or down among the same day's blocks.
 export async function moveBlock(id: string, dir: -1 | 1): Promise<Result> {
+  await requireUnlocked();
   if (!isUuid(id) || !(await blockIsCurrent(id))) return fail("Only the current plan can be changed.");
   const b = await planOfBlock(id);
   if (!b) return fail("Couldn't find that block.");
@@ -124,6 +133,7 @@ export async function moveBlock(id: string, dir: -1 | 1): Promise<Result> {
 // ---------- Exercises ----------
 
 export async function addExercise(blockId: string): Promise<Result> {
+  await requireUnlocked();
   if (!isUuid(blockId) || !(await blockIsCurrent(blockId))) return fail("Only the current plan can be changed.");
   const { data: last } = await db().from("calisthenics_exercises").select("position").eq("block_id", blockId).order("position", { ascending: false }).limit(1).maybeSingle();
   const { error } = await db().from("calisthenics_exercises").insert({ block_id: blockId, name: "New exercise", position: (last?.position ?? -1) + 1 });
@@ -131,6 +141,7 @@ export async function addExercise(blockId: string): Promise<Result> {
 }
 
 export async function updateExercise(id: string, fields: { name?: string; sets?: string; load?: string }): Promise<Result> {
+  await requireUnlocked();
   const blockId = isUuid(id) ? await exerciseBlock(id) : null;
   if (!blockId || !(await blockIsCurrent(blockId))) return fail("Only the current plan can be changed.");
   const values: Record<string, string | null> = {};
@@ -142,6 +153,7 @@ export async function updateExercise(id: string, fields: { name?: string; sets?:
 }
 
 export async function deleteExercise(id: string): Promise<Result> {
+  await requireUnlocked();
   const blockId = isUuid(id) ? await exerciseBlock(id) : null;
   if (!blockId || !(await blockIsCurrent(blockId))) return fail("Only the current plan can be changed.");
   const { error } = await db().from("calisthenics_exercises").delete().eq("id", id);
@@ -149,6 +161,7 @@ export async function deleteExercise(id: string): Promise<Result> {
 }
 
 export async function moveExercise(id: string, dir: -1 | 1): Promise<Result> {
+  await requireUnlocked();
   const blockId = isUuid(id) ? await exerciseBlock(id) : null;
   if (!blockId || !(await blockIsCurrent(blockId))) return fail("Only the current plan can be changed.");
   const { data: rows } = await db().from("calisthenics_exercises").select("id, position").eq("block_id", blockId).order("position");

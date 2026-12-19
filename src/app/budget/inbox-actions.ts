@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 import { getCategories, type Category } from "@/lib/budget";
@@ -10,6 +12,7 @@ import { countPendingInbox, getPendingInbox, type InboxItem } from "@/lib/budget
 const isUuid = (id: string) => /^[0-9a-f-]{36}$/i.test(id);
 
 export async function inboxCount(): Promise<number> {
+  await requireUnlocked();
   try {
     return await countPendingInbox();
   } catch {
@@ -18,6 +21,7 @@ export async function inboxCount(): Promise<number> {
 }
 
 export async function getInbox(): Promise<{ items: InboxItem[]; categories: Category[] } | { error: string }> {
+  await requireUnlocked();
   try {
     const [items, categories] = await Promise.all([getPendingInbox(), getCategories()]);
     return { items, categories };
@@ -30,6 +34,7 @@ export type InboxResult = { ok: true } | { ok: false; message: string };
 
 // Add one to the budget as an expense (with whatever you changed in the review list).
 export async function addFromInbox(id: string, formData: FormData): Promise<InboxResult> {
+  await requireUnlocked();
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that one." };
   const amount = Number(formData.get("amount"));
   const categoryId = Number(formData.get("category_id"));
@@ -54,6 +59,7 @@ export async function addFromInbox(id: string, formData: FormData): Promise<Inbo
 }
 
 export async function dismissFromInbox(id: string): Promise<InboxResult> {
+  await requireUnlocked();
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that one." };
   const { error } = await db().from("budget_inbox").update({ status: "dismissed" }).eq("id", id);
   if (error) return { ok: false, message: `Couldn't dismiss: ${error.message}` };

@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 import { getBibleEntry, type BibleEntry } from "@/lib/bible";
@@ -14,6 +16,7 @@ export type BibleDraft = { ot: string; otNotes: string; nt: string; ntNotes: str
 
 // Load one day into the writing box.
 export async function loadBibleDay(date: string): Promise<BibleEntry | null> {
+  await requireUnlocked();
   if (!isDate(date)) throw new Error("Bad date.");
   return getBibleEntry(date);
 }
@@ -22,6 +25,7 @@ export type SaveResult = { ok: true; exists: boolean } | { ok: false; message: s
 
 // Save a day (creates it, updates it, or removes it if everything is now empty).
 export async function saveBibleDay(date: string, draft: BibleDraft): Promise<SaveResult> {
+  await requireUnlocked();
   if (!isDate(date)) return { ok: false, message: "Pick a date." };
   const passage = (s: string) => String(s ?? "").trim().slice(0, 200) || null;
   const notes = (s: string) => {
@@ -50,6 +54,7 @@ export async function saveBibleDay(date: string, draft: BibleDraft): Promise<Sav
 }
 
 export async function deleteBibleEntry(id: string) {
+  await requireUnlocked();
   if (!isUuid(id)) throw new Error("Bad id.");
   const { data, error } = await db().from("bible_entries").delete().eq("id", id).select("entry_date").maybeSingle();
   if (error) throw new Error(`Couldn't delete: ${error.message}`);

@@ -1,11 +1,14 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { db } from "@/lib/supabase";
 
 export type AppHit = { id: string; name: string; blurb: string | null; href: string; category: string };
 
 // Every app (a home page card that opens a page), in home page order, for the sidebar's search.
 export async function allApps(): Promise<{ apps: AppHit[] } | { error: string }> {
+  await requireUnlocked();
   const [cats, items] = await Promise.all([
     db().from("home_categories").select("id, name").order("position").order("created_at"),
     db().from("home_items").select("id, name, blurb, href, category_id").not("href", "is", null).order("position").order("created_at"),

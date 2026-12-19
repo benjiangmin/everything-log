@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 import { BUCKET_PHOTOS } from "@/lib/bucket";
@@ -33,6 +35,7 @@ function read(formData: FormData) {
 }
 
 export async function addBucketItem(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const parsed = read(formData);
   if ("error" in parsed) return { ok: false, message: parsed.error ?? null };
   const top = await db().from("bucket_items").select("position").order("position", { ascending: false }).limit(1).maybeSingle();
@@ -45,6 +48,7 @@ export async function addBucketItem(_prev: FormState, formData: FormData): Promi
 }
 
 export async function updateBucketItem(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const id = String(formData.get("id") ?? "");
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that one." };
   const parsed = read(formData);
@@ -56,6 +60,7 @@ export async function updateBucketItem(_prev: FormState, formData: FormData): Pr
 }
 
 export async function setBucketDone(id: string, done: boolean) {
+  await requireUnlocked();
   if (!isUuid(id)) throw new Error("Bad item.");
   const { error } = await db().from("bucket_items").update({ done }).eq("id", id);
   if (error) throw new Error(`Couldn't update: ${error.message}`);
@@ -63,6 +68,7 @@ export async function setBucketDone(id: string, done: boolean) {
 }
 
 export async function deleteBucketItem(id: string) {
+  await requireUnlocked();
   if (!isUuid(id)) return;
   const prev = await db().from("bucket_items").select("photo_path").eq("id", id).maybeSingle();
   const { error } = await db().from("bucket_items").delete().eq("id", id);
@@ -73,6 +79,7 @@ export async function deleteBucketItem(id: string) {
 
 // A photo for a done item (proof!). Replaces the old one, if any.
 export async function uploadBucketPhoto(id: string, formData: FormData): Promise<{ ok: true } | { ok: false; message: string }> {
+  await requireUnlocked();
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that one." };
   const file = formData.get("file");
   if (!(file instanceof File) || !file.type.startsWith("image/")) return { ok: false, message: "Only pictures can be added." };
@@ -92,6 +99,7 @@ export async function uploadBucketPhoto(id: string, formData: FormData): Promise
 }
 
 export async function removeBucketPhoto(id: string) {
+  await requireUnlocked();
   if (!isUuid(id)) return;
   const prev = await db().from("bucket_items").select("photo_path").eq("id", id).maybeSingle();
   if (!prev.data?.photo_path) return;

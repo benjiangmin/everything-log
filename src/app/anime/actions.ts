@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 import { safeCover, safeSourceId } from "@/lib/catalog";
@@ -29,6 +31,7 @@ async function nextPosition() {
 }
 
 export async function addAnime(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const parsed = read(formData);
   if ("error" in parsed) return { ok: false, message: parsed.error ?? null };
   const dup = await duplicateMessage("anime", parsed.values);
@@ -40,6 +43,7 @@ export async function addAnime(_prev: FormState, formData: FormData): Promise<Fo
 }
 
 export async function updateAnime(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const id = String(formData.get("id") ?? "");
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that one." };
   const parsed = read(formData);
@@ -53,6 +57,7 @@ export async function updateAnime(_prev: FormState, formData: FormData): Promise
 }
 
 export async function deleteAnime(id: string) {
+  await requireUnlocked();
   if (!isUuid(id)) return;
   const { error } = await db().from("anime").delete().eq("id", id);
   if (error) throw new Error(`Couldn't delete: ${error.message}`);
@@ -61,6 +66,7 @@ export async function deleteAnime(id: string) {
 
 // Dragged to another area. Moving to Plan to watch puts it at the end of that queue.
 export async function moveAnime(id: string, status: string) {
+  await requireUnlocked();
   if (!isUuid(id) || !STATUSES.includes(status)) throw new Error("Bad move.");
   const changes: { status: string; position?: number } = { status };
   if (status === "backlog") changes.position = await nextPosition();

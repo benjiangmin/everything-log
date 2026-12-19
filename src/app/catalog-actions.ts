@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 import { whereOnList } from "@/lib/duplicates";
@@ -27,6 +29,7 @@ const notReady = "Game search isn't set up yet (needs the Twitch keys).";
 export type Lookup = { ok: true; matches: Match[] } | { ok: false; message: string };
 
 export async function lookupTitles(kind: Kind, q: string): Promise<Lookup> {
+  await requireUnlocked();
   const query = q.trim();
   if (query.length < 2) return { ok: true, matches: [] };
   try {
@@ -46,6 +49,7 @@ export type Unmatched = { id: string; title: string };
 
 // Everything without a match yet (and not marked "keep mine"), oldest first.
 export async function unmatchedTitles(kind: Kind): Promise<{ ok: true; items: Unmatched[] } | { ok: false; message: string }> {
+  await requireUnlocked();
   if (kind === "game" && !igdbReady()) return { ok: false, message: notReady };
   const { data, error } = await db().from(table(kind)).select("id, title").is("source_id", null).order("position", { ascending: true });
   if (error) {
@@ -63,6 +67,7 @@ export async function suggestMatches(
   kind: Kind,
   titles: string[],
 ): Promise<{ ok: true; matches: Match[][] } | { ok: false; message: string; wait?: number }> {
+  await requireUnlocked();
   const list = titles.slice(0, kind === "anime" ? 8 : 10).map((t) => String(t).trim().slice(0, 150));
   try {
     if (kind === "anime") return { ok: true, matches: await searchAniListMany(list) };
@@ -78,6 +83,7 @@ export type Choice = { id: string; match: Match | null }; // null = keep my own 
 
 // Saves picks: the standard title + cover (and for anime, whether it's a movie).
 export async function applyMatches(kind: Kind, choices: Choice[]): Promise<{ ok: boolean; message?: string }> {
+  await requireUnlocked();
   for (const c of choices.slice(0, 200)) {
     if (!isUuid(c.id)) continue;
     let values: Record<string, unknown>;
@@ -104,6 +110,7 @@ export type SeasonStart = { id: string; title: string; status: string; anilist: 
 // Shows already matched to AniList (not movies), top of the list first, plus every AniList id
 // you already have (so nothing gets added twice).
 export async function seasonStarts(): Promise<{ ok: true; starts: SeasonStart[]; taken: number[] } | { ok: false; message: string }> {
+  await requireUnlocked();
   const { data, error } = await db().from("anime").select("id, title, status, is_movie, source_id").order("position", { ascending: false });
   if (error) {
     return { ok: false, message: /source_id/.test(error.message) ? "Run supabase/covers.sql in Supabase first." : `Couldn't load: ${error.message}` };
@@ -120,6 +127,7 @@ export async function seasonStarts(): Promise<{ ok: true; starts: SeasonStart[];
 }
 
 export async function seasonLookup(ids: number[]): Promise<{ ok: true; nodes: SeasonNode[] } | { ok: false; message: string; wait?: number }> {
+  await requireUnlocked();
   const clean = ids.filter((n) => Number.isInteger(n) && n > 0).slice(0, 50);
   try {
     return { ok: true, nodes: await aniListSeasons(clean) };
@@ -133,6 +141,7 @@ export type NewSeason = { match: Match; status: "completed" | "playing" | "stopp
 
 // Adds seasons as their own cards, in order, right under the show's card.
 export async function addSeasons(groups: { afterId: string; seasons: NewSeason[] }[]): Promise<{ ok: boolean; message?: string }> {
+  await requireUnlocked();
   const { data, error } = await db().from("anime").select("id, position, source_id").order("position", { ascending: false });
   if (error) return { ok: false, message: `Couldn't load: ${error.message}` };
   const rows = data as { id: string; position: number; source_id: string | null }[];

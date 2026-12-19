@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 import { JOURNAL_BUCKET } from "@/lib/journal";
@@ -14,6 +16,7 @@ const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 
 // A new, empty trip (from the home page's "Opens" → "Recreational record…"). Returns its id.
 export async function createTrip(): Promise<string> {
+  await requireUnlocked();
   const { data, error } = await db().from("trips").insert({}).select("id").single();
   if (error) throw new Error(`Couldn't make the trip: ${error.message}`);
   return data.id;
@@ -21,6 +24,7 @@ export async function createTrip(): Promise<string> {
 
 // Day 1's date, or null for "don't remember".
 export async function setTripStart(tripId: string, date: string | null) {
+  await requireUnlocked();
   if (!isUuid(tripId)) throw new Error("Bad trip.");
   if (date !== null && !isDate(date)) throw new Error("Bad date.");
   const { error } = await db().from("trips").update({ start_date: date }).eq("id", tripId);
@@ -38,6 +42,7 @@ export async function saveTripDay(
   title: string,
   html: string,
 ): Promise<SaveResult> {
+  await requireUnlocked();
   if (!isUuid(tripId) || (dayId !== null && !isUuid(dayId))) return { ok: false, message: "Something's off. Refresh and try again." };
   if (!Number.isInteger(dayNumber) || dayNumber < 1 || dayNumber > 999) return { ok: false, message: "Pick a day number (1 or more)." };
   const body = cleanJournalHtml(html);
@@ -79,6 +84,7 @@ export async function saveTripDay(
 }
 
 export async function deleteTripDay(id: string) {
+  await requireUnlocked();
   if (!isUuid(id)) throw new Error("Bad id.");
   const { data, error } = await db().from("trip_days").select("trip_id, body").eq("id", id).maybeSingle();
   if (error) throw new Error(`Couldn't delete: ${error.message}`);

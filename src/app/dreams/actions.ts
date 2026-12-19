@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 import { DREAM_BUCKET } from "@/lib/dreams";
@@ -43,6 +45,7 @@ async function countOn(date: string) {
 
 // New entry: one or more dreams for a date. Empty boxes are skipped.
 export async function addDreams(formData: FormData): Promise<SaveResult> {
+  await requireUnlocked();
   const date = String(formData.get("dream_date") ?? "");
   if (!isDate(date)) return { ok: false, message: "Pick a date." };
 
@@ -74,6 +77,7 @@ export async function addDreams(formData: FormData): Promise<SaveResult> {
 
 // Edit one dream: its date, words and pictures.
 export async function updateDream(formData: FormData): Promise<SaveResult> {
+  await requireUnlocked();
   const id = String(formData.get("id") ?? "");
   const date = String(formData.get("dream_date") ?? "");
   if (!isUuid(id)) return { ok: false, message: "Something's off. Refresh and try again." };
@@ -112,6 +116,7 @@ export async function updateDream(formData: FormData): Promise<SaveResult> {
 
 // Delete one dream and its pictures.
 export async function deleteDream(id: string) {
+  await requireUnlocked();
   if (!isUuid(id)) throw new Error("Bad id.");
   const { data, error } = await db().from("dreams").select("images").eq("id", id).maybeSingle();
   if (error) throw new Error(`Couldn't delete: ${error.message}`);

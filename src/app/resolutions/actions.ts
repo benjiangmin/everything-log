@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 
@@ -12,6 +14,7 @@ const isYear = (y: number) => Number.isInteger(y) && y >= 1900 && y <= 2100;
 const done = () => revalidatePath("/resolutions");
 
 export async function addResolution(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const year = Number(formData.get("year"));
   const title = String(formData.get("title") ?? "").trim().slice(0, 300);
   if (!isYear(year)) return { ok: false, message: "Bad year." };
@@ -25,6 +28,7 @@ export async function addResolution(_prev: FormState, formData: FormData): Promi
 
 // Rename a resolution and/or write its reflection. Empty reflection = not written yet.
 export async function updateResolution(id: string, title: string, reflection: string) {
+  await requireUnlocked();
   if (!isUuid(id)) throw new Error("Bad id.");
   const t = title.trim().slice(0, 300);
   if (!t) throw new Error("What's the resolution?");
@@ -35,6 +39,7 @@ export async function updateResolution(id: string, title: string, reflection: st
 }
 
 export async function deleteResolution(id: string) {
+  await requireUnlocked();
   if (!isUuid(id)) return;
   const { error } = await db().from("resolutions").delete().eq("id", id);
   if (error) throw new Error(`Couldn't delete: ${error.message}`);
@@ -43,6 +48,7 @@ export async function deleteResolution(id: string) {
 
 // The note above a year's list (empty = no note).
 export async function saveYearNote(year: number, note: string) {
+  await requireUnlocked();
   if (!isYear(year)) throw new Error("Bad year.");
   const n = note.trim().slice(0, 5000);
   const { error } = await db().from("resolution_years").upsert({ year, note: n || null }, { onConflict: "year" });
@@ -52,6 +58,7 @@ export async function saveYearNote(year: number, note: string) {
 
 // Start a year with last year's resolutions (titles only; reflections start blank).
 export async function copyLastYear(year: number) {
+  await requireUnlocked();
   if (!isYear(year)) throw new Error("Bad year.");
   const already = await db().from("resolutions").select("id", { count: "exact", head: true }).eq("year", year);
   if ((already.count ?? 0) > 0) return; // only into an empty year

@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 
@@ -35,6 +37,7 @@ function read(formData: FormData) {
 }
 
 export async function addShoppingItem(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const parsed = read(formData);
   if ("error" in parsed) return { ok: false, message: parsed.error ?? null };
   const top = await db().from("shopping_items").select("position").order("position", { ascending: false }).limit(1).maybeSingle();
@@ -45,6 +48,7 @@ export async function addShoppingItem(_prev: FormState, formData: FormData): Pro
 }
 
 export async function updateShoppingItem(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const id = String(formData.get("id") ?? "");
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that item." };
   const parsed = read(formData);
@@ -57,6 +61,7 @@ export async function updateShoppingItem(_prev: FormState, formData: FormData): 
 
 // Check it off (moves to Bought, dated `today`), or put it back on the list.
 export async function setBought(id: string, bought: boolean, today: string) {
+  await requireUnlocked();
   if (!isUuid(id)) throw new Error("Bad item.");
   const { error } = await db()
     .from("shopping_items")
@@ -67,6 +72,7 @@ export async function setBought(id: string, bought: boolean, today: string) {
 }
 
 export async function deleteShoppingItem(id: string) {
+  await requireUnlocked();
   if (!isUuid(id)) return;
   const { error } = await db().from("shopping_items").delete().eq("id", id);
   if (error) throw new Error(`Couldn't delete: ${error.message}`);

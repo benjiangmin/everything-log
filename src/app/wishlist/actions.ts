@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 
@@ -42,6 +44,7 @@ function read(formData: FormData) {
 }
 
 export async function addWish(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const parsed = read(formData);
   if ("error" in parsed) return { ok: false, message: parsed.error ?? null };
   const top = await db().from("wishlist_items").select("position").order("position", { ascending: false }).limit(1).maybeSingle();
@@ -52,6 +55,7 @@ export async function addWish(_prev: FormState, formData: FormData): Promise<For
 }
 
 export async function updateWish(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const id = String(formData.get("id") ?? "");
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that one." };
   const parsed = read(formData);
@@ -64,6 +68,7 @@ export async function updateWish(_prev: FormState, formData: FormData): Promise<
 
 // Got it / changed my mind / still want it.
 export async function setWishStatus(id: string, status: string) {
+  await requireUnlocked();
   if (!isUuid(id) || !STATUSES.includes(status)) throw new Error("Bad update.");
   const { error } = await db().from("wishlist_items").update({ status }).eq("id", id);
   if (error) throw new Error(`Couldn't update: ${error.message}`);
@@ -71,6 +76,7 @@ export async function setWishStatus(id: string, status: string) {
 }
 
 export async function deleteWish(id: string) {
+  await requireUnlocked();
   if (!isUuid(id)) return;
   const { error } = await db().from("wishlist_items").delete().eq("id", id);
   if (error) throw new Error(`Couldn't delete: ${error.message}`);

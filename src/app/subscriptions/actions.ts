@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 import { getSubscriptions, type Subscription } from "@/lib/subscriptions";
@@ -50,6 +52,7 @@ function changed() {
 }
 
 export async function addSubscription(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const parsed = read(formData);
   if ("error" in parsed) return { ok: false, message: parsed.error ?? null };
   const res = await db().from("subscriptions").insert(parsed.values);
@@ -59,6 +62,7 @@ export async function addSubscription(_prev: FormState, formData: FormData): Pro
 }
 
 export async function updateSubscription(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const id = String(formData.get("id") ?? "");
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that subscription." };
   const parsed = read(formData);
@@ -71,6 +75,7 @@ export async function updateSubscription(_prev: FormState, formData: FormData): 
 
 // Cancelled ↔ active.
 export async function setCancelled(id: string, cancelled: boolean) {
+  await requireUnlocked();
   if (!isUuid(id)) return;
   const { error } = await db()
     .from("subscriptions")
@@ -81,6 +86,7 @@ export async function setCancelled(id: string, cancelled: boolean) {
 }
 
 export async function deleteSubscription(id: string) {
+  await requireUnlocked();
   if (!isUuid(id)) return;
   const { error } = await db().from("subscriptions").delete().eq("id", id);
   if (error) throw new Error(`Couldn't delete: ${error.message}`);
@@ -89,6 +95,7 @@ export async function deleteSubscription(id: string) {
 
 // For the budget's sidebar: the monthly ones still running.
 export async function monthlySubscriptions(): Promise<{ subs: Subscription[] } | { error: string }> {
+  await requireUnlocked();
   try {
     const all = await getSubscriptions();
     return { subs: all.filter((s) => !s.cancelled && s.cycle === "monthly") };

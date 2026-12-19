@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 
@@ -17,6 +19,7 @@ function read(formData: FormData) {
 }
 
 export async function addTear(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const parsed = read(formData);
   if ("error" in parsed) return { ok: false, message: parsed.error ?? null };
   const top = await db().from("tears").select("position").order("position", { ascending: false }).limit(1).maybeSingle();
@@ -27,6 +30,7 @@ export async function addTear(_prev: FormState, formData: FormData): Promise<For
 }
 
 export async function updateTear(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const id = String(formData.get("id") ?? "");
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that one." };
   const parsed = read(formData);
@@ -38,6 +42,7 @@ export async function updateTear(_prev: FormState, formData: FormData): Promise<
 }
 
 export async function deleteTear(id: string) {
+  await requireUnlocked();
   if (!isUuid(id)) return;
   const { error } = await db().from("tears").delete().eq("id", id);
   if (error) throw new Error(`Couldn't delete: ${error.message}`);

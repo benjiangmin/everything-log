@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 
@@ -34,6 +36,7 @@ async function nextPosition() {
 }
 
 export async function addGoal(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const parsed = read(formData);
   if ("error" in parsed) return { ok: false, message: parsed.error ?? null };
   const res = await db().from("goals").insert({ ...parsed.values, position: await nextPosition() });
@@ -43,6 +46,7 @@ export async function addGoal(_prev: FormState, formData: FormData): Promise<For
 }
 
 export async function updateGoal(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const id = String(formData.get("id") ?? "");
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that goal." };
   const parsed = read(formData);
@@ -54,6 +58,7 @@ export async function updateGoal(_prev: FormState, formData: FormData): Promise<
 }
 
 export async function deleteGoal(id: string) {
+  await requireUnlocked();
   if (!isUuid(id)) return;
   const { error } = await db().from("goals").delete().eq("id", id);
   if (error) throw new Error(`Couldn't delete: ${error.message}`);
@@ -63,6 +68,7 @@ export async function deleteGoal(id: string) {
 // Dragged to another column. If it has no date yet: moving to In progress sets the start to `today`,
 // moving to Completed sets the completed date to `today` (your computer's date, sent by the board).
 export async function moveGoal(id: string, status: string, today: string) {
+  await requireUnlocked();
   if (!isUuid(id) || !STATUSES.includes(status)) throw new Error("Bad move.");
   const { data, error } = await db().from("goals").select("started_on, finished_on").eq("id", id).maybeSingle();
   if (error || !data) throw new Error(`Couldn't move it: ${error?.message ?? "not found"}`);

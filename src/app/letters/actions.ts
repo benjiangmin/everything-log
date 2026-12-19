@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 import { sameText } from "@/lib/auth";
@@ -26,6 +28,7 @@ function read(formData: FormData) {
 }
 
 export async function addLetter(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const parsed = read(formData);
   if ("error" in parsed) return { ok: false, message: parsed.error ?? null };
   const res = await db().from("letters").insert({ ...parsed.values, written_on: todayKey() });
@@ -35,6 +38,7 @@ export async function addLetter(_prev: FormState, formData: FormData): Promise<F
 }
 
 export async function updateLetter(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const id = String(formData.get("id") ?? "");
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that letter." };
   const parsed = read(formData);
@@ -46,6 +50,7 @@ export async function updateLetter(_prev: FormState, formData: FormData): Promis
 }
 
 export async function deleteLetter(id: string) {
+  await requireUnlocked();
   if (!isUuid(id)) return;
   const { error } = await db().from("letters").delete().eq("id", id);
   if (error) throw new Error(`Couldn't delete: ${error.message}`);
@@ -54,6 +59,7 @@ export async function deleteLetter(id: string) {
 
 // The inbox (sidebar): arrived letters you haven't read, sealed.
 export async function inboxLetters(): Promise<{ ok: true; letters: Envelope[] } | { ok: false; message: string }> {
+  await requireUnlocked();
   try {
     return { ok: true, letters: await getArrived() };
   } catch (e) {
@@ -63,6 +69,7 @@ export async function inboxLetters(): Promise<{ ok: true; letters: Envelope[] } 
 
 // For the inbox button's red "!".
 export async function inboxCount(): Promise<number> {
+  await requireUnlocked();
   try {
     return await countArrived();
   } catch {
@@ -72,6 +79,7 @@ export async function inboxCount(): Promise<number> {
 
 // Open an arrived letter to read it (it stays in the inbox until you mark it read).
 export async function openLetter(id: string): Promise<{ ok: true; letter: Letter } | { ok: false; message: string }> {
+  await requireUnlocked();
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that letter." };
   const { data, error } = await db()
     .from("letters")
@@ -85,6 +93,7 @@ export async function openLetter(id: string): Promise<{ ok: true; letter: Letter
 
 // Mark as read: it moves from the inbox to Past letters.
 export async function markRead(id: string): Promise<{ ok: boolean; message?: string }> {
+  await requireUnlocked();
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that letter." };
   const { error } = await db().from("letters").update({ opened_at: new Date().toISOString() }).eq("id", id).lte("deliver_on", todayKey());
   if (error) return { ok: false, message: `Couldn't mark it read: ${error.message}` };
@@ -94,6 +103,7 @@ export async function markRead(id: string): Promise<{ ok: boolean; message?: str
 
 // The letters on the way, if the password is right (the same one as the login page).
 export async function unlockQueued(given: string): Promise<{ ok: true; letters: Letter[] } | { ok: false; message: string }> {
+  await requireUnlocked();
   const password = process.env.SITE_PASSWORD;
   if (password && !sameText(given, password)) {
     await new Promise((r) => setTimeout(r, 1000)); // slows down guessing

@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 import { cleanTodoHtml, todayKey } from "@/lib/todos";
@@ -18,14 +20,17 @@ async function run(p: PromiseLike<{ error: { message: string } | null }>) {
 }
 
 export async function addTodo(id: string, html: string, position: number) {
+  await requireUnlocked();
   await run(db().from("todos").insert({ id: check(id), html: cleanTodoHtml(html), position: Number.isFinite(position) ? position : 0 }));
 }
 
 export async function editTodo(id: string, html: string) {
+  await requireUnlocked();
   await run(db().from("todos").update({ html: cleanTodoHtml(html) }).eq("id", check(id)));
 }
 
 export async function setTodoDone(id: string, done: boolean) {
+  await requireUnlocked();
   await run(
     db()
       .from("todos")
@@ -35,5 +40,6 @@ export async function setTodoDone(id: string, done: boolean) {
 }
 
 export async function deleteTodo(id: string) {
+  await requireUnlocked();
   await run(db().from("todos").delete().eq("id", check(id)));
 }

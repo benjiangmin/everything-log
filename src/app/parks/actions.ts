@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 import { PARK_BUCKET } from "@/lib/parks";
@@ -13,6 +15,7 @@ const clean = (formData: FormData, key: string, max: number) => String(formData.
 
 // A park of your own (not on the national parks list, out of the country…).
 export async function addPark(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const name = clean(formData, "name", 150);
   if (!name) return { ok: false, message: "What's it called?" };
   const res = await db()
@@ -24,6 +27,7 @@ export async function addPark(_prev: FormState, formData: FormData): Promise<For
 }
 
 export async function updatePark(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const id = String(formData.get("id") ?? "");
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that park." };
   const name = clean(formData, "name", 150);
@@ -36,6 +40,7 @@ export async function updatePark(_prev: FormState, formData: FormData): Promise<
 
 // Been there / not yet.
 export async function setVisited(id: string, visited: boolean) {
+  await requireUnlocked();
   if (!isUuid(id)) throw new Error("Bad park.");
   const { error } = await db().from("parks").update({ visited }).eq("id", id);
   if (error) throw new Error(`Couldn't update: ${error.message}`);
@@ -43,6 +48,7 @@ export async function setVisited(id: string, visited: boolean) {
 }
 
 export async function deletePark(id: string) {
+  await requireUnlocked();
   if (!isUuid(id)) return;
   const prev = await db().from("parks").select("photo_path").eq("id", id).maybeSingle();
   const { error } = await db().from("parks").delete().eq("id", id);
@@ -53,6 +59,7 @@ export async function deletePark(id: string) {
 
 // Your photo for a park (proof you went). Replaces the old one, if any.
 export async function uploadParkPhoto(id: string, formData: FormData): Promise<{ ok: true } | { ok: false; message: string }> {
+  await requireUnlocked();
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that park." };
   const file = formData.get("file");
   if (!(file instanceof File) || !file.type.startsWith("image/")) return { ok: false, message: "Only pictures can be added." };
@@ -73,6 +80,7 @@ export async function uploadParkPhoto(id: string, formData: FormData): Promise<{
 }
 
 export async function removeParkPhoto(id: string) {
+  await requireUnlocked();
   if (!isUuid(id)) return;
   const prev = await db().from("parks").select("photo_path").eq("id", id).maybeSingle();
   if (!prev.data?.photo_path) return;

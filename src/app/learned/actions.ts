@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUnlocked } from "@/lib/unlocked";
+
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/supabase";
 
@@ -19,6 +21,7 @@ function read(formData: FormData) {
 }
 
 export async function addLearned(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const parsed = read(formData);
   if ("error" in parsed) return { ok: false, message: parsed.error ?? null };
   const res = await db().from("learned_entries").insert(parsed.values);
@@ -28,6 +31,7 @@ export async function addLearned(_prev: FormState, formData: FormData): Promise<
 }
 
 export async function updateLearned(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUnlocked();
   const id = String(formData.get("id") ?? "");
   if (!isUuid(id)) return { ok: false, message: "Couldn't find that entry." };
   const parsed = read(formData);
@@ -39,6 +43,7 @@ export async function updateLearned(_prev: FormState, formData: FormData): Promi
 }
 
 export async function deleteLearned(id: string): Promise<void> {
+  await requireUnlocked();
   if (!isUuid(id)) return;
   const { error } = await db().from("learned_entries").delete().eq("id", id);
   if (error) throw new Error(`Couldn't delete: ${error.message}`);
