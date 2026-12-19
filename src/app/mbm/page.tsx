@@ -55,14 +55,14 @@ async function Home({ day: asked, google }: { day?: string; google?: string }) {
       </Middle>
     ); // (signed out: what this is, publicly, for Google and anyone new)
   // A new account that hasn't been through the setup yet (no About you saved): the setup first.
-  {
-    const { data, error } = await (await mbm()).from("profiles").select("user_id").maybeSingle();
-    if (!error && !data) redirect("/setup");
-  }
-
+  // (Asked alongside today's day, not before it: one wait, not two, Dec 19.)
   const tz = mbmTz();
   const today = dayKeyOf(new Date(), tz);
-  const day = await getDay(today, { points: false }).catch((e: Error) => e);
+  const [setUp, day] = await Promise.all([
+    mbm().then((c) => c.from("profiles").select("user_id").maybeSingle()),
+    getDay(today, { points: false }).catch((e: Error) => e),
+  ]);
+  if (!setUp.error && !setUp.data) redirect("/setup");
   if (day instanceof Error)
     return (
       <Middle>

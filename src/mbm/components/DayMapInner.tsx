@@ -1349,6 +1349,13 @@ function Tip({
 // (guesses: the ones where the pointer is on a bit the phone missed, filled in.)
 const ON_ROUTE = 10; // px: this near a route is pointing at it…
 const OFF_ROUTE = 14; // …and once pointed at, this far away to leave it (no flicker at the edge)
+// A spot in world pixels at zoom 0 (Web Mercator, 256 across): what Google's projection gives,
+// without asking it each time.
+function mercator(s: Spot) {
+  const sin = Math.min(Math.max(Math.sin((s.lat * Math.PI) / 180), -0.9999), 0.9999);
+  return { x: ((s.lng + 180) / 360) * 256, y: (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * 256 };
+}
+
 function PointerTrack({ trips, onHit }: { trips: Trip[]; onHit: (keys: string[], e: { clientX: number; clientY: number }, guesses: string[]) => void }) {
   const map = useMap();
   useEffect(() => {
@@ -1362,35 +1369,61 @@ function PointerTrack({ trips, onHit }: { trips: Trip[]; onHit: (keys: string[],
     if (!map) return;
     let frame = 0;
     let last = "";
+    // (Dragging the map: no looking for routes under the pointer till it's let go. Each look
+    // could light a route, and a re-draw mid-drag made dragging stutter, Dec 19.)
+    let dragging = false;
+    // Every path's points in world pixels at zoom 0, worked out once (not on every move), with
+    // the box around them, to skip a path at once when the pointer's nowhere near it.
+    const world = new WeakMap<Spot[], { xs: Float64Array; ys: Float64Array; box: [number, number, number, number] }>();
+    const worldOf = (path: Spot[]) => {
+      let w = world.get(path);
+      if (!w) {
+        const xs = new Float64Array(path.length);
+        const ys = new Float64Array(path.length);
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        path.forEach((s, i) => {
+          const q = mercator(s);
+          xs[i] = q.x;
+          ys[i] = q.y;
+          x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y);
+        });
+        w = { xs, ys, box: [x0, y0, x1, y1] };
+        world.set(path, w);
+      }
+      return w;
+    };
+    const start = map.addListener("dragstart", () => {
+      dragging = true;
+      cancelAnimationFrame(frame);
+    });
+    const end = map.addListener("dragend", () => {
+      dragging = false;
+    });
     const move = map.addListener("mousemove", (e: google.maps.MapMouseEvent) => {
       const dom = e.domEvent as MouseEvent | undefined;
       const at = e.latLng;
-      if (!dom || !at) return;
+      if (!dom || !at || dragging) return;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        const proj = map.getProjection();
         const zoom = map.getZoom();
-        if (!proj || zoom == null) return;
+        if (zoom == null) return;
         const k = 2 ** zoom;
-        const px = (s: Spot | google.maps.LatLng) => {
-          const p = proj.fromLatLngToPoint(s)!;
-          return { x: p.x * k, y: p.y * k };
-        };
-        const c = px(at);
-        const near = (a: { x: number; y: number }, b: { x: number; y: number }) => {
-          const dx = b.x - a.x;
-          const dy = b.y - a.y;
+        const m = mercator({ lat: at.lat(), lng: at.lng() });
+        const c = { x: m.x * k, y: m.y * k };
+        const near = (ax: number, ay: number, bx: number, by: number) => {
+          const dx = bx - ax;
+          const dy = by - ay;
           const len = dx * dx + dy * dy;
-          const u = len ? Math.max(0, Math.min(1, ((c.x - a.x) * dx + (c.y - a.y) * dy) / len)) : 0;
-          return Math.hypot(a.x + u * dx - c.x, a.y + u * dy - c.y);
+          const u = len ? Math.max(0, Math.min(1, ((c.x - ax) * dx + (c.y - ay) * dy) / len)) : 0;
+          return Math.hypot(ax + u * dx - c.x, ay + u * dy - c.y);
         };
         const under = (p: Piece, within = ON_ROUTE) => {
           if (p.path.length < 2) return false;
-          let prev = px(p.path[0]);
-          for (let i = 1; i < p.path.length; i++) {
-            const cur = px(p.path[i]);
-            if (near(prev, cur) < within) return true;
-            prev = cur;
+          const { xs, ys, box } = worldOf(p.path);
+          const r = within / k;
+          if (m.x < box[0] - r || m.x > box[2] + r || m.y < box[1] - r || m.y > box[3] + r) return false;
+          for (let i = 1; i < xs.length; i++) {
+            if (near(xs[i - 1] * k, ys[i - 1] * k, xs[i] * k, ys[i] * k) < within) return true;
           }
           return false;
         };
@@ -1415,6 +1448,8 @@ function PointerTrack({ trips, onHit }: { trips: Trip[]; onHit: (keys: string[],
       cancelAnimationFrame(frame);
       move.remove();
       out.remove();
+      start.remove();
+      end.remove();
     };
   }, [map, trips]);
   return null;
@@ -1781,44 +1816,46 @@ function Route({ path, dashed, dotted = false, lit, faded }: { path: Spot[]; das
   const maps = useMapsLibrary("maps");
   const paint = useContext(PaintOf);
   const small = useSmall();
-  useEffect(() => {
-    if (!map || !maps) return;
+  // The line is made once per path; pointing at things only changes its look (setOptions). It
+  // was thrown away and made again for every route each time the hover changed (all of them
+  // fade): slow on a full day, Dec 19.
+  const line = useRef<google.maps.Polyline | null>(null);
+  const look = (): google.maps.PolylineOptions => {
     // (Solid, never see-through: see-through lines darken wherever trips overlap (Reflect, Dec 6).
     // Faded: the route's color paled toward the map's land instead.)
     const color = lit ? paint.lit : faded ? mixHex(paint.route, "#e8e6e1", 0.7) : paint.route;
-    const opacity = 1;
     // (Wide, like a map app's directions, with no edge: a few metres either way don't show. On a
     // phone's small screen, thinner: 7 px drowned the streets.)
     const weight = small ? (lit ? 7 : 5) : lit ? 9 : 7;
+    const zIndex = lit ? 4 : 2;
     // Dotted: round dots along it (from a route's end to its stop's pin).
-    if (dotted) {
-      const dots = new maps.Polyline({
-        path,
-        map,
-        clickable: false,
-        strokeOpacity: 0,
-        zIndex: lit ? 4 : 2,
-        icons: [{ icon: { path: google.maps.SymbolPath.CIRCLE, fillColor: color, fillOpacity: 1, strokeColor: "#ffffff", strokeWeight: 1, scale: lit ? 3 : 2.5 }, offset: "0", repeat: "9px" }],
-      });
-      return () => dots.setMap(null);
-    }
-    const line = new maps.Polyline({
-      path,
-      map,
-      clickable: false,
+    if (dotted)
+      return { strokeOpacity: 0, zIndex, icons: [{ icon: { path: google.maps.SymbolPath.CIRCLE, fillColor: color, fillOpacity: 1, strokeColor: "#ffffff", strokeWeight: 1, scale: lit ? 3 : 2.5 }, offset: "0", repeat: "9px" }] };
+    // Dashed: no line, just a repeating dash along it.
+    return {
       strokeColor: color,
       strokeWeight: weight,
-      zIndex: lit ? 4 : 2,
-      // Dashed: no line, just a repeating dash along it.
-      strokeOpacity: dashed ? 0 : opacity,
-      icons: dashed
-        ? [{ icon: { path: "M 0,-1 0,1", strokeColor: color, strokeOpacity: opacity, strokeWeight: weight - 1, scale: 3 }, offset: "0", repeat: "14px" }]
-        : undefined,
-    });
-    return () => {
-      line.setMap(null);
+      zIndex,
+      strokeOpacity: dashed ? 0 : 1,
+      icons: dashed ? [{ icon: { path: "M 0,-1 0,1", strokeColor: color, strokeOpacity: 1, strokeWeight: weight - 1, scale: 3 }, offset: "0", repeat: "14px" }] : undefined,
     };
-  }, [map, maps, path, dashed, dotted, lit, faded, paint, small]);
+  };
+  const lookRef = useRef(look);
+  useEffect(() => {
+    lookRef.current = look;
+  });
+  useEffect(() => {
+    if (!map || !maps) return;
+    const made = new maps.Polyline({ path, map, clickable: false, ...lookRef.current() });
+    line.current = made;
+    return () => {
+      made.setMap(null);
+      line.current = null;
+    };
+  }, [map, maps, path, dashed, dotted]);
+  useEffect(() => {
+    line.current?.setOptions(lookRef.current());
+  }, [lit, faded, paint, small, dashed, dotted]);
   return null;
 }
 

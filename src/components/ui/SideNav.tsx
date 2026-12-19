@@ -4,14 +4,17 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { lock, lockOtherDevices } from "@/app/login/actions";
 import { inboxCount } from "@/app/budget/inbox-actions";
-import InboxPanel from "@/components/budget/InboxPanel";
-import SubscriptionsPanel from "@/components/subscriptions/SubscriptionsPanel";
-import AppSearchPanel from "@/components/home/AppSearchPanel";
+import dynamic from "next/dynamic";
 import { inboxCount as lettersInboxCount } from "@/app/letters/actions";
-import LettersInboxPanel from "@/components/letters/LettersInboxPanel";
-import SealedLettersPanel from "@/components/letters/SealedLettersPanel";
-import FindCoversPanel from "@/components/board/FindCoversPanel";
-import SeasonsPanel from "@/components/board/SeasonsPanel";
+// The side panels load when one's opened, not with every page: the letters ones pull in the rich
+// text editor (~400 KB), which every page, Minute by Minute's too, was downloading up front.
+const InboxPanel = dynamic(() => import("@/components/budget/InboxPanel"));
+const SubscriptionsPanel = dynamic(() => import("@/components/subscriptions/SubscriptionsPanel"));
+const AppSearchPanel = dynamic(() => import("@/components/home/AppSearchPanel"));
+const LettersInboxPanel = dynamic(() => import("@/components/letters/LettersInboxPanel"));
+const SealedLettersPanel = dynamic(() => import("@/components/letters/SealedLettersPanel"));
+const FindCoversPanel = dynamic(() => import("@/components/board/FindCoversPanel"));
+const SeasonsPanel = dynamic(() => import("@/components/board/SeasonsPanel"));
 import MbmPanels from "@/mbm/components/MbmPanels";
 import { setMode, useThemeMode, type ThemeMode } from "./theme";
 import { useEffect, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";

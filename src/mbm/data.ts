@@ -100,6 +100,9 @@ export async function getDay(dayKey: string, opts: { points?: boolean } = {}): P
   const lockedVersion = lock?.version ?? null;
   // Otherwise: rebuild the day from the dots first (stops, Commutes: see 014_rebuild_day.sql), so
   // it's right every time you look. Falls back to the older repair if 014 isn't run yet.
+  // (Your jobs don't change with it: asked for while it runs, Dec 19.)
+  // (Promise.resolve: a query only goes out once something waits on it; this sends it now.)
+  const jobs = Promise.resolve(client.from("activities").select("id, name, color, last_used_at").order("last_used_at", { ascending: false }));
   if (!lock?.trips) {
     const rebuilt = await client.rpc("rebuild_day", { p_from: start.toISOString(), p_to: end.toISOString() });
     if (rebuilt.error) await client.rpc("repair_day", { p_from: start.toISOString(), p_to: end.toISOString() });
@@ -111,7 +114,7 @@ export async function getDay(dayKey: string, opts: { points?: boolean } = {}): P
       .lt("started_at", end.toISOString())
       .or(`ended_at.is.null,ended_at.gt.${start.toISOString()}`)
       .order("started_at"),
-    client.from("activities").select("id, name, color, last_used_at").order("last_used_at", { ascending: false }),
+    jobs,
     client.from("blocks").select("*").is("ended_at", null).order("started_at"),
   ]);
   // Location: if 005_location.sql hasn't been run yet, the day just has no map data.

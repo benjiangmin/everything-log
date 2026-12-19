@@ -46,16 +46,19 @@ async function MbmDay({ day: asked, show, showAt }: { day?: string; show: "unmar
   // Then, once the page is on its way (so it isn't slower): Google Calendar brought up to date (at
   // most every 10 minutes) and anything due started again, so a plan added since the last look
   // still starts its job (it shows on the next refresh; the phone also does this every 10 minutes).
+  // (Your plans and picture don't wait for it: only the day itself does, Dec 19.)
+  let started: Promise<unknown> = Promise.resolve();
   if (isToday) {
     const client = await mbm();
-    await client.rpc("start_for_you").then(() => null, () => null);
+    started = Promise.resolve(client.rpc("start_for_you")).then(() => null, () => null);
     after(async () => {
+      await started;
       const synced = await syncCalendar(client).catch(() => null);
       if (synced?.count) await client.rpc("start_for_you").then(() => null, () => null);
     });
   }
   const [day, plans, prof] = await Promise.all([
-    getDay(dayKey, { points: false }).catch((e: Error) => e),
+    started.then(() => getDay(dayKey, { points: false })).catch((e: Error) => e),
     isToday ? upcoming(new Date(), dayKey, tz) : Promise.resolve([]),
     // (Your picture, for where you are now on today's map.)
     isToday ? mbm().then((c) => c.from("profiles").select("name, avatar").eq("user_id", user!.id).maybeSingle()).then((r) => (r.error ? null : (r.data as { name: string | null; avatar: string | null } | null)), () => null) : Promise.resolve(null),
