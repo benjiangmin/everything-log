@@ -579,17 +579,16 @@ function MergeJob({ job, jobs }: { job: Job; jobs: Job[] }) {
         <div className="mt-3 grid gap-4 rounded-[16px] bg-surface/60 p-4">
           {!other ? (
             <>
-              <p className="text-sm text-muted">Two jobs that are really one? Find the other one. Its entries come over to {job.name}, and it goes.</p>
               <input
                 autoFocus
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Type a job's name"
                 aria-label="The job to merge with"
-                className="w-full max-w-sm rounded-control border border-line bg-paper px-3 py-2.5"
+                className="w-full rounded-control border border-line bg-paper px-3 py-2.5"
               />
               {found.length > 0 && (
-                <ul className="max-w-sm divide-y divide-line overflow-hidden rounded-[12px] bg-paper ring-1 ring-line">
+                <ul className="divide-y divide-line overflow-hidden rounded-[12px] bg-paper ring-1 ring-line">
                   {found.map((j) => (
                     <li key={j.id}>
                       <button type="button" onClick={() => pick(j)} className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm hover:bg-surface/60">
