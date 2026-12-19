@@ -618,18 +618,35 @@ function MergeJob({ job, jobs }: { job: Job; jobs: Job[] }) {
               </div>
               <div>
                 <p className="mb-2 text-sm font-semibold">Call it</p>
-                <Choices
-                  value={nameChoice}
-                  onChange={(v) => setNameChoice(v as typeof nameChoice)}
-                  options={[
-                    { v: "mine", label: job.name },
-                    { v: "theirs", label: other.name },
-                    { v: "new", label: "Something new" },
-                  ]}
-                />
-                {nameChoice === "new" && (
-                  <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="A name for both" className="mt-2 w-full max-w-sm rounded-control border border-line bg-paper px-3 py-2.5" />
-                )}
+                {/* Either name, or type a new one right in the third (picking it as you do). */}
+                <div role="radiogroup" aria-label="Call it" className="grid gap-1.5">
+                  {(
+                    [
+                      ["mine", job.name],
+                      ["theirs", other.name],
+                    ] as const
+                  ).map(([v, label]) => (
+                    <label key={v} className={`flex cursor-pointer items-center gap-3 rounded-control px-3 py-2.5 ring-1 transition-colors ${nameChoice === v ? "bg-paper ring-ink/60" : "ring-line hover:bg-paper/70"}`}>
+                      <input type="radio" name="merge-name" checked={nameChoice === v} onChange={() => setNameChoice(v)} className="size-4 shrink-0 accent-[var(--accent)]" />
+                      <span className={`text-sm ${nameChoice === v ? "font-semibold" : ""}`}>{label}</span>
+                    </label>
+                  ))}
+                  <label className={`flex cursor-text items-center gap-3 rounded-control px-3 py-1.5 ring-1 transition-colors ${nameChoice === "new" ? "bg-paper ring-ink/60" : "ring-line hover:bg-paper/70"}`}>
+                    <input type="radio" name="merge-name" checked={nameChoice === "new"} onChange={() => setNameChoice("new")} aria-label="A new name" className="size-4 shrink-0 accent-[var(--accent)]" />
+                    <input
+                      value={newName}
+                      onFocus={() => setNameChoice("new")}
+                      onChange={(e) => {
+                        setNewName(e.target.value);
+                        setNameChoice("new");
+                      }}
+                      placeholder="Something new"
+                      aria-label="A new name for both"
+                      className={`min-w-0 flex-1 bg-transparent py-1 text-sm placeholder:text-muted ${nameChoice === "new" ? "font-semibold" : ""}`}
+                      style={{ outline: "none" }}
+                    />
+                  </label>
+                </div>
               </div>
               <p className="text-sm text-muted">
                 All of {other.name}&apos;s entries become {name || "it"}{counts ? ` (${n(counts[0] + counts[1])} in all)` : ""}, with {job.name}&apos;s color and settings. {other.name}&apos;s own settings go. This can&apos;t be undone.

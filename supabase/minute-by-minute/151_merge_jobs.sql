@@ -27,12 +27,19 @@ begin
 
   -- Everything of the other one's, to this one.
   update blocks set activity_id = p_keep, updated_at = now() where user_id = me and activity_id = p_gone;
-  update suggestion_dismissals set activity_id = p_keep where user_id = me and activity_id = p_gone;
-  update place_job_matches set activity_id = p_keep where user_id = me and activity_id = p_gone;
-  update profile_stats set ref = p_keep where user_id = me and kind = 'job' and ref = p_gone;
-  delete from profile_stats a using profile_stats b
-    where a.user_id = me and b.user_id = me and a.kind = 'job' and b.kind = 'job' and a.ref = p_keep and b.ref = p_keep
-      and a.span = b.span and a.id > b.id; -- (pinned twice now, same span: once)
+  -- (Tables some setups never made: only where they're there.)
+  if to_regclass('public.suggestion_dismissals') is not null then
+    update suggestion_dismissals set activity_id = p_keep where user_id = me and activity_id = p_gone;
+  end if;
+  if to_regclass('public.place_job_matches') is not null then
+    update place_job_matches set activity_id = p_keep where user_id = me and activity_id = p_gone;
+  end if;
+  if to_regclass('public.profile_stats') is not null then
+    update profile_stats set ref = p_keep where user_id = me and kind = 'job' and ref = p_gone;
+    delete from profile_stats a using profile_stats b
+      where a.user_id = me and b.user_id = me and a.kind = 'job' and b.kind = 'job' and a.ref = p_keep and b.ref = p_keep
+        and a.span = b.span and a.id > b.id; -- (pinned twice now, same span: once)
+  end if;
   update profiles set pinned_jobs = (select coalesce(array_agg(distinct x), '{}') from unnest(array_replace(pinned_jobs, p_gone, p_keep)) x)
     where user_id = me and p_gone = any(pinned_jobs);
   -- (Its calendar names too, so its events still find it. And its old name, if it was synced.)
