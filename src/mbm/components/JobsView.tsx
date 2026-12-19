@@ -606,26 +606,21 @@ function MergeJob({ job, jobs }: { job: Job; jobs: Job[] }) {
               {/* What happens, drawn: the two jobs at the bottom, arrows up into the one they
                   become (its name as you choose it, this job's color, every entry). */}
               <div className="mx-auto grid w-[360px] max-w-full justify-items-center">
-                <span className="flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-sm text-accent-ink shadow-sm">
+                <span className="relative z-[1] flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-sm text-accent-ink shadow-sm">
                   <span className="size-2.5 rounded-full ring-1 ring-accent-ink/40" style={{ background: job.color }} aria-hidden="true" />
                   <b key={name} className="rest-in">{name || "…"}</b>
                   <span className="text-accent-ink/70">{counts ? n(counts[0] + counts[1]) : "…"}</span>
                 </span>
-                {/* Two smooth arrows: up from each job, curving in, side by side into it. (Drawn
-                    at 360 px across, the two jobs in its quarters.) */}
-                <svg className="h-14 w-full text-muted" viewBox="0 0 360 56" fill="none" aria-hidden="true">
-                  <defs>
-                    <marker id="merge-head" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-                      <path d="M1.5 1.5 8.5 5 1.5 8.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                    </marker>
-                  </defs>
-                  <path d="M90 54 C90 30 168 34 168 8" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" markerEnd="url(#merge-head)" />
-                  <path d="M270 54 C270 30 192 34 192 8" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" markerEnd="url(#merge-head)" />
+                {/* Two smooth lines, up from each job and curving in to it. They run on into the
+                    middle of each pill, under it, so they meet its edge with no gap. */}
+                <svg className="relative -my-4 h-[88px] w-full text-muted" viewBox="0 0 360 88" fill="none" aria-hidden="true">
+                  <path d="M90 88 C90 46 180 58 180 0" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+                  <path d="M270 88 C270 46 180 58 180 0" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
                 </svg>
                 <div className="grid w-full grid-cols-2 gap-2">
                   {[job, other].map((j, k) => (
                     <div key={j.id} className="flex justify-center">
-                      <span className="flex max-w-full items-center gap-2 rounded-full bg-paper px-3 py-1.5 text-sm ring-1 ring-line">
+                      <span className="relative z-[1] flex max-w-full items-center gap-2 rounded-full bg-paper px-3 py-1.5 text-sm ring-1 ring-line">
                         <span className="size-2.5 shrink-0 rounded-full" style={{ background: j.color }} aria-hidden="true" />
                         <b className="truncate">{j.name}</b>
                         <span className="shrink-0 text-muted">{counts ? n(counts[k]) : "…"}</span>
