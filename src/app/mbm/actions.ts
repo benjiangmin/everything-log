@@ -1750,6 +1750,18 @@ export async function jobEntryCount(id: string): Promise<number> {
   return count ?? 0;
 }
 
+// Two jobs that are really one (151): keep's settings stay, gone's entries, pins and calendar
+// names come over, gone goes, and keep takes the name.
+export async function mergeJobs(keep: string, gone: string, name: string): Promise<Result> {
+  if (!isUuid(keep) || !isUuid(gone)) return fail("That job is gone.");
+  const n = String(name ?? "").trim().slice(0, 80);
+  if (!n) return fail("Give it a name.");
+  const { error } = await (await mbm()).rpc("merge_jobs", { p_keep: keep, p_gone: gone, p_name: n });
+  if (error) return fail(/function .*merge_jobs|schema cache/i.test(error.message) ? "Run supabase/minute-by-minute/151_merge_jobs.sql in Supabase first." : error.message);
+  refresh();
+  return { ok: true };
+}
+
 // Delete a job: its entries move to another job, or (moveTo null) go with it.
 export async function deleteJob(id: string, moveTo: string | null): Promise<Result> {
   if (!isUuid(id) || (moveTo !== null && !isUuid(moveTo))) return fail("That job is gone.");

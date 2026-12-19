@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import Floating from "./Floating";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
-import { deleteCategory, deleteJob, jobEntryCount, placeIdFor, resetColor, saveCategory, saveJob, setJobCategory, type JobPrefs } from "@/app/mbm/actions";
+import { deleteCategory, deleteJob, jobEntryCount, mergeJobs, placeIdFor, resetColor, saveCategory, saveJob, setJobCategory, type JobPrefs } from "@/app/mbm/actions";
 import PageMark from "./PageMark";
 import { setPrivate } from "@/app/mbm/social/actions";
 import Menu from "./IconMenu";
@@ -110,7 +110,7 @@ function JobPage({ jobs, categories, places, events = [], job: id, deleting }: P
       <StickyHead back={{ href: "/account/jobs", label: "Jobs" }} color={job?.color} name={job?.name ?? "Not found"} />
       {job ? (
         <div className="mt-4">
-          <JobSettings key={`${job.id}-${deleting}`} job={job} jobs={jobs} categories={categories} places={places} events={events} startDeleting={deleting} onDone={() => router.push("/account/jobs")} />
+          <JobSettings key={`${job.id}-${deleting}-${job.name}`} job={job} jobs={jobs} categories={categories} places={places} events={events} startDeleting={deleting} onDone={() => router.push("/account/jobs")} />
         </div>
       ) : (
         <p className="mt-4 text-muted">That job isn&apos;t here anymore.</p>
@@ -523,6 +523,135 @@ function useLeaveGuard(dirty: boolean, save: () => Promise<boolean>, what: strin
   );
 }
 
+// Merging another job into this one (LG and Large group): a link, then room opens under it to find
+// the other job, see what moves, pick the name, and merge. This job's settings stay.
+function MergeJob({ job, jobs }: { job: Job; jobs: Job[] }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [other, setOther] = useState<Job | null>(null);
+  const [counts, setCounts] = useState<[number, number] | null>(null);
+  const [nameChoice, setNameChoice] = useState<"mine" | "theirs" | "new">("mine");
+  const [newName, setNewName] = useState("");
+  const [message, setMessage] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const query = q.trim().toLowerCase();
+  const found = query ? jobs.filter((j) => j.id !== job.id && j.name.toLowerCase().includes(query)).slice(0, 6) : [];
+  const pick = (j: Job) => {
+    setOther(j);
+    setNameChoice("mine");
+    setNewName("");
+    setCounts(null);
+    Promise.all([jobEntryCount(job.id), jobEntryCount(j.id)]).then(setCounts);
+  };
+  const name = nameChoice === "mine" ? job.name : nameChoice === "theirs" ? (other?.name ?? "") : newName.trim();
+  const merge = () =>
+    start(async () => {
+      if (!other) return;
+      const res = await mergeJobs(job.id, other.id, name);
+      if (!res.ok) return setMessage(res.message);
+      setMessage(null);
+      setOpen(false);
+      setOther(null);
+      setQ("");
+      router.refresh();
+    });
+  const n = (k: number) => `${k} ${k === 1 ? "entry" : "entries"}`;
+  return (
+    <div className="mt-6 border-t border-line pt-5">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="flex items-center gap-2 text-sm font-semibold text-muted hover:text-ink"
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M6 3v6a6 6 0 0 0 6 6h0a6 6 0 0 1 6 6v0M18 3v6a6 6 0 0 1-3 5.2" />
+          <path d="M3 6l3-3 3 3M15 6l3-3 3 3" />
+        </svg>
+        Merge with another job
+        <svg viewBox="0 0 20 20" className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+          <path d="M5 8l5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {/* (Room that opens under it, not a dropdown: there's more in it than a list.) */}
+      {open && (
+        <div className="mt-3 grid gap-4 rounded-[16px] bg-surface/60 p-4">
+          {!other ? (
+            <>
+              <p className="text-sm text-muted">Two jobs that are really one? Find the other one. Its entries come over to {job.name}, and it goes.</p>
+              <input
+                autoFocus
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Type a job's name"
+                aria-label="The job to merge with"
+                className="w-full max-w-sm rounded-control border border-line bg-paper px-3 py-2.5"
+              />
+              {found.length > 0 && (
+                <ul className="max-w-sm divide-y divide-line overflow-hidden rounded-[12px] bg-paper ring-1 ring-line">
+                  {found.map((j) => (
+                    <li key={j.id}>
+                      <button type="button" onClick={() => pick(j)} className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm hover:bg-surface/60">
+                        <span className="size-3 shrink-0 rounded-full" style={{ background: j.color }} aria-hidden="true" />
+                        <span className="min-w-0 flex-1 truncate font-semibold">{j.name}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {query && !found.length && <p className="text-sm text-muted">No other job called that.</p>}
+            </>
+          ) : (
+            <>
+              {/* What happens: the two, side by side, into this one. */}
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                {[job, other].map((j, k) => (
+                  <span key={j.id} className="flex items-center gap-2 rounded-full bg-paper px-3 py-1.5 ring-1 ring-line">
+                    <span className="size-2.5 rounded-full" style={{ background: j.color }} aria-hidden="true" />
+                    <b>{j.name}</b>
+                    <span className="text-muted">{counts ? n(counts[k]) : "…"}</span>
+                  </span>
+                ))}
+                <button type="button" onClick={() => setOther(null)} className="text-xs font-semibold text-muted underline underline-offset-2 hover:text-ink">
+                  Pick another
+                </button>
+              </div>
+              <div>
+                <p className="mb-2 text-sm font-semibold">Call it</p>
+                <Choices
+                  value={nameChoice}
+                  onChange={(v) => setNameChoice(v as typeof nameChoice)}
+                  options={[
+                    { v: "mine", label: job.name },
+                    { v: "theirs", label: other.name },
+                    { v: "new", label: "Something new" },
+                  ]}
+                />
+                {nameChoice === "new" && (
+                  <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="A name for both" className="mt-2 w-full max-w-sm rounded-control border border-line bg-paper px-3 py-2.5" />
+                )}
+              </div>
+              <p className="text-sm text-muted">
+                All of {other.name}&apos;s entries become {name || "it"}{counts ? ` (${n(counts[0] + counts[1])} in all)` : ""}, with {job.name}&apos;s color and settings. {other.name}&apos;s own settings go. This can&apos;t be undone.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" disabled={pending || !name} onClick={merge} className="h-11 rounded-control bg-accent px-5 font-semibold text-accent-ink disabled:opacity-60">
+                  {pending ? "Merging…" : `Merge into ${name || "…"}`}
+                </button>
+                <button type="button" onClick={() => setOpen(false)} className="h-11 rounded-control px-4 text-sm font-semibold text-muted hover:bg-paper">
+                  Cancel
+                </button>
+              </div>
+            </>
+          )}
+          {message && <p className="text-sm text-danger">{message}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function JobSettings({
   job,
   jobs,
@@ -618,6 +747,7 @@ function JobSettings({
           }
         />
       </Field>
+      <MergeJob job={job} jobs={jobs} />
       </SettingsGroup>
       <SettingsGroup icon={WhereIcon} title="Where & when" note="Where it happens, and when it starts and stops by itself.">
       <Prefs
